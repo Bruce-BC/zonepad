@@ -52,27 +52,91 @@ final class ConfigurationStoreTests: XCTestCase {
     func testStoreWatchingPicksUpSave() throws {
         let url = dir.appendingPathComponent("config.toml")
         try "gap = 2\n".write(to: url, atomically: true, encoding: .utf8)
-        let saved = expectation(description: "reloaded after an atomic save (rename over the file)")
-        let store = watch(url, until: { $0.gap == 5 }, saved)
+        var waiting: [Double: XCTestExpectation] = [:]
+        let store = ConfigurationStore(url: url, onChange: { result, _ in
+            if case .success(let c) = result { waiting.removeValue(forKey: c.gap)?.fulfill() }
+        })
+        _ = store.reload()
+        store.startWatching()
         XCTAssertEqual(store.watchedPath, url.path)
+        let saved = expectation(description: "reloaded after an atomic save (rename over the file)")
+        waiting[5] = saved
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             try? "gap = 5\n".write(to: url, atomically: true, encoding: .utf8)
         }
         wait(for: [saved], timeout: 3)
         XCTAssertEqual(store.current.gap, 5)
         XCTAssertEqual(store.watchedPath, url.path, "re-armed on the new file")
-        // a second save on the re-armed watch, in place this time
-        let again = expectation(description: "reloaded after an in-place write")
-        var fired = false
-        let store2 = ConfigurationStore(url: url, onChange: { result, _ in
-            if case .success(let c) = result, c.gap == 6, !fired { fired = true; again.fulfill() }
-        })
-        _ = store2.reload(); store2.startWatching()
+        // a second save on the same, re-armed watch, in place this time
+        let again = expectation(description: "the re-armed watch reloads after an in-place write")
+        waiting[6] = again
         let h = try FileHandle(forWritingTo: url)
         try h.truncate(atOffset: 0); try h.write(contentsOf: Data("gap = 6\n".utf8)); try h.close()
         wait(for: [again], timeout: 3)
-        store.stopWatching(); store2.stopWatching()
+        XCTAssertEqual(store.current.gap, 6)
+        store.stopWatching()
         XCTAssertNil(store.watchedPath)
+    }
+
+    /// An editor that truncates and then writes in place must not briefly apply a half-written file.
+    func testInPlaceWritesAreDebouncedIntoOneReload() throws {
+        let url = dir.appendingPathComponent("config.toml")
+        try "gap = 2\n".write(to: url, atomically: true, encoding: .utf8)
+        var results: [Result<ZonepadConfiguration, ConfigError>] = []
+        let store = ConfigurationStore(url: url, onChange: { result, _ in results.append(result) })
+        _ = store.reload()
+        results = []
+        store.startWatching()
+        let h = try FileHandle(forWritingTo: url)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            try? h.truncate(atOffset: 0); try? h.write(contentsOf: Data("prefix = ".utf8))  // half written: invalid
+            try? h.synchronize()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+                try? h.truncate(atOffset: 0); try? h.write(contentsOf: Data("gap = 7\n".utf8)); try? h.close()
+            }
+        }
+        let settled = expectation(description: "settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { settled.fulfill() }
+        wait(for: [settled], timeout: 3)
+        store.stopWatching()
+        XCTAssertEqual(results.count, 1, "one reload for the burst")
+        guard case .success(let c)? = results.first else { return XCTFail("no config error is reported: \(results)") }
+        XCTAssertEqual(c.gap, 7)
+        XCTAssertNil(store.lastError)
+    }
+
+    func testSymlinkRetargetIsPickedUp() throws {
+        let one = dir.appendingPathComponent("one.toml"), two = dir.appendingPathComponent("two.toml")
+        try "gap = 3\n".write(to: one, atomically: true, encoding: .utf8)
+        try "gap = 8\n".write(to: two, atomically: true, encoding: .utf8)
+        let url = dir.appendingPathComponent("config.toml")
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: one)
+        let retargeted = expectation(description: "ln -sf to another file is loaded")
+        let store = watch(url, until: { $0.gap == 8 }, retargeted)
+        XCTAssertEqual(store.current.gap, 3)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {  // what `ln -sf two.toml config.toml` does
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.createSymbolicLink(at: url, withDestinationURL: two)
+        }
+        wait(for: [retargeted], timeout: 3)
+        XCTAssertEqual(store.current.gap, 8)
+        store.stopWatching()
+    }
+
+    func testParentFolderRenameIsPickedUp() throws {
+        let sub = dir.appendingPathComponent("sub")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let url = sub.appendingPathComponent("config.toml")
+        try "gap = 4\n".write(to: url, atomically: true, encoding: .utf8)
+        let moved = expectation(description: "the file left its path with its folder: defaults")
+        let store = watch(url, until: { $0 == .defaults }, moved)
+        XCTAssertEqual(store.current.gap, 4)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            try? FileManager.default.moveItem(at: sub, to: self.dir.appendingPathComponent("sub-old"))
+        }
+        wait(for: [moved], timeout: 3)
+        XCTAssertEqual(store.watchedPath, dir.path, "now watching the nearest existing ancestor")
+        store.stopWatching()
     }
 
     func testStoreWatchesNearestExistingParentUntilTheFileAppears() throws {

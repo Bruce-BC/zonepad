@@ -35,7 +35,7 @@ case .success(.help):
     print(CLIParser.helpText)
     exit(0)
 case .success(.version):
-    print("0.1.0")
+    print(ZonepadKitVersion.value)
     exit(0)
 case .success(.runApp):
     runApp()
