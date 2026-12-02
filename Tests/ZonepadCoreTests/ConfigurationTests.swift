@@ -47,6 +47,27 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(d.animationMode, .ghost); XCTAssertEqual(d.animationDurationMs, 250); XCTAssertEqual(d.focus[.west]?.text, "alt+h")
         XCTAssertEqual(d.reserved.count, 5)
     }
+    func testLabelAlphaOption() throws {
+        XCTAssertEqual(ZonepadConfiguration.defaults.labelAlpha, 0.85)
+        XCTAssertEqual(try ConfigurationLoader.parse("[overlay]\nlabel_alpha = 1\n").0.labelAlpha, 1)
+        for bad in ["0.2", "1.1"] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("[overlay]\nlabel_alpha = \(bad)\n")) { e in
+                let ce = e as! ConfigError
+                XCTAssertEqual(ce.line, 2); XCTAssertTrue(ce.message.contains("overlay.label_alpha"), ce.message)
+            }
+        }
+    }
+    func testOutlineWidthOption() throws {
+        XCTAssertEqual(ZonepadConfiguration.defaults.outlineWidthPercent, 0.5)
+        XCTAssertEqual(try ConfigurationLoader.parse("[overlay]\noutline_width = 2.5\n").0.outlineWidthPercent, 2.5)
+        XCTAssertEqual(try ConfigurationLoader.parse("[overlay]\noutline_width = 0\n").0.outlineWidthPercent, 0)  // 0 = no outline
+        for bad in ["-1", "10.5"] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("[overlay]\noutline_width = \(bad)\n")) { e in
+                let ce = e as! ConfigError
+                XCTAssertEqual(ce.line, 2); XCTAssertTrue(ce.message.contains("overlay.outline_width"), ce.message)
+            }
+        }
+    }
     func testFullSpecExampleParses() throws {
         let (c, w) = try ConfigurationLoader.parse(specExample)
         XCTAssertEqual(w, []); XCTAssertEqual(c.presets[.w]!.cells(of: 1)?.width, 2)

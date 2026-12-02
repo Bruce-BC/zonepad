@@ -7,6 +7,8 @@ struct OverlayStyle {
     var labelWhite: Double
     var borderScale: Double
     var cardAlpha: Double
+    var outlinePercent: Double
+    var labelAlpha: Double
 
     init(configuration c: ZonepadConfiguration) {
         let ws = NSWorkspace.shared
@@ -15,23 +17,25 @@ struct OverlayStyle {
         labelWhite = c.labelWhite
         borderScale = strong ? 2 : 1
         cardAlpha = strong ? 0.85 : 0.55
+        outlinePercent = c.outlineWidthPercent
+        labelAlpha = c.labelAlpha
     }
 }
 
-/// Soft dark outline around every overlay number and label (spec §16.6a ZP-36): 3.5 % of the font size, at
-/// least 1.2 pt, gray 0.18 at alpha 0.75 (not pure black). Drawn as a stroke-only pass under the fill, so the
-/// outline sits outside the glyph.
+/// Soft dark outline around every overlay number and label (spec §16.6a ZP-36): `[overlay] outline_width`
+/// percent of the font size (default 0.5, 0 = none), gray 0.18 at alpha 0.75 (not pure black). Drawn as a
+/// stroke-only pass under the fill, so the outline sits outside the glyph.
 enum LabelOutline {
     static let alpha = 0.75
     static let gray = 0.18
-    static func width(fontSize: Double) -> Double { max(1.2, fontSize * 0.035) }
+    static func width(fontSize: Double, percent: Double) -> Double { fontSize * percent / 100 }
     /// Stroke-only attributes; `strokeWidth` is a percentage of the font size and the stroke is centred on the
     /// glyph edge, hence twice the outline width.
-    static func strokeAttributes(fontSize: Double, alpha: Double) -> [NSAttributedString.Key: Any] {
+    static func strokeAttributes(fontSize: Double, percent: Double, alpha: Double) -> [NSAttributedString.Key: Any] {
         [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
             .strokeColor: NSColor(deviceRed: gray, green: gray, blue: gray, alpha: Self.alpha * alpha),
-            .strokeWidth: 2 * width(fontSize: fontSize) / fontSize * 100,
+            .strokeWidth: 2 * width(fontSize: fontSize, percent: percent) / fontSize * 100,
         ]
     }
 }
@@ -114,13 +118,20 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         ])
         let s = attributed.size()
         let origin = CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)
+        // outline + fill go into one transparency layer at `label_alpha`, so the label is translucent as a whole
+        // and the outline's inner half never shows through a translucent fill
         let ctx = NSGraphicsContext.current?.cgContext
         ctx?.saveGState()
-        ctx?.setLineJoin(.round)  // a miter join spikes at sharp glyph corners (the foot of "2")
-        NSAttributedString(string: text, attributes: LabelOutline.strokeAttributes(fontSize: size, alpha: alpha))
-            .draw(at: origin)
-        ctx?.restoreGState()
+        ctx?.setAlpha(style.labelAlpha)
+        ctx?.beginTransparencyLayer(auxiliaryInfo: nil)
+        if style.outlinePercent > 0 {
+            ctx?.setLineJoin(.round)  // a miter join spikes at sharp glyph corners (the foot of "2")
+            NSAttributedString(string: text, attributes: LabelOutline.strokeAttributes(
+                fontSize: size, percent: style.outlinePercent, alpha: alpha)).draw(at: origin)
+        }
         attributed.draw(at: origin)
+        ctx?.endTransparencyLayer()
+        ctx?.restoreGState()
     }
 
     /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display.

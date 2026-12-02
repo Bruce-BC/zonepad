@@ -3,13 +3,14 @@ import XCTest
 @testable import ZonepadKit
 
 final class LabelOutlineTests: XCTestCase {
-    func testOutlineWidthIsThreeAndAHalfPercentWithFloor() {
-        XCTAssertEqual(LabelOutline.width(fontSize: 100), 3.5, accuracy: 1e-9)
-        XCTAssertEqual(LabelOutline.width(fontSize: 20), 1.2, accuracy: 1e-9)  // 0.7 → floor 1.2 pt
+    func testOutlineWidthIsThePercentOptionWithNoFloor() {
+        XCTAssertEqual(LabelOutline.width(fontSize: 100, percent: 0.5), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(LabelOutline.width(fontSize: 20, percent: 3.5), 0.7, accuracy: 1e-9)
+        XCTAssertEqual(LabelOutline.width(fontSize: 100, percent: 0), 0, accuracy: 1e-9)
     }
 
     func testStrokePassIsSoftDarkStrokeOnlyAndCoversOutlineBothSides() {
-        let a = LabelOutline.strokeAttributes(fontSize: 100, alpha: 1)
+        let a = LabelOutline.strokeAttributes(fontSize: 100, percent: 3.5, alpha: 1)
         let color = (a[.strokeColor] as? NSColor)?.usingColorSpace(.deviceRGB)
         for v in [color?.redComponent, color?.greenComponent, color?.blueComponent] { XCTAssertEqual(Double(v ?? -1), 0.18, accuracy: 1e-6) }  // not pure black
         XCTAssertEqual(Double(color?.alphaComponent ?? 0), 0.75, accuracy: 1e-6)
@@ -18,7 +19,7 @@ final class LabelOutlineTests: XCTestCase {
     }
 
     func testDimmedLabelDimsItsOutlineToo() {
-        let a = LabelOutline.strokeAttributes(fontSize: 100, alpha: 0.3)
+        let a = LabelOutline.strokeAttributes(fontSize: 100, percent: 3.5, alpha: 0.3)
         let color = (a[.strokeColor] as? NSColor)?.usingColorSpace(.deviceRGB)
         XCTAssertEqual(Double(color?.alphaComponent ?? 0), 0.75 * 0.3, accuracy: 1e-6)
     }

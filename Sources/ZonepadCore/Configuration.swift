@@ -23,6 +23,10 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var presets: [PresetKey: PresetGrid]
     /// §16.2: the prefix keyDown shows the monitor numbers at once (false = silent armed stage first).
     public var showOnPrefix: Bool
+    /// §16.6a ZP-36: outline width as a percentage of the label's font size (`[overlay] outline_width`, 0 = none).
+    public var outlineWidthPercent: Double = 0.5
+    /// §16.6a: opacity of the overlay numbers and labels (`[overlay] label_alpha`, 0.3...1) so they blend in.
+    public var labelAlpha: Double = 0.85
     /// §16.3: `[favorites] list`, in file order; the effect side filters and merges them with the auto list.
     public var favorites: [ZoneAddress]
     public var favoritesAuto: Bool
@@ -115,7 +119,11 @@ private struct RawOverlay: Decodable {
     var dim: Double?
     var labelWhite: Double?
     var showOnPrefix: Bool?
-    enum CodingKeys: String, CodingKey { case dim; case labelWhite = "label_white"; case showOnPrefix = "show_on_prefix" }
+    var outlineWidth: Double?
+    var labelAlpha: Double?
+    enum CodingKeys: String, CodingKey {
+        case dim; case labelWhite = "label_white"; case showOnPrefix = "show_on_prefix"; case outlineWidth = "outline_width"; case labelAlpha = "label_alpha"
+    }
 }
 
 private struct RawFavorites: Decodable {
@@ -284,6 +292,14 @@ public struct ConfigurationLoader {
                 c.labelWhite = w
             }
             if let b = o.showOnPrefix { c.showOnPrefix = b }
+            if let w = o.outlineWidth {
+                guard (0...10).contains(w) else { throw err("overlay.outline_width must be within 0...10 (percent of the font size)", "overlay", "outline_width") }
+                c.outlineWidthPercent = w
+            }
+            if let a = o.labelAlpha {
+                guard (0.3...1).contains(a) else { throw err("overlay.label_alpha must be within 0.3...1", "overlay", "label_alpha") }
+                c.labelAlpha = a
+            }
         }
 
         if let f = raw.favorites {
