@@ -68,16 +68,9 @@ public final class CommandHandler {
         if command == .clear {
             message = "cleared"
         } else {
-            message = "pinning: \(enabled ? "on" : "off") (\(source))\npinned: \(livePinCount())"
+            message = "pinning: \(enabled ? "on" : "off") (\(source))\npinned: \(service.livePinCount())"
         }
         return ZonepadResponse(ok: true, message: message)
-    }
-
-    /// Records whose window is still in place; without the Accessibility permission the stored count.
-    private func livePinCount() -> Int {
-        guard service.accessibility.isTrusted() else { return service.pins.count }
-        return service.pins.pinnedFrames(windows: service.accessibility.visibleWindows(),
-                                         excludingPid: nil, excludingFrame: nil).count
     }
 
     private func list(_ kind: ListKind) -> ZonepadResponse {

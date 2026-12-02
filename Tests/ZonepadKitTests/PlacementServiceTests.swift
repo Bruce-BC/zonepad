@@ -34,6 +34,53 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertEqual(r.service.pins.count, before)
     }
 
+    /// I1/M3: a window that clamps to a minimum size ends >4 px from the target; the pin keeps the settled frame.
+    func testPinSurvivesMinSizeClampAndReleasesOnUserMove() {
+        let r = Rig(); let w = win(100, 100)
+        let target = r.expected("2.3.1")
+        w.onSetFrame = { [unowned w] t in w.frame = Rect(x: t.x, y: t.y, width: t.width + 80, height: t.height + 60) }
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        let settled = w.frame!
+        XCTAssertGreaterThan(settled.width - target.width, 4)
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [settled])
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [settled], "still there on the next check")
+        let zones = ZoneLocking.locked(zoneFrames: [1: target], pinned: r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil))
+        XCTAssertEqual(zones, [1])
+        w.frame = Rect(x: settled.x + 5, y: settled.y, width: settled.width, height: settled.height)
+        r.ax.windows = []; r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [], "user move releases")
+    }
+
+    /// I2: while an animation is in flight the record is not judged; it adopts the landed frame afterwards.
+    func testPinNotJudgedWhileAnimatingThenAdoptsLandedFrame() {
+        let r = Rig(); let w = win(100, 100)
+        let motion = FakeMotion(); let ghost = FakeAnimator(), live = FakeAnimator()
+        r.service.mover = AnimationCoordinator(mode: .ghost, motion: motion.settings, immediate: ImmediateMover(), ghost: ghost, live: live)
+        let target = r.expected("2.3.1")
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        XCTAssertTrue(r.service.mover.isMoving)
+        r.ax.add(id: 1, w)  // window still at its old frame
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [target])
+        XCTAssertEqual(r.service.livePinCount(), 1)
+        w.onSetFrame = { [unowned w] t in w.frame = Rect(x: t.x, y: t.y, width: t.width + 80, height: t.height) }
+        ghost.complete()
+        r.ax.windows = []; r.ax.add(id: 1, w)
+        let landed = w.frame!
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [landed])
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [landed])
+    }
+
+    /// M1: a status query never removes records.
+    func testLivePinCountDoesNotMutate() {
+        let r = Rig(); let w = win(100, 100)
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        XCTAssertEqual(r.service.livePinCount(), 0, "window not in the visible list")
+        XCTAssertEqual(r.service.pins.count, 1, "record kept")
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.livePinCount(), 1)
+    }
+
     /// §16.9: every successful placement records its preset for the display it landed on (by display id).
     func testPlaceRecordsRecentPreset() {
         let r = Rig(); let w = win(100, 100)  // on M (monitor 2 left to right)

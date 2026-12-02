@@ -69,6 +69,8 @@ public final class AnimationCoordinator: WindowMover {
         }
     }
 
+    public var isMoving: Bool { running != nil }
+
     public func settleAll() {
         guard let run = running else { return }
         run.animator.finishNow()

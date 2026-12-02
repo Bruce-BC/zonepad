@@ -40,9 +40,12 @@ public protocol WindowMover: AnyObject {
     /// Ends a running animation at its final state at once (the real frame is set). Call before reading
     /// window state that an animation may still change, and before quitting.
     func settleAll()
+    /// True while a move animation is still in flight (the window's real frame is not final yet).
+    var isMoving: Bool { get }
 }
 
 extension WindowMover {
+    public var isMoving: Bool { false }
     public func move(_ window: WindowPort, to target: Rect, from: Rect?) {
         move(window, to: target, from: from, visualFrom: nil)
     }

@@ -30,6 +30,20 @@ public final class PlacementService {
         FavoritesProvider.list(configuration: configuration, displayCount: displays.displays().count)
     }
 
+    /// Pinned frames for the zone screen (spec §16.6), `[]` when pinning is off. Adopts or drops records only
+    /// once their move has landed.
+    public func pinnedFrames(excludingPid: Int32?, excludingFrame: Rect?) -> [Rect] {
+        guard pins.isEnabled(configuration) else { return [] }
+        return pins.pinnedFrames(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
+                                 excludingFrame: excludingFrame, isMoving: mover.isMoving)
+    }
+
+    /// Records that are still live; never changes the store.
+    public func livePinCount() -> Int {
+        guard accessibility.isTrusted() else { return pins.count }
+        return pins.liveCount(windows: accessibility.visibleWindows(), isMoving: mover.isMoving)
+    }
+
     public func orderedDisplays() -> [DisplayInfo] {
         MonitorOrdering.ordered(displays.displays(), order: configuration.monitorOrder)
     }
@@ -56,11 +70,18 @@ public final class PlacementService {
             return .failed(Self.message(for: error))
         }
         let resizable = window.isResizable
-        (plateReservedBySession ? immediate : mover).move(window, to: target, from: current, visualFrom: visualFrom)
+        let activeMover: WindowMover = plateReservedBySession ? immediate : mover
+        activeMover.move(window, to: target, from: current, visualFrom: visualFrom)
         recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
-        // Planned frame: the move may still be animating. A window that cannot resize keeps its own size.
+        // Pin the frame the window actually reached (it may clamp: minimum size, cell snapping). While an
+        // animation is still in flight that frame is not final: store the planned frame unsettled and let
+        // `PinStore` adopt the real one at the first liveness check after the move has landed.
         let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
-        pins.record(pid: window.pid, frame: final)
+        if !activeMover.isMoving, let reached = window.frame {
+            pins.record(pid: window.pid, frame: reached, settled: true)
+        } else {
+            pins.record(pid: window.pid, frame: final, settled: false)
+        }
         return resizable ? .placed(target) : .movedOnly(final)
     }
 
