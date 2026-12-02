@@ -46,12 +46,16 @@ public struct InputContext: Equatable, Sendable {
     public var orientations: [Int: Orientation]
     /// §16.13: frames of the monitors in order (index 0 = monitor 1), for arrow moves of the monitor cursor.
     public var monitorFrames: [Rect]
+    /// §17.3: number of windows the shown picker labelled; nil = not known yet (a label key is then accepted and the
+    /// effect side checks it).
+    public var pickerWindowCount: Int?
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
-                orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = []) {
+                orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil) {
         self.monitorCount = monitorCount; self.favorites = favorites; self.locked = locked; self.currentMonitor = currentMonitor
         self.recentPresets = recentPresets; self.lastPreset = lastPreset
         self.wildcardMonitor = wildcardMonitor; self.orientations = orientations; self.monitorFrames = monitorFrames
+        self.pickerWindowCount = pickerWindowCount
     }
 
     /// §16.9 (changed 2026-12-02, user bug): the preset tab picks on any preset screen (also the tile marked
@@ -89,6 +93,8 @@ public enum InputStage: Equatable, Sendable {
     case cyclingFavorites(index: Int)
     /// Window hint labels are shown (§16.4).
     case hinting
+    /// §17 ZP-40: the focus-control window picker is shown (the session's first stage, before the monitor numbers).
+    case choosingWindow
 }
 
 public enum RejectReason: Equatable, Sendable {
@@ -131,6 +137,11 @@ public enum InputEffect: Equatable, Sendable {
     case monitorCursor(Int)
     /// §16.13: the preset cursor is on `preset` of the preset screen for `monitor`.
     case presetCursor(MonitorChoice, PresetKey)
+    /// §17 ZP-40: show the window picker (the effect side lists the windows and keeps that list for the pick).
+    case showWindowPicker
+    /// §17 ZP-40: raise + focus the picker's window with label `index` of `[focus_control] labels`; it becomes the
+    /// session's target (the effect side beeps and cancels when that label has no window).
+    case pickWindow(index: Int)
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -236,6 +247,12 @@ public struct InputMachine: Sendable {
             return InputResult(swallow: swallowedDown.contains(s.key), effects: [])
         }
         let chord = KeyChord(modifiers: s.modifiers, key: s.key)
+        // §17.3: idle only — inside a session grave is the favourites cycle (§16.3), whatever modifiers are down
+        if chord == configuration.focusControlPrefix {
+            swallowedDown.insert(s.key)
+            enter(.choosingWindow, at: t)
+            return InputResult(swallow: true, effects: [.beginSession, .showWindowPicker])
+        }
         if chord == configuration.prefix {
             swallowedDown.insert(s.key)
             if configuration.showOnPrefix {
@@ -267,6 +284,12 @@ public struct InputMachine: Sendable {
         case .hinting:
             guard let i = configuration.focusControlLabels.firstIndex(of: key) else { return [.reject(.unexpectedKey)] }
             return [.focusHint(index: i)] + end(.focusedWindow)
+        case .choosingWindow:
+            // §17.3: a label key picks its window, then the monitor numbers for it; other keys beep
+            guard let i = configuration.focusControlLabels.firstIndex(of: key),
+                  context.pickerWindowCount.map({ i < $0 }) ?? true else { return [.reject(.unexpectedKey)] }
+            enter(.observing, at: t)
+            return [.pickWindow(index: i), .showObservation]
         case .armed:
             if key == configuration.prefix.key {
                 enter(.observing, at: t)
@@ -526,7 +549,7 @@ public struct InputMachine: Sendable {
     /// session ends there instead of hiding while it keeps swallowing keys.
     private mutating func back(at t: Millis) -> [InputEffect] {
         switch stage {
-        case .idle, .armed, .observing:
+        case .idle, .armed, .observing, .choosingWindow:
             return end(.cancelled)
         case .choosingPreset, .cyclingFavorites, .hinting:
             enter(.observing, at: t)

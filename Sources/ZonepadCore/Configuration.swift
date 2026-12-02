@@ -33,6 +33,9 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var pinningEnabled: Bool
     /// §16.4 / §17.6: window hint label keys (`[focus_control] labels`), front-to-back order, 1–20 distinct keys.
     public var focusControlLabels: [PhysicalKey] = HintLabels.keys
+    /// §17.3 ZP-40: `[focus_control] prefix` — the idle chord that opens the window picker (default alt+grave);
+    /// never the same chord as `prefix` or a `[focus]` chord.
+    public var focusControlPrefix: KeyChord = KeyChord(modifiers: .option, key: .grave)
     /// §16.12 ZP-42: `[wildcard] enabled` — the first tab on the monitor numbers jumps to an empty monitor and the
     /// preset tab falls back to the monitor's orientation default when nothing was placed yet.
     public var wildcardEnabled: Bool = true
@@ -145,8 +148,8 @@ private struct RawDebug: Decodable {
     enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace" }
 }
 
-/// §17.3: `prefix` lands with the window picker (Task 5); unknown keys are ignored until then.
-private struct RawFocusControl: Decodable { var labels: String? }
+/// §17.3: the window picker's chord and the label keys it shares with the window hints (§17.6).
+private struct RawFocusControl: Decodable { var labels: String?; var prefix: String? }
 
 private struct RawAnimation: Decodable {
     var mode: String?
@@ -337,6 +340,21 @@ public struct ConfigurationLoader {
                 throw err("focus_control.labels \(error.message) (1–\(HintLabels.maxCount) distinct keys, e.g. \"\(HintLabels.defaultText)\")",
                           "focus_control", "labels")
             }
+        }
+
+        if let s = raw.focusControl?.prefix {
+            c.focusControlPrefix = try globalChord(s, "focus_control", "prefix")
+        }
+        // §17.3: the picker chord is matched before the prefix and the focus chords; equal chords would hide one
+        var others: [(name: String, table: String?, key: String, chord: KeyChord)] = [("prefix", nil, "prefix", c.prefix)]
+        for d in Direction.allCases {
+            if let chord = c.focus[d] { others.append(("focus.\(d.rawValue)", "focus", d.rawValue, chord)) }
+        }
+        if let clash = others.first(where: { $0.chord == c.focusControlPrefix }) {
+            let line = raw.focusControl?.prefix != nil ? lineOf(key: "prefix", table: "focus_control", in: text)
+                                                       : lineOf(key: clash.key, table: clash.table, in: text)
+            throw ConfigError(line: line, message: "focus_control.prefix '\(c.focusControlPrefix.text)' is the same chord as "
+                              + "\(clash.name); choose another chord for one of them")
         }
 
         if let a = raw.animation {

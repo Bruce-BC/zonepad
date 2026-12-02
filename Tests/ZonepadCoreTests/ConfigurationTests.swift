@@ -217,6 +217,35 @@ final class ConfigurationTests: XCTestCase {
         }
     }
 
+    // MARK: - [focus_control] prefix (spec §17.3, Task 5)
+
+    func testFocusControlPrefixParsesAndRejectsClash() throws {
+        XCTAssertEqual(ZonepadConfiguration.defaults.focusControlPrefix, KeyChord(modifiers: .option, key: .grave))
+        XCTAssertEqual(try ConfigurationLoader.parse("").0.focusControlPrefix, KeyChord(modifiers: .option, key: .grave))
+        XCTAssertEqual(try ConfigurationLoader.parse("[focus_control]\nprefix = \"ctrl+alt+w\"\n").0.focusControlPrefix,
+                       KeyChord(modifiers: [.control, .option], key: .w))
+        XCTAssertEqual(PhysicalKey(name: "grave"), .grave)
+        func error(_ text: String) -> ConfigError? {
+            do { _ = try ConfigurationLoader.parse(text); return nil } catch { return error as ConfigError }
+        }
+        // same chord as the prefix, or as a focus chord → error at the focus_control.prefix line
+        for (text, line) in [("gap = 1\n[focus_control]\nprefix = \"alt+tab\"\n", 3),
+                             ("[focus]\nwest = \"alt+h\"\n[focus_control]\nprefix = \"alt+h\"\n", 4),
+                             ("gap = 1\n[focus_control]\nprefix = \"grave\"\n", 3),   // shift-free global chord needs a modifier
+                             ("gap = 1\n[focus_control]\nprefix = \"alt+nope\"\n", 3)] {
+            let e = error(text)
+            XCTAssertNotNil(e, text)
+            XCTAssertEqual(e?.line, line, text)
+            XCTAssertTrue(e?.message.contains("focus_control.prefix") == true, e?.message ?? text)
+        }
+        // a prefix moved onto the default focus-control chord clashes too
+        let moved = error("prefix = \"alt+grave\"\n")
+        XCTAssertNotNil(moved)
+        XCTAssertTrue(moved?.message.contains("focus_control.prefix") == true, moved?.message ?? "")
+        // …unless focus control moves away
+        XCTAssertNoThrow(try ConfigurationLoader.parse("prefix = \"alt+grave\"\n[focus_control]\nprefix = \"cmd+alt+grave\"\n"))
+    }
+
     // MARK: - [wildcard] enabled (spec §16.12)
 
     func testConfigWildcardEnabled() throws {

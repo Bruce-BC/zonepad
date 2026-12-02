@@ -911,3 +911,186 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(caption, "★1 2.q.12qw")
     }
 }
+
+/// Records what the session asks the picker source for (§17.3 / §17.4).
+final class FakePickerSource: WindowPickerSourcePort {
+    var permission = false
+    var titles: [Int: String] = [:]
+    var icons: [Int32: CGImage] = [:]
+    var captureCalls: [[Int]] = []
+    var pendingCompletion: (([Int: CGImage]) -> Void)?
+    var budgets: [TimeInterval] = []
+    func icon(pid: Int32) -> CGImage? { icons[pid] }
+    func titles(for windows: [PickerWindow]) -> [Int: String] { titles.filter { id, _ in windows.contains { $0.id == id } } }
+    func canCapturePreviews() -> Bool { permission }
+    func capturePreviews(_ windows: [PickerWindow], budget: TimeInterval, completion: @escaping ([Int: CGImage]) -> Void) {
+        captureCalls.append(windows.map(\.id)); budgets.append(budget); pendingCompletion = completion
+    }
+}
+
+/// spec §17 ZP-40: the focus-control window picker on the effect side.
+final class WindowPickerSessionTests: XCTestCase {
+    var now: Millis = 1_000
+    let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
+
+    func makeSession(_ r: Rig, _ o: FakeOverlay, config: ZonepadConfiguration = .defaults) -> SessionController {
+        SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
+                          configuration: config)
+    }
+    func tap(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) {
+        now += 10; s.handle(.keyDown(KeyStroke(key: key, modifiers: mods), at: now))
+        now += 10; s.handle(.keyUp(key, at: now))
+    }
+    func openPicker(_ s: SessionController) { tap(s, .grave, .option) }
+    func win(_ x: Double, _ y: Double, pid: Int32 = 100) -> FakeWindow {
+        FakeWindow(frame: Rect(x: x, y: y, width: 400, height: 300), pid: pid)
+    }
+    func image() -> CGImage {
+        let ctx = CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        return ctx.makeImage()!
+    }
+
+    /// a on mid (focused), b lower on mid, c on left; each covers > 10 % of its monitor (§16.12 occupancy), so the
+    /// builtin display is the only empty one.
+    func threeWindows(_ r: Rig) -> (a: FakeWindow, b: FakeWindow, c: FakeWindow) {
+        func big(_ x: Double, _ y: Double, pid: Int32) -> FakeWindow {
+            FakeWindow(frame: Rect(x: x, y: y, width: 1000, height: 800), pid: pid)
+        }
+        let a = big(100, 100, pid: 100), b = big(900, 200, pid: 200), c = big(-1900, -150, pid: 300)
+        r.ax.focused = a
+        r.ax.add(id: 1, a); r.ax.add(id: 2, b); r.ax.add(id: 3, c)
+        return (a, b, c)
+    }
+
+    func testPickerSceneCards() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let (a, b, c) = threeWindows(r)
+        var log: [String] = []
+        o.onShow = { scene in if case .windowPicker = scene { log.append("show picker") } }
+        o.onFlush = { log.append("flush") }
+        r.ax.onFocusedWindow = { log.append("focusedWindow") }
+        openPicker(s)
+        XCTAssertEqual(log.prefix(2), ["show picker", "flush"], "the picker is the session's first frame")
+        XCTAssertFalse(log.contains("focusedWindow"), "the target is the picked window: nothing is captured at the start")
+        XCTAssertNotNil(s.lastPrefixLatencyMs)
+        let snaps = r.ax.visibleWindows()
+        let cards = WindowPicker.assign(windows: snaps, displays: ordered, labels: HintLabels.keys)
+        XCTAssertEqual(cards.map(\.window.id), [3, 1, 2])
+        let expected = cards.map { PickerCardView(id: $0.window.id, frame: $0.frame, from: $0.window.frame,
+                                                  label: $0.label?.name, title: $0.window.title, icon: nil, preview: nil) }
+        XCTAssertEqual(o.lastScene, .windowPicker(expected))
+        XCTAssertEqual(expected.map(\.from), [c.frame!, a.frame!, b.frame!])
+        XCTAssertEqual(r.fb.beeps, 0)
+        tap(s, .escape)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertFalse(a.touched || b.touched || c.touched, "esc in the picker moves and focuses nothing")
+    }
+
+    func testPickerTargetsChosenWindow() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let (a, b, _) = threeWindows(r)
+        var focusedReads = 0
+        r.ax.onFocusedWindow = { focusedReads += 1 }
+        openPicker(s)
+        tap(s, .digit3)  // label 3 = b (left first, then mid top → bottom)
+        XCTAssertEqual(b.focusCalls, 1, "raised + focused")
+        XCTAssertEqual(a.focusCalls, 0)
+        guard case .observation(let displays, let wildcard, nil) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(displays, ordered)
+        XCTAssertEqual(wildcard, 3, "wildcard from the picked window: builtin is the empty monitor")
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(b.setFrameCalls, [r.expected("2.3.1")], "the picked window is placed")
+        XCTAssertTrue(a.setFrameCalls.isEmpty, "not the previously focused one")
+        XCTAssertEqual(focusedReads, 0, "the monitor numbers never re-capture the focused window")
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testPickThenMonitorCursorAndCurrentMonitor() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let (a, _, c) = threeWindows(r)
+        openPicker(s)
+        tap(s, .digit1)  // c, on left
+        // tab: the wildcard empty monitor for c is builtin (mid holds a and b)
+        tap(s, .tab)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 3, cursor: 3))
+        tap(s, .escape)
+        XCTAssertTrue(s.isIdle, "esc on the numbers after a pick ends the session")
+        XCTAssertEqual(c.focusCalls, 1, "the focus stays on the picked window")
+        XCTAssertFalse(a.touched)
+        // `0` = the picked window's monitor
+        openPicker(s); tap(s, .digit1); tap(s, .digit0)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets,
+                                             recent: .two, cursor: nil))
+    }
+
+    func testPickWithoutWindowBeepsAndEnds() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let (a, b, c) = threeWindows(r)
+        openPicker(s)
+        tap(s, .digit5)  // three windows: the machine knows the count and rejects
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(s.isIdle, "the picker stays")
+        // the window vanished between the list and the pick: beep once and end
+        r.ax.windows.removeAll { $0.snapshot.id == 2 }
+        tap(s, .digit3)
+        XCTAssertEqual(r.fb.beeps, 2)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertFalse(a.touched || b.touched || c.touched)
+        // no window at all: nothing to pick, beep and end at once instead of an empty picker
+        r.ax.windows.removeAll()
+        openPicker(s)
+        XCTAssertEqual(r.fb.beeps, 3)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+    }
+
+    func testPickerTitlesAndIconsFromSource() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let src = FakePickerSource(); s.pickerSource = src
+        _ = threeWindows(r)
+        let icon = image()
+        src.icons[200] = icon
+        src.titles = [2: "Notes — todo", 3: ""]
+        r.ax.windows[2].snapshot.title = ""  // c: the system list has no titles without Screen Recording
+        openPicker(s)
+        guard case .windowPicker(let cards) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(cards.map(\.title), ["App", "t1", "Notes — todo"], "AX title, else the list's title, else the app name")
+        XCTAssertEqual(cards.map { $0.icon != nil }, [false, false, true])
+    }
+
+    func testPickerWithoutPermissionHasNoPreviews() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let src = FakePickerSource(); s.pickerSource = src
+        _ = threeWindows(r)
+        src.permission = false
+        openPicker(s)
+        XCTAssertTrue(src.captureCalls.isEmpty, "no Screen Recording permission: no capture call")
+        guard case .windowPicker(let cards) = o.lastScene else { return XCTFail() }
+        XCTAssertTrue(cards.allSatisfy { $0.preview == nil })
+        tap(s, .escape)
+        // permission already granted: one capture call for the listed windows, 150 ms budget; cards first, previews after
+        src.permission = true
+        openPicker(s)
+        XCTAssertEqual(src.captureCalls, [[3, 1, 2]])
+        XCTAssertEqual(src.budgets, [0.15])
+        guard case .windowPicker(let before) = o.lastScene else { return XCTFail() }
+        XCTAssertTrue(before.allSatisfy { $0.preview == nil }, "icon + title are drawn before any preview")
+        let shot = image()
+        src.pendingCompletion?([1: shot])
+        guard case .windowPicker(let after) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(after.map { $0.preview != nil }, [false, true, false])
+        XCTAssertEqual(after.map(\.frame), before.map(\.frame), "previews do not move the cards")
+        // previews arriving after the pick are dropped
+        tap(s, .escape)
+        openPicker(s)
+        let late = src.pendingCompletion
+        tap(s, .digit1)
+        let shown = o.events.count
+        late?([3: shot])
+        XCTAssertEqual(o.events.count, shown, "the picker is gone: nothing is redrawn")
+    }
+}

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 @_exported import ZonepadCore
 
@@ -74,6 +75,24 @@ public struct HintMark: Equatable {
     public init(label: String, frame: Rect) { self.label = label; self.frame = frame }
 }
 
+/// One card of the window picker (§17.3): `frame` = its grid place, `from` = the window's real frame it springs
+/// from (both AX coordinates); `label` nil = beyond the label keys (drawn dimmed); `icon` / `preview` nil = not
+/// known (yet). `id` is the window number, so a redraw (titles, previews) keeps each card's layer. Nothing here
+/// assumes a single selection (§17.8 multi-mapping reuses the cards).
+public struct PickerCardView: Equatable {
+    public var id: Int
+    public var frame: Rect
+    public var from: Rect
+    public var label: String?
+    public var title: String
+    public var icon: CGImage?
+    public var preview: CGImage?
+    public init(id: Int, frame: Rect, from: Rect, label: String?, title: String, icon: CGImage?, preview: CGImage?) {
+        self.id = id; self.frame = frame; self.from = from; self.label = label; self.title = title
+        self.icon = icon; self.preview = preview
+    }
+}
+
 /// What the overlay shows (AX coordinates). `lit` empty = the whole selected display is lit (§5.5 table).
 /// Zones: `locked` = zones covered by a pinned window (§16.6, drawn dimmer with a lock instead of the number);
 /// `caption` = the favourite name plate at the top of the display (§16.3, e.g. `★1 1.3.12`).
@@ -87,6 +106,8 @@ public enum OverlayScene: Equatable {
                locked: Set<Int> = [], caption: String? = nil)
     /// Window hint labels over every display (§16.4).
     case hints([HintMark])
+    /// §17 ZP-40: the focus-control window picker — every display dimmed, each display's cards on it.
+    case windowPicker([PickerCardView])
 }
 
 public protocol OverlayPort: AnyObject {

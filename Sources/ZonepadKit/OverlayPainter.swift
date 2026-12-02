@@ -101,6 +101,50 @@ enum HintBadgeStyle {
     static func side(display: CGRect) -> Double { (min(display.width, display.height) * 0.05).clamped(to: 36...72) }
 }
 
+/// The overlay's text and badge drawing (§16.6a): shared by the painter and the picker cards (§17.3).
+enum LabelPainter {
+    /// `text` centred in `r` in the label white with the soft outline (`outline_width`), at `label_alpha`.
+    static func draw(_ text: String, in r: CGRect, size: Double, alpha: Double = 1, style: OverlayStyle) {
+        let shadow = NSShadow()
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowBlurRadius = 1
+        shadow.shadowColor = NSColor(white: 0, alpha: 0.75)
+        let attributed = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+            .foregroundColor: NSColor(white: style.labelWhite, alpha: alpha),
+            .shadow: shadow,
+        ])
+        let s = attributed.size()
+        let origin = CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)
+        // outline + fill go into one transparency layer at `label_alpha`, so the label is translucent as a whole
+        // and the outline's inner half never shows through a translucent fill
+        let ctx = NSGraphicsContext.current?.cgContext
+        ctx?.saveGState()
+        ctx?.setAlpha(style.labelAlpha)
+        ctx?.beginTransparencyLayer(auxiliaryInfo: nil)
+        if style.outlinePercent > 0 {
+            ctx?.setLineJoin(.round)  // a miter join spikes at sharp glyph corners (the foot of "2")
+            NSAttributedString(string: text, attributes: LabelOutline.strokeAttributes(
+                fontSize: size, percent: style.outlinePercent, alpha: alpha)).draw(at: origin)
+        }
+        attributed.draw(at: origin)
+        ctx?.endTransparencyLayer()
+        ctx?.restoreGState()
+    }
+
+    /// §16.4: a rounded dark badge with a thin label-white border, the label key in the label white on top.
+    static func badge(_ text: String, center c: CGPoint, side: Double, style: OverlayStyle) {
+        let r = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
+        let badge = NSBezierPath(roundedRect: r, xRadius: side * 0.22, yRadius: side * 0.22)
+        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
+        badge.fill()
+        badge.lineWidth = 1.5 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.7 * style.labelAlpha).setStroke()
+        badge.stroke()
+        draw(text, in: r, size: side * 0.58, style: style)
+    }
+}
+
 /// Draws labels, zone borders and the preset card into the content layer (flipped, display-local).
 final class OverlayPainter: NSObject, CALayerDelegate {
     private var scene: OverlayScene?
@@ -178,6 +222,8 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 guard bounds.contains(CGPoint(x: r.midX, y: r.midY)) else { continue }
                 drawHintBadge(mark.label, center: CGPoint(x: r.midX, y: r.midY), side: size)
             }
+        case .windowPicker:
+            break  // §17.3: each card is its own layer (`PickerCardLayer`) so it can spring from its window
         }
     }
 
@@ -199,14 +245,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
 
     /// §16.4: a rounded dark badge with a thin label-white border, the label key in the label white on top.
     private func drawHintBadge(_ text: String, center c: CGPoint, side: Double) {
-        let r = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
-        let badge = NSBezierPath(roundedRect: r, xRadius: side * 0.22, yRadius: side * 0.22)
-        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
-        badge.fill()
-        badge.lineWidth = 1.5 * style.borderScale
-        NSColor(white: style.labelWhite, alpha: 0.7 * style.labelAlpha).setStroke()
-        badge.stroke()
-        label(text, in: r, size: side * 0.58)
+        LabelPainter.badge(text, center: c, side: side, style: style)
     }
 
     /// Small padlock (shackle + body) in the label white at `labelAlpha`, one transparency layer.
@@ -237,31 +276,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     }
 
     private func label(_ text: String, in r: CGRect, size: Double, alpha: Double = 1) {
-        let shadow = NSShadow()
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
-        shadow.shadowBlurRadius = 1
-        shadow.shadowColor = NSColor(white: 0, alpha: 0.75)
-        let attributed = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: size, weight: .semibold),
-            .foregroundColor: NSColor(white: style.labelWhite, alpha: alpha),
-            .shadow: shadow,
-        ])
-        let s = attributed.size()
-        let origin = CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)
-        // outline + fill go into one transparency layer at `label_alpha`, so the label is translucent as a whole
-        // and the outline's inner half never shows through a translucent fill
-        let ctx = NSGraphicsContext.current?.cgContext
-        ctx?.saveGState()
-        ctx?.setAlpha(style.labelAlpha)
-        ctx?.beginTransparencyLayer(auxiliaryInfo: nil)
-        if style.outlinePercent > 0 {
-            ctx?.setLineJoin(.round)  // a miter join spikes at sharp glyph corners (the foot of "2")
-            NSAttributedString(string: text, attributes: LabelOutline.strokeAttributes(
-                fontSize: size, percent: style.outlinePercent, alpha: alpha)).draw(at: origin)
-        }
-        attributed.draw(at: origin)
-        ctx?.endTransparencyLayer()
-        ctx?.restoreGState()
+        LabelPainter.draw(text, in: r, size: size, alpha: alpha, style: style)
     }
 
     /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display. The `recent`
@@ -327,6 +342,119 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         NSColor(white: style.labelWhite, alpha: 0.45 * style.labelAlpha).setStroke()
         pill.stroke()
         label(RecentTileStyle.keycapText, in: cap, size: cap.height * 0.56)
+    }
+}
+
+/// Window picker card (§17.3): rounded 12 pt dark translucent card (`cardAlpha`), the window preview behind when
+/// there is one, the app icon (64 pt, smaller on small cards) centred above a one-line title truncated at its end,
+/// the label badge at the card's top centre; a card without a label is drawn at 0.4 alpha.
+enum PickerCardStyle {
+    static let corner = 12.0
+    static let iconSide = 64.0
+    static let unlabeledAlpha = 0.4
+    static let inset = 10.0
+
+    static func iconSide(card r: CGRect) -> Double { min(iconSide, r.height * 0.4, r.width * 0.5) }
+    static func titleSize(card r: CGRect) -> Double { (min(r.width, r.height) * 0.07).clamped(to: 11...15) }
+    static func badgeSide(card r: CGRect) -> Double { (min(r.width, r.height) * 0.22).clamped(to: 28...56) }
+    /// Badge square at the top centre, inside the card.
+    static func badgeRect(card r: CGRect) -> CGRect {
+        let side = badgeSide(card: r)
+        return CGRect(x: r.midX - side / 2, y: r.minY + min(inset, r.height * 0.06), width: side, height: side)
+    }
+    /// Icon square and one-line title rect (flipped, card-local). Without a preview the icon + title block is
+    /// centred; with one it sits at the bottom, over a dark strip, so the preview stays visible.
+    static func layout(card r: CGRect, titleHeight: Double, hasPreview: Bool) -> (icon: CGRect, title: CGRect) {
+        let icon = iconSide(card: r), spacing = 6.0
+        let titleRect: CGRect
+        let iconRect: CGRect
+        if hasPreview {
+            titleRect = CGRect(x: r.minX + inset, y: r.maxY - inset - titleHeight, width: r.width - 2 * inset, height: titleHeight)
+            let side = icon * 0.75
+            iconRect = CGRect(x: r.midX - side / 2, y: titleRect.minY - spacing - side, width: side, height: side)
+        } else {
+            let block = icon + spacing + titleHeight
+            let top = max(r.midY - block / 2, badgeRect(card: r).maxY + 4)
+            iconRect = CGRect(x: r.midX - icon / 2, y: top, width: icon, height: icon)
+            titleRect = CGRect(x: r.minX + inset, y: iconRect.maxY + spacing, width: r.width - 2 * inset, height: titleHeight)
+        }
+        return (iconRect, titleRect)
+    }
+
+    /// Draws `card` into `r` (flipped NSGraphicsContext, card-local).
+    static func draw(_ card: PickerCardView, in r: CGRect, style: OverlayStyle) {
+        let shape = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: corner, yRadius: corner)
+        NSColor(white: 0, alpha: style.cardAlpha).setFill()
+        shape.fill()
+        let titleFont = NSFont.systemFont(ofSize: titleSize(card: r), weight: .medium)
+        let titleHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading) + 2
+        let parts = layout(card: r, titleHeight: titleHeight, hasPreview: card.preview != nil)
+        if let preview = card.preview {
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            NSImage(cgImage: preview, size: .zero).draw(in: r, from: .zero, operation: .sourceOver, fraction: 1,
+                                                        respectFlipped: true, hints: nil)
+            // dark strip under the title so it reads over any window content
+            NSColor(white: 0, alpha: 0.55).setFill()
+            NSBezierPath(rect: CGRect(x: r.minX, y: parts.title.minY - inset / 2, width: r.width,
+                                      height: r.maxY - parts.title.minY + inset / 2)).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        shape.lineWidth = 1 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.28 * style.labelAlpha).setStroke()
+        shape.stroke()
+        if let icon = card.icon {
+            NSImage(cgImage: icon, size: .zero).draw(in: parts.icon, from: .zero, operation: .sourceOver, fraction: 1,
+                                                     respectFlipped: true, hints: nil)
+        }
+        drawTitle(card.title, in: parts.title, font: titleFont, style: style)
+        if let label = card.label {
+            let b = badgeRect(card: r)
+            LabelPainter.badge(label, center: CGPoint(x: b.midX, y: b.midY), side: b.width, style: style)
+        }
+    }
+
+    /// One line, centred, truncated at the end, label white at `label_alpha` with a soft shadow.
+    private static func drawTitle(_ title: String, in r: CGRect, font: NSFont, style: OverlayStyle) {
+        guard r.width > 4 else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byTruncatingTail
+        let shadow = NSShadow()
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowBlurRadius = 2
+        shadow.shadowColor = NSColor(white: 0, alpha: 0.8)
+        let text = NSAttributedString(string: title, attributes: [
+            .font: font, .foregroundColor: NSColor(white: style.labelWhite, alpha: 0.95 * style.labelAlpha),
+            .paragraphStyle: paragraph, .shadow: shadow,
+        ])
+        text.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}
+
+/// One picker card's layer: draws `PickerCardStyle` into its bounds; the host view springs its position and
+/// scale from the window's frame (§17.3).
+final class PickerCardLayer: CALayer {
+    var card: PickerCardView? { didSet { if card != oldValue { setNeedsDisplay() } } }
+    var overlayStyle = OverlayStyle(configuration: .defaults)
+
+    override init() { super.init(); needsDisplayOnBoundsChange = true }
+    override init(layer: Any) {
+        super.init(layer: layer)
+        if let other = layer as? PickerCardLayer { card = other.card; overlayStyle = other.overlayStyle }
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(in ctx: CGContext) {
+        guard let card else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: bounds.height)
+        ctx.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        PickerCardStyle.draw(card, in: bounds, style: overlayStyle)
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.restoreGState()
     }
 }
 

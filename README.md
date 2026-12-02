@@ -90,6 +90,8 @@
 - 전체 화면 창: 전체 화면을 끝낸 뒤 배치
 - 즐겨찾기 = 설정 `[favorites] list` 만 (자동 목록 없음) · 최근 분할 기록은 앱 실행 중 메모리만 · 사용 기록 파일(`usage.json` 등) 없음
 - 평소 방향 focus: `alt+h/j/k/l`
+- 창 선택 화면 (focus-control, §17 ZP-40): 대기 중 ``alt+` `` (`[focus_control] prefix`) → 모든 모니터에 그 모니터의 창 카드 격자 (열 = ceil(sqrt(n)) · 앱 아이콘 + 창 제목 · label `[focus_control] labels`, 21번째부터 label 없음 · 흐리게) → label 키 = 그 창 raise + focus → 그 창을 대상으로 모니터 번호 화면 (tab 커서 · 빈 모니터 · 화살표 · `alt` 놓기 그대로) · 창 선택 화면 `esc` · `delete` = 종료 · 그 외 키 = 경고음
+  - 창 미리보기: `CGPreflightScreenCaptureAccess()` 가 참일 때만 ScreenCaptureKit 으로 150 ms 안에 받은 것 (권한 요청 API 는 호출 안 함) · 세션 안 `` ` `` = 즐겨찾기 순환 (대기 중 ``alt+` `` 와 구분)
 
 ## 9. 설정 `~/.config/zonepad/config.toml`
 
@@ -137,6 +139,7 @@ enabled = true
 
 [focus_control]
 labels = "12345qwertasdfgzxcvb"   # 1–20개 · 중복 없음
+prefix = "alt+grave"               # 창 선택 화면 · prefix · [focus] 와 같은 조합 = 설정 오류
 
 [wildcard]
 enabled = true

@@ -85,13 +85,15 @@ public final class OverlayController: OverlayPort {
         let style = OverlayStyle(configuration: configuration)
         let reduceMotion = motion.reduceMotion
         let settling = Double(configuration.animationDurationMs) / 1000
+        // §17.3: picker cards spring from their windows unless animation is `none` or Reduce Motion is on
+        let cardSettling = configuration.animationMode == .none || reduceMotion ? 0 : settling
         let h = Double(primary.frame.height)
         for (screen, id, panel) in all {
             panel.setFrame(screen.frame, display: false)
             panel.host.apply(scene: scene, displayID: id,
                              displayFrame: Coordinates.axRect(fromCocoa: screen.frame, primaryHeight: h), style: style,
                              appearing: !visible || !panel.isVisible, reduceMotion: reduceMotion,
-                             settling: settling, scale: screen.backingScaleFactor)
+                             settling: settling, cardSettling: cardSettling, scale: screen.backingScaleFactor)
             panel.orderFrontRegardless()
         }
         visible = true
@@ -119,11 +121,15 @@ final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Layer-hosting view: `dim` (even-odd shape, the lock-on hole) under `content` (labels, borders, card).
+/// Layer-hosting view: `dim` (even-odd shape, the lock-on hole) under `content` (labels, borders, card), and the
+/// window picker's card layers (§17.3) on top.
 final class OverlayHostView: NSView {
     private let root = CALayer()
     let dim = CAShapeLayer()  // internal for tests
     private let content = CALayer()
+    private let cards = CALayer()
+    /// Picker card layers by window id (internal for the offscreen render).
+    private(set) var cardLayers: [Int: PickerCardLayer] = [:]
     private let painter = OverlayPainter()
     private var state: OverlayPanelState?
 
@@ -136,12 +142,13 @@ final class OverlayHostView: NSView {
         content.needsDisplayOnBoundsChange = true
         root.addSublayer(dim)
         root.addSublayer(content)
+        root.addSublayer(cards)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func apply(scene: OverlayScene, displayID: String, displayFrame: Rect, style: OverlayStyle,
-               appearing: Bool, reduceMotion: Bool, settling: TimeInterval, scale: CGFloat) {
+               appearing: Bool, reduceMotion: Bool, settling: TimeInterval, cardSettling: TimeInterval = 0, scale: CGFloat) {
         let next = OverlayPanelState(scene: scene, displayID: displayID, displayFrame: displayFrame)
         let plan = OverlayTransitionPlan.make(from: appearing ? nil : state, to: next, reduceMotion: reduceMotion)
         let size = CGSize(width: displayFrame.width, height: displayFrame.height)
@@ -172,7 +179,10 @@ final class OverlayHostView: NSView {
         if plan.labels == .fade { content.add(Self.crossfade(), forKey: "labels.fade") }
         dim.path = toPath
         content.setNeedsDisplay()
+        cards.frame = root.bounds
+        let springs = syncCards(scene: scene, displayFrame: displayFrame, style: style, scale: scale)
         CATransaction.commit()
+        if cardSettling > 0 { for (layer, from) in springs { Self.springCard(layer, from: from, settling: cardSettling) } }
 
         if plan.fadeIn {
             let a = CABasicAnimation(keyPath: "opacity")
@@ -207,8 +217,63 @@ final class OverlayHostView: NSView {
         }
     }
 
-    /// Draws the label layer now instead of at the next display pass.
-    func displayNow() { content.displayIfNeeded() }
+    /// Draws the label layer (and the picker cards) now instead of at the next display pass.
+    func displayNow() {
+        content.displayIfNeeded()
+        for layer in cardLayers.values { layer.displayIfNeeded() }
+    }
+
+    /// §17.3: one layer per card whose centre is on this display, at its grid place (layer coordinates, y up).
+    /// Returns the layers that just appeared with the frame they spring from (their window, display-local).
+    private func syncCards(scene: OverlayScene, displayFrame: Rect, style: OverlayStyle,
+                           scale: CGFloat) -> [(PickerCardLayer, CGRect)] {
+        guard case .windowPicker(let all) = scene else {
+            for layer in cardLayers.values { layer.removeFromSuperlayer() }
+            cardLayers = [:]
+            return []
+        }
+        let mine = all.filter { displayFrame.contains(x: $0.frame.midX, y: $0.frame.midY) }
+        let ids = Set(mine.map(\.id))
+        for (id, layer) in cardLayers where !ids.contains(id) { layer.removeFromSuperlayer(); cardLayers[id] = nil }
+        var appeared: [(PickerCardLayer, CGRect)] = []
+        let h = displayFrame.height
+        func layerRect(_ r: Rect) -> CGRect {
+            CGRect(x: r.x - displayFrame.x, y: h - (r.maxY - displayFrame.y), width: r.width, height: r.height)
+        }
+        for card in mine {
+            let layer: PickerCardLayer
+            if let existing = cardLayers[card.id] {
+                layer = existing
+            } else {
+                layer = PickerCardLayer()
+                layer.actions = ["position": NSNull(), "bounds": NSNull(), "transform": NSNull(), "opacity": NSNull(),
+                                 "contents": NSNull()]
+                cards.addSublayer(layer)
+                cardLayers[card.id] = layer
+                appeared.append((layer, layerRect(card.from)))
+            }
+            layer.overlayStyle = style
+            layer.contentsScale = scale
+            layer.frame = layerRect(card.frame)
+            layer.opacity = card.label == nil ? Float(PickerCardStyle.unlabeledAlpha) : 1
+            layer.card = card
+        }
+        return appeared
+    }
+
+    /// Springs a new card from its window's frame to its grid place: position and scale (Mission Control style).
+    private static func springCard(_ layer: PickerCardLayer, from: CGRect, settling: TimeInterval) {
+        let to = layer.frame
+        guard to.width > 0, to.height > 0 else { return }
+        let move = SpringTuning.critical(keyPath: "position", settling: settling)
+        move.fromValue = NSValue(point: CGPoint(x: from.midX, y: from.midY))
+        move.toValue = NSValue(point: layer.position)
+        layer.add(move, forKey: "card.move")
+        let grow = SpringTuning.critical(keyPath: "transform", settling: settling)
+        grow.fromValue = NSValue(caTransform3D: CATransform3DMakeScale(from.width / to.width, from.height / to.height, 1))
+        grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        layer.add(grow, forKey: "card.scale")
+    }
 
     /// The model opacity drops to 0 at once, so the screen is never left dark even if the animation is lost.
     func fadeOut(duration: TimeInterval) {

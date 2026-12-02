@@ -655,6 +655,72 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.escape, 60)), [.endSession(.cancelled)])
     }
 
+    // MARK: - focus-control window picker (§17 ZP-40, Task 5)
+
+    func testPickerFlow() {
+        let open = send(down(.grave, 0, .option))
+        XCTAssertTrue(open.swallow)
+        XCTAssertEqual(open.effects, [.beginSession, .showWindowPicker])
+        XCTAssertEqual(m.stage, .choosingWindow)
+        XCTAssertEqual(m.deadline, 3000)
+        XCTAssertTrue(send(up(.grave, 5)).swallow, "the chord's keyUp is swallowed too")
+        // other keys beep and keep the picker, also a digit the monitor numbers would take
+        XCTAssertEqual(fx(down(.space, 10)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(down(.digit9, 15)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(m.stage, .choosingWindow)
+        XCTAssertEqual(m.deadline, 3000, "a rejected key does not extend the picker")
+        // label `w` = index 6 of `12345qwertasdfgzxcvb` → the monitor numbers for that window
+        XCTAssertEqual(fx(down(.w, 20, .option)), [.pickWindow(index: 6), .showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        // the rest is the normal flow (tab cursor, numbers, …)
+        XCTAssertEqual(fx(down(.digit2, 30)), [.showPresets(.index(2))])
+        XCTAssertEqual(fx(down(.escape, 40)), [.showObservation])
+        XCTAssertEqual(fx(down(.escape, 50)), [.endSession(.cancelled)], "the numbers after a pick: esc ends the session")
+        // esc / delete in the picker: the first stage, the session ends
+        send(down(.grave, 100, .option))
+        XCTAssertEqual(fx(down(.escape, 110)), [.endSession(.cancelled)])
+        send(down(.grave, 200, .option))
+        XCTAssertEqual(fx(down(.delete, 210)), [.endSession(.cancelled)])
+        // no input: the picker times out like every stage
+        send(down(.grave, 300, .option))
+        XCTAssertEqual(fx(.tick(at: 300 + 3000)), [.endSession(.timedOut)])
+    }
+
+    func testPickerChordOnlyFromIdle() {
+        // in a session, grave keeps its §16.3 meaning (favourites cycle start) on the monitor numbers
+        ctx.favorites = [ZoneAddress(monitor: .index(1), preset: .three, zones: [1])]
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.grave, 10, .option)), [.previewFavorite(index: 0, ctx.favorites[0])])
+        XCTAssertEqual(fx(down(.escape, 20)), [.showObservation])
+        XCTAssertEqual(fx(down(.escape, 30)), [.endSession(.cancelled)])
+        // plain grave (no alt) from idle passes through to the app
+        let plain = send(down(.grave, 40))
+        XCTAssertFalse(plain.swallow); XCTAssertEqual(plain.effects, [])
+        // a configured chord replaces alt+grave
+        var c = ZonepadConfiguration.defaults
+        c.focusControlPrefix = KeyChord(modifiers: [.control, .option], key: .w)
+        m = InputMachine(configuration: c)
+        XCTAssertFalse(send(down(.grave, 50, .option)).swallow)
+        XCTAssertEqual(fx(down(.w, 60, [.control, .option])), [.beginSession, .showWindowPicker])
+    }
+
+    func testPickerLabelBeyondWindowCountBeeps() {
+        send(down(.grave, 0, .option))
+        ctx.pickerWindowCount = 2
+        XCTAssertEqual(fx(down(.digit3, 10)), [.reject(.unexpectedKey)], "only two windows: label 3 has none")
+        XCTAssertEqual(m.stage, .choosingWindow)
+        XCTAssertEqual(fx(down(.digit2, 20)), [.pickWindow(index: 1), .showObservation])
+        // configured labels
+        var c = ZonepadConfiguration.defaults
+        c.focusControlLabels = [.j, .k]
+        m = InputMachine(configuration: c)
+        ctx.pickerWindowCount = nil  // list not known yet: the effect side checks
+        send(down(.grave, 100, .option))
+        XCTAssertEqual(fx(down(.digit1, 110)), [.reject(.unexpectedKey)], "not in the configured list")
+        XCTAssertEqual(fx(down(.k, 120)), [.pickWindow(index: 1), .showObservation])
+    }
+
     // MARK: - recent split on tab (§16.9 ZP-38)
 
     // 2026-12-02 user bug: tab is the most recent split on ANY monitor, not the chosen monitor's own record

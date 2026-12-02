@@ -80,6 +80,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                     clock: MonotonicClock.now, configuration: config)
         session.schedule = { DispatchQueue.main.async(execute: $0) }
         session.plate = plate
+        session.pickerSource = SystemWindowPickerSource()  // §17.4: icons, AX titles, previews only if already allowed
         // runs on main whenever a configuration takes effect, which the session allows only while idle:
         // the window mover and the overlay's look (dim, label white, delay) never change mid-session
         session.configurationApplied = { [weak self] c in

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import ZonepadCore
 
@@ -32,6 +33,8 @@ public final class SessionContextCache: @unchecked Sendable {
         /// §16.12 / §16.13: orientation and frame of each monitor in the current order (1-based / index 0 = monitor 1).
         public var orientations: [Int: Orientation] = [:]
         public var monitorFrames: [Rect] = []
+        /// §17.3: labelled windows of the shown picker; nil while no picker list is known.
+        public var pickerWindowCount: Int?
         public init() {}
     }
     private let lock = NSLock()
@@ -50,7 +53,8 @@ public final class SessionContextCache: @unchecked Sendable {
         let v = value
         return InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
                             currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset,
-                            wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames)
+                            wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames,
+                            pickerWindowCount: v.pickerWindowCount)
     }
 }
 
@@ -58,6 +62,7 @@ public final class SessionContextCache: @unchecked Sendable {
 /// effects (AX, overlay, beeps) run through `schedule` so an event-tap callback never blocks on them.
 /// The target window is captured once per session, right after the first scene of `.beginSession`'s batch is
 /// shown (§16.2: no AX call before the numbers are drawn), and changes only by an in-session focus move (§16.4).
+/// A picker session (§17 ZP-40) captures nothing at its start: its target is the window picked (`.pickWindow`).
 ///
 /// Threading: `handle`, `tick`, `reset` and `updateConfiguration` are confined to one thread (the tap
 /// thread in the app); effect blocks run wherever `schedule` sends them (main in the app). `handle`
@@ -83,6 +88,11 @@ public final class SessionController {
     /// Effect side → input thread: runs a block where `handle` runs (inline by default, `tap.perform` in the
     /// app). Used when the effect side cannot carry a stage out, so the machine does not keep swallowing keys.
     public var performOnInputThread: (@escaping () -> Void) -> Void = { $0() }
+    /// §17.4: icons, AX titles and previews for the window picker; nil = cards with the list's title or app name
+    /// only (tests that do not look at them). Effect side.
+    public var pickerSource: WindowPickerSourcePort?
+    /// §17.3: how long the picker waits for previews before it stops looking for them.
+    static let previewBudget: TimeInterval = 0.15
 
     private var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
@@ -115,6 +125,11 @@ public final class SessionController {
     /// §16.13 / §16.14: the cursors the machine reported last; reset when their stage is shown afresh.
     private var monitorCursor: Int?
     private var presetCursor: PresetKey?
+    /// §17.3: the shown picker's cards in label order and what is drawn for them; [] when no picker is shown.
+    private var pickerCards: [PickerCard] = []
+    private var pickerViews: [PickerCardView] = []
+    /// Bumped whenever a picker opens or goes, so previews that arrive late are dropped.
+    private var pickerToken = 0
 
     public init(service: PlacementService, overlay: OverlayPort, feedback: FeedbackPort,
                 clock: @escaping () -> Millis, configuration: ZonepadConfiguration) {
@@ -200,7 +215,9 @@ public final class SessionController {
         batchEventTime = eventTime
         batchConfiguration = configuration
         var rejected: Set<Int>?
+        var dropRest = false  // the session was abandoned mid-batch: later effects must not show anything again
         for effect in effects {
+            if dropRest { break }
             switch effect {
             case .beginSession:
                 hidePlate(configuration)
@@ -213,6 +230,7 @@ public final class SessionController {
                 hintWindows = []
                 lockCache = [:]
                 wildcardMonitor = nil
+                dropPicker()
                 context.update { $0.currentMonitor = nil; $0.locked = []; $0.wildcardMonitor = nil }
                 if displayCount.value != nil { refreshDisplayCount() }
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
@@ -262,6 +280,16 @@ public final class SessionController {
             case .focusHint(let index):
                 guard hintWindows.indices.contains(index) else { feedback.beep(); continue }
                 _ = service.focusWindow(hintWindows[index])
+            case .showWindowPicker:
+                hidePlate(configuration)
+                pendingCapture = false  // §17.3: the target is the window picked, read at `.pickWindow`
+                if !showWindowPicker(configuration) { abandon(session: serial); dropRest = true }
+            case .pickWindow(let index):
+                if !pickWindow(index, configuration: configuration) {
+                    hide()
+                    performOnInputThread { [weak self] in self?.cancel(session: serial) }
+                    dropRest = true
+                }
             case .hideOverlay:
                 hidePlate(configuration)
                 hide()
@@ -397,8 +425,83 @@ public final class SessionController {
         targetGeometry = nil
         hintWindows = []
         lockCache = [:]
+        dropPicker()
         hide()
         apply(configuration)
+    }
+
+    // MARK: - window picker (§17 ZP-40)
+
+    /// Lists the windows, labels them and shows their cards (the session's first frame, so the latency is timed
+    /// here); then, after that frame, the AX titles and — with Screen Recording already allowed — the previews.
+    /// False when there is no window to pick.
+    private func showWindowPicker(_ configuration: ZonepadConfiguration) -> Bool {
+        let displays = service.orderedDisplays()
+        let windows = service.accessibility.visibleWindows()
+        pickerCards = WindowPicker.assign(windows: windows, displays: displays, labels: configuration.focusControlLabels)
+        guard !pickerCards.isEmpty else { dropPicker(); return false }
+        pickerToken += 1
+        let labelled = pickerCards.filter { $0.label != nil }.count
+        context.update { $0.pickerWindowCount = labelled }
+        pickerViews = pickerCards.map { card in
+            PickerCardView(id: card.window.id, frame: card.frame, from: card.window.frame, label: card.label?.name,
+                           title: Self.cardTitle(ax: nil, window: card.window),
+                           icon: pickerSource?.icon(pid: card.window.pid), preview: nil)
+        }
+        show(.windowPicker(pickerViews))
+        guard let source = pickerSource else { return true }
+        let titles = source.titles(for: pickerCards.map(\.window))
+        let titled = zip(pickerViews, pickerCards).map { view, card in
+            var v = view
+            v.title = Self.cardTitle(ax: titles[card.window.id], window: card.window)
+            return v
+        }
+        if titled != pickerViews { pickerViews = titled; show(.windowPicker(titled)) }
+        if source.canCapturePreviews() {
+            let token = pickerToken
+            source.capturePreviews(pickerCards.map(\.window), budget: Self.previewBudget) { [weak self] previews in
+                self?.schedule { [weak self] in self?.applyPreviews(previews, token: token) }
+            }
+        }
+        return true
+    }
+
+    /// A card's title: the AX title, else the list's title, else the app name.
+    static func cardTitle(ax: String?, window: PickerWindow) -> String {
+        if let ax, !ax.isEmpty { return ax }
+        return window.title.isEmpty ? window.app : window.title
+    }
+
+    /// Effect side: swaps the previews into the cards of the picker that asked for them, if it is still shown.
+    private func applyPreviews(_ previews: [Int: CGImage], token: Int) {
+        guard token == pickerToken, case .windowPicker = scene, !previews.isEmpty else { return }
+        pickerViews = pickerViews.map { view in
+            var v = view
+            if let p = previews[view.id] { v.preview = p }
+            return v
+        }
+        show(.windowPicker(pickerViews))
+    }
+
+    /// Raises + focuses the window with label `index`, which becomes the session's target (the next effect
+    /// shows the monitor numbers for it). False when that label has no window or AX cannot reach it (beeped).
+    private func pickWindow(_ index: Int, configuration: ZonepadConfiguration) -> Bool {
+        let card = pickerCards.indices.contains(index) && pickerCards[index].label != nil ? pickerCards[index] : nil
+        dropPicker()
+        guard let card else { feedback.beep(); return false }
+        // a running window animation ends at its final state before the target's frame is read (§5.10)
+        service.mover.settleAll()
+        guard let window = service.focusWindow(card.window) else { return false }  // focusWindow beeped
+        retarget(window, configuration: configuration)
+        refreshRecentPresets()
+        return true
+    }
+
+    private func dropPicker() {
+        if !pickerCards.isEmpty || !pickerViews.isEmpty { pickerToken += 1 }
+        pickerCards = []
+        pickerViews = []
+        context.update { $0.pickerWindowCount = nil }
     }
 
     private func apply(_ configuration: ZonepadConfiguration) {

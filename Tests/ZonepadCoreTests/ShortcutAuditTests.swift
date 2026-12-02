@@ -30,6 +30,17 @@ final class ShortcutAuditTests: XCTestCase {
         XCTAssertEqual(ShortcutAudit.conflicts(configuration: .defaults, system: []), [])
     }
 
+    func testAuditCoversFocusControlPrefix() {  // §17.3: doctor also checks the picker chord
+        var c = ZonepadConfiguration.defaults
+        let sys = [SystemShortcut(id: 27, chord: c.focusControlPrefix)]
+        XCTAssertEqual(ShortcutAudit.conflicts(configuration: c, system: sys),
+                       [ShortcutConflict(binding: "focus_control.prefix", chord: c.focusControlPrefix, with: "macOS #27")])
+        c.reserved.append(c.focusControlPrefix)
+        XCTAssertTrue(ShortcutAudit.conflicts(configuration: c, system: []).contains {
+            $0.binding == "focus_control.prefix" && $0.with == "reserved"
+        })
+    }
+
     func testParseSkipsNonFiniteAndHugeDoubles() {
         let sys = SystemShortcut.parse(symbolicHotKeys: [
             "1": ["enabled": true, "value": ["parameters": [32, Double.nan, 262144]]],

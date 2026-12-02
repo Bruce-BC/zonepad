@@ -55,6 +55,7 @@ public enum ShortcutAudit {
         for d in Direction.allCases {
             if let c = configuration.focus[d] { bindings.append(("focus.\(d.rawValue)", c)) }
         }
+        bindings.append(("focus_control.prefix", configuration.focusControlPrefix))  // §17.3
         var result: [ShortcutConflict] = []
         for (i, (name, chord)) in bindings.enumerated() {
             if configuration.reserved.contains(chord) {
