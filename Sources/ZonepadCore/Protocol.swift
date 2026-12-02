@@ -48,6 +48,12 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case debugWindow
     /// §18: license activation, status and this Mac's seat; works without a license.
     case license(LicenseCommand)
+    /// §16.17: `zonepad preset edit <key>` — open the split editor for that slot.
+    case editPreset(PresetKey)
+    /// §16.18: `zonepad monitors order 3 1 2` — the monitors by their number now, in the new order.
+    case monitorOrder([Int])
+    /// §16.18: `zonepad monitors order reset` — drop the editor's order (back to the base order).
+    case monitorOrderReset
 }
 
 public struct ZonepadResponse: Codable, Equatable, Sendable {
@@ -89,6 +95,8 @@ public enum CLIParser {
       focus monitor <n>                             move focus to monitor n
       list <monitors|presets|windows|favorites> [--json]   list state
       pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
+      preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
+      monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission, license
       license <activate <key>|status|deactivate>    activate a key on this Mac, show the license, free this Mac
@@ -166,6 +174,21 @@ public enum CLIParser {
         case "pin":
             guard a.count == 1, let c = PinCommand(rawValue: a[0]) else { return fail("pin needs one of: on off status clear") }
             return req(.pin(c))
+        case "preset":
+            guard a.first == "edit", a.count == 2, let key = PresetKey(rawValue: a[1]) else {
+                return fail("preset needs: edit <key> (one of \(PresetKey.allCases.map(\.rawValue).joined(separator: " ")))")
+            }
+            return req(.editPreset(key))
+        case "monitors":
+            guard a.first == "order", a.count >= 2 else { return fail("monitors needs: order <n…> | order reset") }
+            let tail = Array(a.dropFirst())
+            if tail == ["reset"] { return req(.monitorOrderReset) }
+            let numbers = tail.compactMap { Int($0) }
+            guard numbers.count == tail.count, numbers.allSatisfy({ $0 >= 1 }) else {
+                return fail("monitors order needs monitor numbers >= 1 (e.g. 3 1 2) or reset")
+            }
+            guard Set(numbers).count == numbers.count else { return fail("monitors order: each monitor once") }
+            return req(.monitorOrder(numbers))
         case "debug":
             if a.first == "window" {
                 guard a.count == 1 else { return fail("unexpected arguments: \(a.dropFirst().joined(separator: " "))") }

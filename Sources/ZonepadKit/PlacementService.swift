@@ -485,12 +485,15 @@ public final class PlacementService {
         var lines = [kind.rawValue]
         switch kind {
         case .monitors:
+            // §16.18: the order mode on the first line; number, name and UUID first on each line
+            lines[0] += "  order: \(monitorOrderLabel)"
             // §16.12: orientation and whether the monitor is empty for the window `place` would move
             mover.settleAll()
             let empty = emptyMonitorIndices(target: accessibility.focusedWindow())
             for (i, d) in orderedDisplays().enumerated() {
                 let o = Orientation.of(width: d.visibleFrame.width, height: d.visibleFrame.height).rawValue
-                lines.append("\(i + 1)  \(at(d.frame))  usable \(at(d.visibleFrame))  \(o)" + (empty.contains(i + 1) ? "  empty" : ""))
+                lines.append("\(i + 1)  \(d.name ?? "-")  \(d.id)  \(at(d.frame))  usable \(at(d.visibleFrame))  \(o)"
+                             + (empty.contains(i + 1) ? "  empty" : ""))
             }
         case .presets:
             for k in PresetKey.allCases {
@@ -509,6 +512,15 @@ public final class PlacementService {
         return lines.joined(separator: "\n")
     }
 
+    /// §16.18: how the monitors are numbered now.
+    var monitorOrderLabel: String {
+        switch configuration.monitorOrder {
+        case .leftToRight: "left-to-right"
+        case .topToBottom: "top-to-bottom"
+        case .uuids: configuration.monitorOrderInConfigFile ? "uuids (config.toml)" : "custom (layouts.toml)"
+        }
+    }
+
     public func listJSON(_ kind: ListKind) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -516,12 +528,12 @@ public final class PlacementService {
         switch kind {
         case .monitors:
             struct Item: Encodable {
-                let index: Int, id: String, frame: Rect, visibleFrame: Rect, orientation: String, empty: Bool
+                let index: Int, id: String, name: String?, frame: Rect, visibleFrame: Rect, orientation: String, empty: Bool
             }
             mover.settleAll()
             let empty = emptyMonitorIndices(target: accessibility.focusedWindow())
             let items = orderedDisplays().enumerated().map { i, d in
-                Item(index: i + 1, id: d.id, frame: d.frame, visibleFrame: d.visibleFrame,
+                Item(index: i + 1, id: d.id, name: d.name, frame: d.frame, visibleFrame: d.visibleFrame,
                      orientation: Orientation.of(width: d.visibleFrame.width, height: d.visibleFrame.height).rawValue,
                      empty: empty.contains(i + 1))
             }

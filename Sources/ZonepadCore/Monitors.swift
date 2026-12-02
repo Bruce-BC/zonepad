@@ -4,8 +4,10 @@ public struct DisplayInfo: Equatable, Codable, Sendable {
     public var id: String
     public var frame: Rect
     public var visibleFrame: Rect
-    public init(id: String, frame: Rect, visibleFrame: Rect) {
-        self.id = id; self.frame = frame; self.visibleFrame = visibleFrame
+    /// §16.18: the display's name (`zonepad list monitors`); nil = not known.
+    public var name: String?
+    public init(id: String, frame: Rect, visibleFrame: Rect, name: String? = nil) {
+        self.id = id; self.frame = frame; self.visibleFrame = visibleFrame; self.name = name
     }
 }
 
@@ -19,6 +21,7 @@ public enum MonitorOrdering {
     /// Left to right by `frame.minX`; equal x → smaller y (higher on screen) first; identical origin → by id,
     /// so mirrored displays keep one order whatever order the system lists them in.
     /// `.uuids` pins listed displays first (in list order, unknown UUIDs ignored), rest left to right.
+    /// `.topToBottom` (§16.18): by `frame.minY`, equal y → smaller x first, identical origin → by id.
     public static func ordered(_ displays: [DisplayInfo], order: MonitorOrder) -> [DisplayInfo] {
         let sorted = displays.sorted {
             if $0.frame.minX != $1.frame.minX { return $0.frame.minX < $1.frame.minX }
@@ -28,6 +31,12 @@ public enum MonitorOrdering {
         switch order {
         case .leftToRight:
             return sorted
+        case .topToBottom:
+            return displays.sorted {
+                if $0.frame.minY != $1.frame.minY { return $0.frame.minY < $1.frame.minY }
+                if $0.frame.minX != $1.frame.minX { return $0.frame.minX < $1.frame.minX }
+                return $0.id < $1.id
+            }
         case .uuids(let ids):
             var result: [DisplayInfo] = []
             var used = Set<String>()

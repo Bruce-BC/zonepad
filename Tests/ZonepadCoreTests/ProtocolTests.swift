@@ -13,7 +13,7 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(try CLIParser.parse([]).get(), .help)
         XCTAssertEqual(try CLIParser.parse(["--version"]).get(), .version)
         XCTAssertEqual(try CLIParser.parse(["app"]).get(), .runApp)
-        for bad in [["place"], ["place", "9.x.1"], ["focus", "up"], ["list", "apps"], ["nope"],
+        for bad in [["place"], ["place", "9.v.1"], ["focus", "up"], ["list", "apps"], ["nope"],
                     ["focus", "monitor", "x"], ["place", "1.1.1", "--app"], ["reload", "extra"]] {
             XCTAssertThrowsError(try CLIParser.parse(bad).get(), "\(bad)")
         }

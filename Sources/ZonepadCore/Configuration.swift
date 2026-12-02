@@ -4,6 +4,8 @@ import TOMLDecoder
 public enum MonitorOrder: Equatable, Sendable {
     case leftToRight
     case uuids([String])
+    /// §16.18 ZP-47: top to bottom by `frame.minY`, equal top → left first.
+    case topToBottom
 }
 
 /// §17.8 ZP-55 `[multi]`: multi-mapping — pick several windows, place them one by one from a deck.
@@ -31,9 +33,9 @@ public struct KeyMap: Equatable, Sendable {
     public var confirm: PhysicalKey
     /// `multi` (old name `[multi] key`): the multi picker on the monitor numbers (§17.8).
     public var multi: PhysicalKey
-    /// `order`: the monitor order editor on the monitor numbers (§16.18; Task 8 — beeps until built).
+    /// `order`: the monitor order editor on the monitor numbers (§16.18).
     public var order: PhysicalKey
-    /// `split_editor`: the split editor on the preset screen (§16.17; Task 8 — beeps until built).
+    /// `split_editor`: the split editor on the preset screen (§16.17).
     public var splitEditor: PhysicalKey
     /// `session_focus`: in-session direction focus on the monitor numbers, west, south, north, east.
     public var sessionFocus: [PhysicalKey]
@@ -119,6 +121,14 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var lookNative: Bool = true
     /// §16.22 ZP-59: `[placement] target_fullscreen` — what a placement onto a monitor showing a full-screen app does.
     public var targetFullScreen: TargetFullScreenMode = .exit
+    /// §16.17: preset keys `config.toml` itself sets (`[presets.<key>]`): they win over `layouts.toml`, so the split
+    /// editor refuses them.
+    public var presetsInConfigFile: Set<PresetKey> = []
+    /// §16.18: `config.toml` sets `[monitors] order` to a UUID array — the same key as the order editor's list, so it
+    /// wins and the editor is refused. The modes (`left-to-right`, `top-to-bottom`, `custom`) leave the editor free.
+    public var monitorOrderInConfigFile = false
+    /// §16.18: the order without the editor's list (`[monitors] order` mode): what reset goes back to.
+    public var monitorBaseOrder: MonitorOrder = .leftToRight
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -192,16 +202,20 @@ private struct RawConfig: Decodable {
 private struct RawFocus: Decodable { var west, south, north, east: String? }
 
 private struct RawMonitors: Decodable {
+    /// nil = not set or `custom` (the editor's list from `layouts.toml` over left to right).
     var order: MonitorOrder?
     enum CodingKeys: String, CodingKey { case order }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if !c.contains(.order) { order = nil; return }
         if let s = try? c.decode(String.self, forKey: .order) {
-            guard s == "left-to-right" else {
-                throw DecodingError.dataCorruptedError(forKey: .order, in: c, debugDescription: "monitors.order must be \"left-to-right\" or an array of display UUIDs, got '\(s)'")
+            switch s {
+            case "left-to-right": order = .leftToRight
+            case "top-to-bottom": order = .topToBottom
+            case "custom": order = nil
+            default:
+                throw DecodingError.dataCorruptedError(forKey: .order, in: c, debugDescription: "monitors.order must be \"left-to-right\", \"top-to-bottom\", \"custom\" or an array of display UUIDs, got '\(s)'")
             }
-            order = .leftToRight
         } else {
             order = .uuids(try c.decode([String].self, forKey: .order))
         }
@@ -315,12 +329,56 @@ public struct ConfigurationLoader {
             .appendingPathComponent(".config/zonepad/config.toml")
     }
 
+    /// §16.17 / §16.18: the app-managed `layouts.toml` next to `config` (`~/.config/zonepad/layouts.toml`).
+    public static func layoutsURL(besides config: URL) -> URL {
+        config.deletingLastPathComponent().appendingPathComponent("layouts.toml")
+    }
+
+    /// `config.toml` with the `layouts.toml` beside it merged under it.
     public static func load(url: URL) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
-        guard FileManager.default.fileExists(atPath: url.path) else { return (.defaults, []) }
-        let text: String
-        do { text = try String(contentsOf: url, encoding: .utf8) }
-        catch { throw ConfigError(message: "cannot read \(url.path): \(error.localizedDescription)") }
-        return try parse(text)
+        try load(url: url, layoutsURL: layoutsURL(besides: url))
+    }
+
+    /// `config.toml` (absent = defaults) with `layoutsURL` (nil = none) merged under it: a split there fills its slot
+    /// unless `config.toml` sets that key; its monitor list applies unless `config.toml` sets a UUID array. A broken
+    /// `layouts.toml` is a warning, never a config error (the user did not write it).
+    public static func load(url: URL, layoutsURL: URL?) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
+        var config = ZonepadConfiguration.defaults
+        var warnings: [String] = []
+        if FileManager.default.fileExists(atPath: url.path) {
+            let text: String
+            do { text = try String(contentsOf: url, encoding: .utf8) }
+            catch { throw ConfigError(message: "cannot read \(url.path): \(error.localizedDescription)") }
+            (config, warnings) = try parse(text)
+        }
+        guard let layoutsURL else { return (config, warnings) }
+        do {
+            warnings += merge(try LayoutsFile.load(url: layoutsURL), into: &config)
+        } catch {
+            warnings.append("layouts.toml: \(error.message), ignored")
+        }
+        return (config, warnings)
+    }
+
+    /// Applies `layouts` under `config` (config.toml wins on the same key); the warnings name what it shadows.
+    public static func merge(_ layouts: LayoutsFile.Contents, into config: inout ZonepadConfiguration) -> [String] {
+        var warnings: [String] = []
+        for key in PresetKey.allCases {
+            guard let grid = layouts.presets[key] else { continue }
+            if config.presetsInConfigFile.contains(key) {
+                warnings.append("layouts.toml presets.\(key.rawValue) is not used: config.toml sets presets.\(key.rawValue)")
+            } else {
+                config.presets[key] = grid
+            }
+        }
+        if let order = layouts.order {
+            if config.monitorOrderInConfigFile {
+                warnings.append("layouts.toml monitor order is not used: config.toml sets [monitors] order to a UUID array")
+            } else {
+                config.monitorOrder = order
+            }
+        }
+        return warnings
     }
 
     private static func lineNumber(in description: String) -> Int? {
@@ -417,7 +475,10 @@ public struct ConfigurationLoader {
         }
         c.focus = focus
 
-        if let o = raw.monitors?.order { c.monitorOrder = o }
+        if let o = raw.monitors?.order {
+            c.monitorOrder = o
+            if case .uuids = o { c.monitorOrderInConfigFile = true } else { c.monitorBaseOrder = o }
+        }
 
         if let o = raw.overlay {
             if let d = o.dim {
@@ -558,6 +619,7 @@ public struct ConfigurationLoader {
                     warnings.append("presets.\(name): unknown preset key (allowed: \(PresetKey.allCases.map(\.rawValue).joined(separator: " "))), ignored")
                     continue
                 }
+                c.presetsInConfigFile.insert(key)  // §16.17: config.toml decides this key, even when it is invalid
                 guard let p = result.value else {
                     c.presets[key] = nil
                     warnings.append("presets.\(name): invalid preset (\(result.failure ?? "unreadable")), preset removed")
@@ -658,6 +720,15 @@ struct ScreenKeys {
             c.focusControlLabels.map { KeyBinding(key: $0, action: "window labels",
                                                   source: KeySource(name: "focus_control.labels", table: "focus_control", key: "labels")) }
             + back + confirm)
-        return [monitor, preset, zone, picker]
+        // §16.17 / §20.1: the split editor's keys (one set over its stages) and the order editor's (§16.18)
+        let split = ScreenKeys(name: "split editor", bindings:
+            fixed([.w, .a, .s, .d, .h, .j, .k, .l] + arrows, "the cell cursor")
+            + fixed([.q, .e, .leftBracket, .rightBracket], "the weights")
+            + fixed([.x, .delete], "clearing cells") + fixed(Array(digits.dropFirst()), "zone digits")
+            + fixed([.escape], "back (esc)") + confirm)
+        let order = ScreenKeys(name: "order editor", bindings:
+            fixed(digits, "monitor numbers") + fixed([.z, .delete], "undo") + fixed([.c], "reset")
+            + fixed([.escape], "back (esc)") + confirm)
+        return [monitor, preset, zone, picker, split, order]
     }
 }

@@ -110,6 +110,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         session.plate = plate
         session.pickerSource = SystemWindowPickerSource()  // §17.4: icons, AX titles, previews only if already allowed
         session.missionControl = MissionControlBridge()  // §20.2 stage A: labels on the real Mission Control
+        session.layoutsURL = store.layoutsURL  // §16.17 / §16.18: the editors save here; the store watches it
         // runs on main whenever a configuration takes effect, which the session allows only while idle:
         // the window mover and the overlay's look (dim, label white, delay) never change mid-session
         session.configurationApplied = { [weak self] c in
@@ -145,6 +146,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                                      MenuBarController.togglePins(service.pins, configuration: service.configuration)
                                  })
         menu.license = licenseMenu()
+        menu.onEditSplit = { [weak self] in self?.session.openSplitEditor(nil) }  // §16.17
+        menu.onMonitorOrder = { [weak self] in self?.session.openMonitorOrder() }  // §16.18
         commands = makeCommandHandler()
         startLicenseChecks()
         store.startWatching()
@@ -353,7 +356,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                                return MCProbeWindowContext(windows: list, titles: SystemWindowPickerSource().titles(for: list),
                                                            displays: self.service.orderedDisplays())
                            }, completion: reply)
-                       }, license: license)
+                       }, license: license,
+                       openSplitEditor: { [weak self] key in self?.session.openSplitEditor(key) },  // §16.17
+                       layoutsURL: store.layoutsURL)  // §16.18
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")

@@ -63,6 +63,9 @@ public struct InputContext: Equatable, Sendable {
     /// last read them for the batch head; with `target_fullscreen = "refuse"` a batch head aimed there is refused
     /// and stays the head (the placement itself is judged again by the service).
     public var fullScreenMonitors: Set<Int> = []
+    /// §16.18: display UUIDs in the current order (index 0 = monitor 1), for the order editor; [] = not known (the
+    /// editor is refused).
+    public var monitorIDs: [String] = []
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
                 orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil,
@@ -114,6 +117,20 @@ public enum InputStage: Equatable, Sendable {
     case choosingWindow
     /// §17.8 ZP-55: the multi picker is shown; `selected` in selection order (= placement order).
     case choosingWindows(selected: [WindowRef])
+    /// §16.17 ZP-46: the preset card asks which slot to edit (`[keys] split_editor` on the preset screen, or the menu).
+    case choosingSplitSlot(MonitorChoice)
+    /// §16.17: the split editor for `PresetKey`, previewed on `MonitorChoice`.
+    case editingSplit(MonitorChoice, PresetKey)
+    /// §16.18 ZP-47: the monitor order editor.
+    case orderingMonitors
+
+    /// The editor stages wait `InputMachine.editorTimeoutMs`, not the modal timeout.
+    var isEditor: Bool {
+        switch self {
+        case .choosingSplitSlot, .editingSplit, .orderingMonitors: true
+        default: false
+        }
+    }
 }
 
 public enum RejectReason: Equatable, Sendable {
@@ -135,13 +152,18 @@ public enum RejectReason: Equatable, Sendable {
     case nothingSelected
     /// §17.8: a zone already filled in this batch (`[multi] allow_same_zone = false`).
     case zoneFilled(Int)
-    /// §20.1: `[keys] order` / `split_editor` (or `o` / `=`): the §16.18 / §16.17 editors are not built yet (Task 8).
+    /// §20.1: the editors before Task 8 built them; not emitted any more (kept so existing handlers compile).
     case editorNotBuilt
+    /// §16.17 / §16.18: `config.toml` sets this preset key or a UUID monitor order, which wins over the editor.
+    case fixedByConfigFile
+    /// §16.17: the split editor's grid is not valid (a zone that is no rectangle, an empty cell).
+    case invalidSplit
     /// §16.22 ZP-59: `target_fullscreen = "refuse"` and monitor `n` shows a full-screen app (a batch head stays).
     case targetFullScreen(Int)
 }
 
-public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
+/// `edited`: an editor opened from the menu or the CLI saved (§16.17 / §16.18).
+public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow, edited }
 
 public enum InputEffect: Equatable, Sendable {
     case beginSession
@@ -181,6 +203,20 @@ public enum InputEffect: Equatable, Sendable {
     case placeBatchHead(ZoneAddress)
     /// §17.8: the batch is done: focus its first selected window.
     case focusBatchFirst
+    /// §16.17: the preset card asking which slot to edit, on `MonitorChoice`.
+    case showSplitSlots(MonitorChoice)
+    /// §16.17: the split editor (its state as shown) for the slot, previewed on the monitor.
+    case showSplitEditor(MonitorChoice, PresetKey, SplitEditor)
+    /// §16.17: write this split to `layouts.toml` (the machine already uses it).
+    case saveSplit(PresetKey, PresetGrid)
+    /// §16.17: drop this slot from `layouts.toml` (custom slots empty, the nine go back to their defaults).
+    case clearSplit(PresetKey)
+    /// §16.18: the order editor (its state as shown).
+    case showMonitorOrder(MonitorOrderEditor)
+    /// §16.18: write this display order (UUIDs) to `layouts.toml` (the machine already uses it).
+    case saveMonitorOrder([String])
+    /// §16.18: drop the editor's order from `layouts.toml` (back to the base order).
+    case resetMonitorOrder
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -217,6 +253,14 @@ public struct InputMachine: Sendable {
     private var filledByScreen: [ZoneScreen: Set<Int>] = [:]
     /// §17.8: windows of the running batch placed so far.
     private var batchPlaced = 0
+    /// §16.17 / §16.18: the open editor's state; nil outside its stage.
+    private var splitEditor: SplitEditor?
+    private var orderEditor: MonitorOrderEditor?
+    /// The open editor came from the menu or the CLI (no session screen behind it): leaving it ends the session.
+    private var editorFromIdle = false
+
+    /// §16.17 / §16.18: an editor stage waits this long for the next key (the 3 s modal timeout is too short to draw).
+    public static let editorTimeoutMs = 60_000
 
     /// §17.8: zones of the shown zone screen this batch filled; [] outside a zone screen or a batch.
     public var filled: Set<Int> {
@@ -244,6 +288,7 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         clearBatch()
+        clearEditors()
         commitOnRelease = false
         clearCursors()
         deadline = nil
@@ -342,11 +387,20 @@ public struct InputMachine: Sendable {
         let keys = configuration.keys
         // §20.1: `[keys] confirm` (space) confirms wherever return does; the `[keys]` clash check keeps it off other keys
         let confirm = keys.isConfirm(key)
+        // §16.17 / §16.18: the editors read esc and delete themselves (delete = clear cell / undo there)
+        switch stage {
+        case .editingSplit(let monitor, let preset): return splitEditorKey(stroke, monitor: monitor, preset: preset, at: t)
+        case .orderingMonitors: return orderEditorKey(key, at: t)
+        default: break
+        }
         // §16.10: esc and delete both step back one stage
         if key == .escape || key == .delete { return back(at: t) }
         switch stage {
-        case .idle:
+        case .idle, .editingSplit, .orderingMonitors:
             return []
+        case .choosingSplitSlot(let monitor):
+            guard let preset = PresetKey(physicalKey: key) else { return [.reject(.unexpectedKey)] }
+            return editSplit(monitor, preset, at: t)
         case .hinting:
             guard let i = configuration.focusControlLabels.firstIndex(of: key) else { return [.reject(.unexpectedKey)] }
             return [.focusHint(index: i)] + end(.focusedWindow)
@@ -389,7 +443,7 @@ public struct InputMachine: Sendable {
                 enter(.hinting, at: t)
                 return [.showHints]
             }
-            if keys.isOrder(key) { return [.reject(.editorNotBuilt)] }  // §16.18 order editor: Task 8
+            if keys.isOrder(key) { return openOrderEditor(at: t, context: context) }  // §16.18
             return monitorKey(key, at: t, context: context)
         case .cyclingFavorites(let index):
             if key == .tab {
@@ -410,7 +464,11 @@ public struct InputMachine: Sendable {
                 if let preset = presetCursor { return enterZones(monitor, preset, at: t) }
                 return [.focusMonitor(monitor)] + end(.focusedMonitor)
             }
-            if keys.isSplitEditor(key) { return [.reject(.editorNotBuilt)] }  // §16.17 split editor: Task 8
+            if keys.isSplitEditor(key) {  // §16.17: which slot first
+                guard batch.isEmpty else { return [.reject(.unexpectedKey)] }
+                enter(.choosingSplitSlot(monitor), at: t)
+                return [.showSplitSlots(monitor)]
+            }
             guard let preset = PresetKey(physicalKey: key) else { return [.reject(.unexpectedKey)] }
             guard configuration.presets[preset] != nil else { return [.reject(.presetUnavailable)] }
             return enterZones(monitor, preset, at: t)
@@ -644,6 +702,10 @@ public struct InputMachine: Sendable {
         case .choosingZones(let monitor, _):
             enter(.choosingPreset(monitor), at: t)
             return [.showPresets(monitor)]
+        case .choosingSplitSlot(let monitor), .editingSplit(let monitor, _):
+            return leaveSplitEditor(monitor, at: t)
+        case .orderingMonitors:
+            return leaveOrderEditor(.cancelled, at: t)
         }
     }
 
@@ -654,6 +716,8 @@ public struct InputMachine: Sendable {
         // §16.10: no timeout while a cycle waits for the prefix modifiers' release (they are held: releasing commits)
         if case .cyclingFavorites = next, commitOnRelease {
             deadline = nil
+        } else if next.isEditor {
+            deadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
         } else {
             deadline = t + configuration.modalTimeoutMs
         }
@@ -663,6 +727,7 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         clearBatch()
+        clearEditors()
         commitOnRelease = false
         clearCursors()
         deadline = nil
@@ -678,6 +743,141 @@ public struct InputMachine: Sendable {
         monitorCursor = nil
         cursorCommitOnRelease = false
         presetCursor = nil
+    }
+
+    // MARK: - editors (§16.17 ZP-46, §16.18 ZP-47)
+
+    /// Opens the split editor from the menu (`preset` nil = the slot card first) or `zonepad preset edit <key>`,
+    /// previewed on `monitor`. Only while idle ([] otherwise); a key `config.toml` sets is refused without a session.
+    public mutating func openSplitEditor(_ preset: PresetKey?, monitor: MonitorChoice, at t: Millis) -> [InputEffect] {
+        guard stage == .idle else { return [] }
+        if let preset, configuration.presetsInConfigFile.contains(preset) { return [.reject(.fixedByConfigFile)] }
+        guard let preset else {
+            enter(.choosingSplitSlot(monitor), at: t)
+            editorFromIdle = true
+            return [.beginSession, .showSplitSlots(monitor)]
+        }
+        let effects = editSplit(monitor, preset, at: t)
+        editorFromIdle = true
+        return [.beginSession] + effects
+    }
+
+    /// Opens the order editor from the menu; only while idle ([] otherwise).
+    public mutating func openMonitorOrder(at t: Millis, context: InputContext) -> [InputEffect] {
+        guard stage == .idle else { return [] }
+        let effects = openOrderEditor(at: t, context: context)
+        guard stage == .orderingMonitors else { return effects }  // refused: no session
+        editorFromIdle = true
+        return [.beginSession] + effects
+    }
+
+    private mutating func clearEditors() {
+        splitEditor = nil
+        orderEditor = nil
+        editorFromIdle = false
+    }
+
+    /// A configuration change made in the session (an editor saved): the session uses it at once, and a configuration
+    /// waiting for the session's end gets it too.
+    private mutating func applyEdit(_ change: (inout ZonepadConfiguration) -> Void) {
+        change(&configuration)
+        if pendingConfiguration != nil { change(&pendingConfiguration!) }
+    }
+
+    private mutating func editSplit(_ monitor: MonitorChoice, _ preset: PresetKey, at t: Millis) -> [InputEffect] {
+        guard !configuration.presetsInConfigFile.contains(preset) else { return [.reject(.fixedByConfigFile)] }
+        let editor = SplitEditor(existing: configuration.presets[preset], name: "custom-\(preset.rawValue)",
+                                 confirm: configuration.keys.confirm)
+        let fromIdle = editorFromIdle
+        enter(.editingSplit(monitor, preset), at: t)
+        splitEditor = editor
+        editorFromIdle = fromIdle
+        return [.showSplitEditor(monitor, preset, editor)]
+    }
+
+    private mutating func splitEditorKey(_ stroke: KeyStroke, monitor: MonitorChoice, preset: PresetKey,
+                                         at t: Millis) -> [InputEffect] {
+        guard var editor = splitEditor else { return end(.cancelled) }
+        deadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
+        let effect = editor.handle(stroke.key, modifiers: stroke.modifiers)
+        splitEditor = editor
+        switch effect {
+        case .changed:
+            return [.showSplitEditor(monitor, preset, editor)]
+        case .rejected(let why):
+            switch why {
+            case .atLimit: return [.reject(.cursorAtEdge)]
+            case .invalidGrid: return [.reject(.invalidSplit)]
+            case .unexpectedKey: return [.reject(.unexpectedKey)]
+            }
+        case .save(let grid):
+            applyEdit { $0.presets[preset] = grid }
+            splitEditor = nil
+            editorFromIdle = false
+            return [.saveSplit(preset, grid)] + enterZones(monitor, preset, at: t)  // §16.17: place in it right away
+        case .clear:
+            applyEdit { $0.presets[preset] = DefaultPresets.all[preset] }
+            return [.clearSplit(preset)] + leaveSplitEditor(monitor, at: t, saved: true)
+        case .exit:
+            return leaveSplitEditor(monitor, at: t)  // unsaved edits are dropped
+        }
+    }
+
+    /// Back from the split editor (or its slot card) to the preset screen; opened from the menu / CLI, the end.
+    private mutating func leaveSplitEditor(_ monitor: MonitorChoice, at t: Millis, saved: Bool = false) -> [InputEffect] {
+        if editorFromIdle { return end(saved ? .edited : .cancelled) }
+        splitEditor = nil
+        enter(.choosingPreset(monitor), at: t)
+        return [.showPresets(monitor)]
+    }
+
+    private mutating func openOrderEditor(at t: Millis, context: InputContext) -> [InputEffect] {
+        guard batch.isEmpty, !context.monitorIDs.isEmpty else { return [.reject(.unexpectedKey)] }
+        guard !configuration.monitorOrderInConfigFile else { return [.reject(.fixedByConfigFile)] }
+        let editor = MonitorOrderEditor(ids: context.monitorIDs)
+        enter(.orderingMonitors, at: t)
+        orderEditor = editor
+        return [.showMonitorOrder(editor)]
+    }
+
+    /// Digits press monitors (all pressed = saved), `z` / delete undo, `c` reset, confirm saves the presses so far,
+    /// esc leaves without saving.
+    private mutating func orderEditorKey(_ key: PhysicalKey, at t: Millis) -> [InputEffect] {
+        guard var editor = orderEditor else { return end(.cancelled) }
+        deadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
+        if key == .escape { return leaveOrderEditor(.cancelled, at: t) }
+        if configuration.keys.isConfirm(key) {
+            guard !editor.pressed.isEmpty else { return [.reject(.nothingSelected)] }
+            return saveOrder(editor.finish(), at: t)
+        }
+        if key == .z || key == .delete {
+            guard editor.undo() else { return [.reject(.unexpectedKey)] }
+            orderEditor = editor
+            return [.showMonitorOrder(editor)]
+        }
+        if key == .c {
+            applyEdit { $0.monitorOrder = $0.monitorBaseOrder }
+            return [.resetMonitorOrder] + leaveOrderEditor(.edited, at: t)
+        }
+        guard let n = monitorNumber(for: key), n >= 1 else { return [.reject(.unexpectedKey)] }
+        guard n <= editor.ids.count else { return [.reject(.monitorOutOfRange(n))] }
+        guard editor.press(n) else { return [.reject(.unexpectedKey)] }
+        if editor.isComplete { return saveOrder(editor.finish(), at: t) }
+        orderEditor = editor
+        return [.showMonitorOrder(editor)]
+    }
+
+    private mutating func saveOrder(_ ids: [String], at t: Millis) -> [InputEffect] {
+        applyEdit { $0.monitorOrder = .uuids(ids) }
+        return [.saveMonitorOrder(ids)] + leaveOrderEditor(.edited, at: t)
+    }
+
+    /// Back to the monitor numbers (now in the new order); opened from the menu, the end.
+    private mutating func leaveOrderEditor(_ reason: EndReason, at t: Millis) -> [InputEffect] {
+        if editorFromIdle { return end(reason) }
+        orderEditor = nil
+        enter(.observing, at: t)
+        return [.showObservation]
     }
 
     // MARK: - multi-mapping (§17.8 ZP-55)

@@ -114,7 +114,7 @@ final class CommandHandlerTests: XCTestCase {
         let r = Rig()
         let mon = r.handler().handle(.list(.monitors))
         let lines = mon.message.split(separator: "\n").map(String.init)
-        XCTAssertEqual(lines.first, "monitors")
+        XCTAssertEqual(lines.first, "monitors  order: left-to-right")  // §16.18: the order mode
         XCTAssertEqual(lines.count, 1 + 3, mon.message)
         XCTAssertTrue(lines.dropFirst().first?.hasPrefix("1  ") ?? false, mon.message)
         let pre = r.handler().handle(.list(.presets)).message.split(separator: "\n").map(String.init)

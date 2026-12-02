@@ -3,7 +3,7 @@ import XCTest
 
 final class PresetGridTests: XCTestCase {
     func testAllNineDefaultsExistWithSpecShapes() {
-        XCTAssertEqual(Set(DefaultPresets.all.keys), Set(PresetKey.allCases))
+        XCTAssertEqual(Set(DefaultPresets.all.keys), Set(PresetKey.allCases).subtracting(PresetKey.custom))  // z x c start empty
         XCTAssertEqual(DefaultPresets.all[.three]!.zones, [1,2,3,4])
         XCTAssertEqual(DefaultPresets.all[.q]!.cells(of: 5), CellRect(col: 1, row: 1, width: 1, height: 1))  // §16.20 `w`
         XCTAssertEqual(DefaultPresets.all[.w]!.cells(of: 1), CellRect(col: 0, row: 0, width: 2, height: 2))

@@ -24,7 +24,8 @@ public final class SystemDisplays: DisplayPort {
         return screens.map {
             DisplayInfo(id: Self.identifier(of: $0),
                         frame: Coordinates.axRect(fromCocoa: $0.frame, primaryHeight: h),
-                        visibleFrame: Coordinates.axRect(fromCocoa: $0.visibleFrame, primaryHeight: h))
+                        visibleFrame: Coordinates.axRect(fromCocoa: $0.visibleFrame, primaryHeight: h),
+                        name: $0.localizedName)  // §16.18: `zonepad list monitors`
         }
     }
 

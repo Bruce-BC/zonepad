@@ -1,5 +1,5 @@
 /// Arrow moves of the selection cursors (spec §16.13 ZP-43): monitors by their centres, zones by their cell
-/// centres, presets on the fixed 3×3 key layout.
+/// centres, presets on the fixed key layout (3 × 3 plus the custom row).
 public enum SpatialCursor {
     /// The arrow keys' directions; nil for any other key.
     public static func direction(of key: PhysicalKey) -> Direction? {
@@ -34,8 +34,8 @@ public enum SpatialCursor {
         return best?.id
     }
 
-    /// Preset screen layout, the order the keys sit on the keyboard (§16.13).
-    public static let presetLayout: [[PresetKey]] = [[.one, .two, .three], [.q, .w, .e], [.a, .s, .d]]
+    /// Preset screen layout, the order the keys sit on the keyboard (§16.13); §16.17: the custom slots `z x c` below.
+    public static let presetLayout: [[PresetKey]] = [[.one, .two, .three], [.q, .w, .e], [.a, .s, .d], [.z, .x, .c]]
 
     /// The next preset from `from` in `direction` on `presetLayout`, skipping keys not in `available`; nil at the edge.
     public static func preset(from: PresetKey, direction: Direction, available: Set<PresetKey>) -> PresetKey? {

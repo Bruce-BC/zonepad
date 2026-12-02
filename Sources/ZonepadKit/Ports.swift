@@ -283,6 +283,12 @@ public enum OverlayScene: Equatable {
     /// §20.2 ZP-57 stage A: the labels over the real Mission Control — nothing dimmed (Mission Control is the picture),
     /// only the badges and, in the multi picker, the selection marks.
     case missionControl([MCBadgeView], multi: Bool = false)
+    /// §16.17 ZP-46: the preset card asking which slot to edit (empty `z x c` as dashed tiles), on `display`.
+    case splitSlots(display: DisplayInfo, presets: [PresetKey: PresetGrid])
+    /// §16.17: the split editor drawn over `display` at its real proportions (cells, cursor, selection, red problems).
+    case splitEditor(display: DisplayInfo, preset: PresetKey, editor: SplitEditor)
+    /// §16.18 ZP-47: the order editor — every monitor's number now, and the new number of those pressed.
+    case monitorOrder(displays: [DisplayInfo], editor: MonitorOrderEditor)
 }
 
 public protocol OverlayPort: AnyObject {

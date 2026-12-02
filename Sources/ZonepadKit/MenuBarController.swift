@@ -61,6 +61,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private var status: AppStatus?
     /// §18: license status line and actions; nil = no license items.
     public var license: LicenseMenu?
+    /// §16.17 「분할 편집…」 / §16.18 「모니터 순서…」: open the editors (keyboard from there on); nil = items not shown.
+    public var onEditSplit: (() -> Void)?
+    public var onMonitorOrder: (() -> Void)?
+
+    public static let splitEditorMenuTitle = "분할 편집…"
+    public static let monitorOrderMenuTitle = "모니터 순서…"
 
     public static let licenseMenuTitle = "라이선스…"
     public static let deactivateMenuTitle = "이 Mac 해제"
@@ -127,6 +133,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let pins = action(Self.pinMenuTitle, #selector(togglePins))
         pins.state = pinsEnabled() ? .on : .off
         menu.addItem(pins)
+        if onEditSplit != nil { menu.addItem(action(Self.splitEditorMenuTitle, #selector(editSplit))) }
+        if onMonitorOrder != nil { menu.addItem(action(Self.monitorOrderMenuTitle, #selector(monitorOrder))) }
         if let license {
             menu.addItem(.separator())
             menu.addItem(action(Self.licenseMenuTitle, #selector(enterLicenseKey)))
@@ -151,6 +159,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openConfig() { onOpenConfig() }
     @objc private func quit() { onQuit() }
     @objc private func togglePins() { onTogglePins() }
+    @objc private func editSplit() { onEditSplit?() }
+    @objc private func monitorOrder() { onMonitorOrder?() }
     @objc private func enterLicenseKey() { license?.onEnterKey() }
     @objc private func deactivateLicense() { license?.onDeactivate() }
     @objc private func manageDevices() { license?.onManageDevices?() }

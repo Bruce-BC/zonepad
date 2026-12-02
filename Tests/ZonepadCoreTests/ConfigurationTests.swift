@@ -88,7 +88,7 @@ final class ConfigurationTests: XCTestCase {
         let (c, w) = try ConfigurationLoader.parse("[presets.q]\ngrid = [\"1 2\", \"2 1\"]\n")
         XCTAssertNil(c.presets[.q]); XCTAssertNotNil(c.presets[.w]); XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("presets.q:"))
     }
-    func testUnknownPresetKeyIsWarning() throws { XCTAssertEqual(try ConfigurationLoader.parse("[presets.z]\ngrid = [\"1\"]\n").1.count, 1) }
+    func testUnknownPresetKeyIsWarning() throws { XCTAssertEqual(try ConfigurationLoader.parse("[presets.v]\ngrid = [\"1\"]\n").1.count, 1) }  // z x c are slots (§16.17)
     func testPresetWeights() throws {
         let c = try ConfigurationLoader.parse("[presets.a]\ngrid = [\"1 2\"]\ncols = [2, 1]\n").0
         XCTAssertEqual(c.presets[.a]?.columnWeights, [2, 1]); XCTAssertEqual(c.presets[.a]?.name, "thirds")
@@ -366,10 +366,10 @@ final class ConfigurationTests: XCTestCase {
             confirm = "m"
             multi = "v"
             order = "n"
-            split_editor = "c"
+            split_editor = "b"
             session_focus = ["y", "u", "i", "p"]
-            """).0.keys
-        XCTAssertEqual(k, KeyMap(confirm: .m, multi: .v, order: .n, splitEditor: .c, sessionFocus: [.y, .u, .i, .p]))
+            """).0.keys  // §16.17: c is a custom preset slot since Task 8, so the split editor key moved to b here
+        XCTAssertEqual(k, KeyMap(confirm: .m, multi: .v, order: .n, splitEditor: .b, sessionFocus: [.y, .u, .i, .p]))
         XCTAssertEqual(k.sessionDirection(for: .y), .west)
         XCTAssertEqual(k.sessionDirection(for: .p), .east)
         XCTAssertEqual(try ConfigurationLoader.parse("[keys]\nsplit_editor = \"=\"\n").0.keys.splitEditor, .equal)

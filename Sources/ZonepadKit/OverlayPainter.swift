@@ -51,6 +51,48 @@ enum RecentTileStyle {
     }
 }
 
+/// The preset card (§16.9, §16.17 ZP-46): 3 columns × 4 rows of tiles in key order `1 2 3 / q w e / a s d / z x c`,
+/// centred on the display; one extra pad at the bottom keeps a bottom-row keycap inside the card.
+struct PresetCardLayout {
+    var card: CGRect
+    var tile: Double
+    var tiles: [PresetKey: CGRect]
+
+    static func layout(in bounds: CGRect) -> PresetCardLayout {
+        let side = min(bounds.width, bounds.height) * 0.45
+        let pad = side * 0.04, tile = (side - pad * 4) / 3
+        let rows = SpatialCursor.presetLayout.count
+        let height = Double(rows) * tile + Double(rows + 1) * pad + pad
+        let card = CGRect(x: bounds.midX - side / 2, y: bounds.midY - height / 2, width: side, height: height)
+        var tiles: [PresetKey: CGRect] = [:]
+        for (r, row) in SpatialCursor.presetLayout.enumerated() {
+            for (c, key) in row.enumerated() {
+                tiles[key] = CGRect(x: card.minX + pad + Double(c) * (tile + pad), y: card.minY + pad + Double(r) * (tile + pad),
+                                    width: tile, height: tile)
+            }
+        }
+        return PresetCardLayout(card: card, tile: tile, tiles: tiles)
+    }
+}
+
+/// The name plate at the top centre of a display (§16.3 favourites, §16.17 / §16.18 editor hints): a dark capsule.
+enum CaptionPainter {
+    static func draw(_ text: String, bounds: CGRect, style: OverlayStyle) {
+        let size = (min(bounds.width, bounds.height) * 0.04).clamped(to: 16...44)
+        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+        let textWidth = NSAttributedString(string: text, attributes: [.font: font]).size().width
+        let h = size * 1.8, w = min(textWidth + size * 1.6, bounds.width - 16)
+        let cap = CGRect(x: bounds.midX - w / 2, y: bounds.height * 0.06, width: w, height: h)
+        let pill = NSBezierPath(roundedRect: cap, xRadius: h / 2, yRadius: h / 2)
+        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
+        pill.fill()
+        pill.lineWidth = 0.75 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.45 * style.labelAlpha).setStroke()
+        pill.stroke()
+        LabelPainter.draw(text, in: cap, size: size, style: style)
+    }
+}
+
 /// Monitor cursor look on the monitor numbers (§16.14 커서 표시, lock-on §5.5): a rounded ring around the cursor
 /// monitor's number, that monitor brighter and the others darker; the wildcard `⇥ tab` keycap (§16.12) straddles
 /// the bottom of the same box while no cursor is shown.
@@ -239,23 +281,22 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 guard bounds.contains(CGPoint(x: r.midX, y: r.midY)) else { continue }
                 MissionControlBadgeStyle.draw(b, in: r, style: style)
             }
+        case .splitSlots(let display, let presets):
+            guard display.id == displayID else { return }
+            drawPresetCard(presets, recent: nil, cursor: nil)
+            drawCaption(EditorCaption.slots)
+        case .splitEditor(let display, let preset, let editor):
+            guard display.id == displayID else { return }
+            EditorPainter.drawSplitEditor(editor, preset: preset, usable: display.visibleFrame, displayFrame: displayFrame,
+                                          bounds: bounds, style: style)
+        case .monitorOrder(let displays, let editor):
+            EditorPainter.drawMonitorOrder(editor, displays: displays, displayID: displayID, bounds: bounds, style: style)
         }
     }
 
     /// §16.3: the favourite name plate (`★1 1.3.12`) in a dark capsule at the top centre of the display.
     private func drawCaption(_ text: String) {
-        let size = (min(bounds.width, bounds.height) * 0.04).clamped(to: 16...44)
-        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
-        let textWidth = NSAttributedString(string: text, attributes: [.font: font]).size().width
-        let h = size * 1.8, w = textWidth + size * 1.6
-        let cap = CGRect(x: bounds.midX - w / 2, y: bounds.height * 0.06, width: w, height: h)
-        let pill = NSBezierPath(roundedRect: cap, xRadius: h / 2, yRadius: h / 2)
-        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
-        pill.fill()
-        pill.lineWidth = 0.75 * style.borderScale
-        NSColor(white: style.labelWhite, alpha: 0.45 * style.labelAlpha).setStroke()
-        pill.stroke()
-        label(text, in: cap, size: size)
+        CaptionPainter.draw(text, bounds: bounds, style: style)
     }
 
     /// §16.4: a rounded dark badge with a thin label-white border, the label key in the label white on top.
@@ -294,19 +335,16 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         LabelPainter.draw(text, in: r, size: size, alpha: alpha, style: style)
     }
 
-    /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display. The `recent`
-    /// tile (§16.9: what tab picks) gets a soft rounded highlight and a `⇥ tab` keycap on its bottom edge
-    /// centred in the gap just under it, inside the card.
+    /// Miniature of the presets in key order `1 2 3 / q w e / a s d / z x c` (`PresetCardLayout`), centred on the
+    /// display. The `recent` tile (§16.9: what tab picks) gets a soft rounded highlight and a `⇥ tab` keycap on its
+    /// bottom edge centred in the gap just under it, inside the card. §16.17: an empty custom slot is a dashed tile.
     private func drawPresetCard(_ presets: [PresetKey: PresetGrid], recent: PresetKey?, cursor: PresetKey?) {
-        let side = min(bounds.width, bounds.height) * 0.45
-        let pad = side * 0.04, tile = (side - pad * 4) / 3
-        // one extra pad at the bottom keeps a bottom-row keycap inside the card
-        let card = CGRect(x: bounds.midX - side / 2, y: bounds.midY - (side + pad) / 2, width: side, height: side + pad)
+        let layout = PresetCardLayout.layout(in: bounds)
+        let card = layout.card, tile = layout.tile
         NSColor(white: 0, alpha: style.cardAlpha).setFill()
         NSBezierPath(roundedRect: card, xRadius: 18, yRadius: 18).fill()
-        for (i, key) in PresetKey.allCases.enumerated() {
-            let t = CGRect(x: card.minX + pad + Double(i % 3) * (tile + pad),
-                           y: card.minY + pad + Double(i / 3) * (tile + pad), width: tile, height: tile)
+        for key in PresetKey.allCases {
+            guard let t = layout.tiles[key] else { continue }
             let mini = t.insetBy(dx: tile * 0.08, dy: tile * 0.14)
             if key == cursor, presets[key] != nil {
                 drawCursorRing(t)  // §16.13: the arrow cursor, same family as the recent tile, heavier border
@@ -324,10 +362,22 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 }
                 label(key.rawValue, in: t, size: tile * 0.32)
             } else {
+                if PresetKey.custom.contains(key) { drawEmptySlot(t) }
                 label(key.rawValue, in: t, size: tile * 0.32, alpha: 0.3)
             }
             if key == recent, presets[key] != nil { drawKeycap(RecentTileStyle.keycapRect(under: t, tile: tile)) }
         }
+    }
+
+    /// §16.17 「비어 있으면 점선 빈 칸」: a dashed rounded outline, label white, faint.
+    private func drawEmptySlot(_ t: CGRect) {
+        let r = t.insetBy(dx: t.width * 0.06, dy: t.height * 0.06)
+        let radius = min(r.width, r.height) * RecentTileStyle.cornerRatio
+        let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
+        path.lineWidth = 1.5 * style.borderScale
+        path.setLineDash([6, 5], count: 2, phase: 0)
+        NSColor(white: style.labelWhite, alpha: 0.35 * style.labelAlpha).setStroke()
+        path.stroke()
     }
 
     /// Rounded highlight shared by the recent tile (§16.9) and the cursors (§16.13 / §16.14): corner
@@ -574,6 +624,6 @@ final class PickerCardLayer: CALayer {
     }
 }
 
-private extension Double {
+extension Double {
     func clamped(to r: ClosedRange<Double>) -> Double { Swift.min(Swift.max(self, r.lowerBound), r.upperBound) }
 }

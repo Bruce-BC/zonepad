@@ -9,11 +9,13 @@ public struct PhysicalKey: Hashable, Codable, Sendable {
         ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46),
         ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("5", 23), ("6", 22), ("7", 26), ("8", 28), ("9", 25), ("0", 29),
         ("tab", 48), ("space", 49), ("escape", 53), ("return", 36), ("delete", 51), (";", 41), ("`", 50), ("=", 24),
+        ("[", 33), ("]", 30),
         ("left", 123), ("right", 124), ("down", 125), ("up", 126),
     ]
     private static let byName: [String: UInt16] = {
         var m = Dictionary(uniqueKeysWithValues: table)
         m["esc"] = 53; m["enter"] = 36; m["backspace"] = 51; m["grave"] = 50; m["equal"] = 24
+        m["leftbracket"] = 33; m["rightbracket"] = 30
         return m
     }()
     private static let byCode: [UInt16: String] = Dictionary(uniqueKeysWithValues: table.map { ($0.1, $0.0) })
@@ -35,6 +37,9 @@ public struct PhysicalKey: Hashable, Codable, Sendable {
     public static let grave = PhysicalKey(code: 50)
     /// The `=` key (kVK_ANSI_Equal): the split editor's right-hand alias on the preset screen (§20.1).
     public static let equal = PhysicalKey(code: 24)
+    /// `[` / `]` (kVK_ANSI_LeftBracket / RightBracket): the split editor's narrow / widen aliases (§20.1).
+    public static let leftBracket = PhysicalKey(code: 33)
+    public static let rightBracket = PhysicalKey(code: 30)
     public static let digit0 = PhysicalKey(code: 29)
     public static let digit1 = PhysicalKey(code: 18)
     public static let digit2 = PhysicalKey(code: 19)
@@ -136,6 +141,9 @@ extension PresetKey {
         case .a: .a
         case .s: .s
         case .d: .d
+        case .z: .z
+        case .x: .x
+        case .c: .c
         }
     }
 

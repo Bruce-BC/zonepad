@@ -1,5 +1,10 @@
 public enum PresetKey: String, CaseIterable, Codable, Sendable {
     case one = "1", two = "2", three = "3", q, w, e, a, s, d
+    /// §16.17 ZP-46: the custom slots, the preset card's fourth row; empty unless `layouts.toml` / `config.toml` fills them.
+    case z, x, c
+
+    /// The custom slots `z x c` (no default split).
+    public static let custom: [PresetKey] = [.z, .x, .c]
 }
 
 public struct CellRect: Equatable, Sendable {
@@ -19,6 +24,8 @@ public enum GridError: Error, Equatable {
     case nonFiniteWeight
     /// §16.20: two characters of one grid name the same zone slot (e.g. `q` and `4`), in the order they appear.
     case duplicateSlot(Character, Character)
+    /// §16.17: the split editor left a cell without a zone.
+    case emptyCells
 }
 
 /// §16.20 ZP-49: zone characters are the 3×3 keys `1 2 3 / q w e / a s d` (slots 1…9, the preset keys' layout);
@@ -136,6 +143,21 @@ public struct PresetGrid: Equatable, Sendable {
     }
 
     public func cells(of zone: Int) -> CellRect? { labelCells[zone] }
+
+    /// §16.17: the grid as `[presets.<key>] grid` rows, one blank-separated character per cell (`["1 1 2", "1 1 3"]`).
+    public var rowSpecs: [String] {
+        let slots = slotRows
+        return slots.map { row in row.map { String(label(for: $0)) }.joined(separator: " ") }
+    }
+
+    /// The zone slot of every cell, row by row (every cell belongs to one zone).
+    public var slotRows: [[Int]] {
+        var out = Array(repeating: Array(repeating: 0, count: columns), count: rows)
+        for (zone, c) in labelCells {
+            for r in c.row..<(c.row + c.height) { for col in c.col..<(c.col + c.width) { out[r][col] = zone } }
+        }
+        return out
+    }
 
     /// Smallest set of whole zones whose union is the bounding rectangle of `zones` (§16.11):
     /// take the bounding rectangle, absorb every zone it touches, repeat until stable.

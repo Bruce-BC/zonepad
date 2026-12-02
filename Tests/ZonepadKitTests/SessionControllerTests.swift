@@ -950,13 +950,24 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertTrue(source.setFrameCalls.isEmpty)
     }
 
-    func testEditorKeysBeepUntilBuilt() {  // §20.1: r / o and t / = are reserved for Task 8's editors
+    func testEditorKeysOpenTheEditors() {  // §20.1: r / o open the order editor, t / = the split editor (Task 8)
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         r.ax.focused = win(100, 100)
-        prefix(s); tap(s, .r); tap(s, .o)
-        XCTAssertEqual(r.fb.beeps, 2)
-        tap(s, .digit2); tap(s, .t); tap(s, .equal)
-        XCTAssertEqual(r.fb.beeps, 4)
+        prefix(s)
+        for key in [PhysicalKey.r, .o] {
+            tap(s, key)
+            guard case .monitorOrder? = o.lastScene else { return XCTFail("\(key.name): the order editor") }
+            tap(s, .escape)
+            guard case .observation? = o.lastScene else { return XCTFail("\(key.name): esc → the monitor numbers") }
+        }
+        tap(s, .digit2)
+        for key in [PhysicalKey.t, .equal] {
+            tap(s, key)
+            guard case .splitSlots? = o.lastScene else { return XCTFail("\(key.name): the slot card") }
+            tap(s, .escape)
+            guard case .presets? = o.lastScene else { return XCTFail("\(key.name): esc → the preset screen") }
+        }
+        XCTAssertEqual(r.fb.beeps, 0)
         XCTAssertFalse(s.isIdle)
     }
 }

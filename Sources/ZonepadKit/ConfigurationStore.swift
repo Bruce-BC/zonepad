@@ -7,8 +7,11 @@ import ZonepadCore
 /// retargeted with `ln -sf`, the folder itself renamed); otherwise its nearest existing ancestor directory,
 /// re-armed as directories and the file appear. In-place writes are debounced (`settleDelay`) so an editor's
 /// truncate-then-write is read once, complete; deletion and renames are acted on at once. Main queue only.
+/// §16.17 / §16.18: `layouts.toml` beside it (the editors' file) is merged under it and watched too.
 public final class ConfigurationStore {
     public let url: URL
+    /// The app-managed `layouts.toml`; nil = none.
+    public let layoutsURL: URL?
     private let onChange: (Result<ZonepadConfiguration, ConfigError>, [String]) -> Void
     public private(set) var current: ZonepadConfiguration = .defaults
     public private(set) var lastError: ConfigError?
@@ -23,19 +26,24 @@ public final class ConfigurationStore {
     /// Quiet time after the last in-place write before the file is read.
     static let settleDelay: TimeInterval = 0.075
 
-    private enum Watched { case file, parent, ancestor }
+    private enum Watched { case file, parent, ancestor, layouts }
 
-    public init(url: URL, onChange: @escaping (Result<ZonepadConfiguration, ConfigError>, [String]) -> Void) {
-        self.url = url; self.onChange = onChange
+    /// With `layouts.toml` in the folder of `url`.
+    public convenience init(url: URL, onChange: @escaping (Result<ZonepadConfiguration, ConfigError>, [String]) -> Void) {
+        self.init(url: url, layoutsURL: ConfigurationLoader.layoutsURL(besides: url), onChange: onChange)
+    }
+
+    public init(url: URL, layoutsURL: URL?, onChange: @escaping (Result<ZonepadConfiguration, ConfigError>, [String]) -> Void) {
+        self.url = url; self.layoutsURL = layoutsURL; self.onChange = onChange
     }
 
     @discardableResult
     public func reload() -> Result<ZonepadConfiguration, ConfigError> {
-        fingerprint = Self.fingerprint(of: url)
+        fingerprint = currentFingerprint()
         let result: Result<ZonepadConfiguration, ConfigError>
         let reported: [String]
         do {
-            let (config, warnings) = try ConfigurationLoader.load(url: url)
+            let (config, warnings) = try ConfigurationLoader.load(url: url, layoutsURL: layoutsURL)
             current = config
             lastError = nil
             self.warnings = warnings
@@ -54,7 +62,7 @@ public final class ConfigurationStore {
     public func startWatching() {
         guard !watching else { return }
         watching = true
-        if fingerprint == nil { fingerprint = Self.fingerprint(of: url) }
+        if fingerprint == nil { fingerprint = currentFingerprint() }
         arm()
         checkNow()  // catch up with a change made before the sources were in place
     }
@@ -77,10 +85,15 @@ public final class ConfigurationStore {
         watchedPath = nil
     }
 
-    /// Watches the file and the folder holding its path if the file exists, else the nearest existing ancestor.
+    /// Watches the file and the folder holding its path if the file exists, else the nearest existing ancestor; and
+    /// `layouts.toml` itself when it exists (its creation shows in the watched folder).
     private func arm() {
         disarm()
         guard watching else { return }
+        if let layouts = layoutsURL {
+            let lfd = open(layouts.path, O_EVTONLY)
+            if lfd >= 0 { install(fd: lfd, .layouts) }
+        }
         var path = url.path
         var isFile = true
         while true {
@@ -105,7 +118,7 @@ public final class ConfigurationStore {
     }
 
     private func install(fd: Int32, _ kind: Watched) {
-        let mask: DispatchSource.FileSystemEvent = kind == .file
+        let mask: DispatchSource.FileSystemEvent = kind == .file || kind == .layouts
             ? [.write, .extend, .attrib, .delete, .rename, .revoke, .link]
             : [.write, .delete, .rename, .revoke, .link]  // a directory's .write = an entry added, removed or renamed
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: mask, queue: .main)
@@ -127,7 +140,7 @@ public final class ConfigurationStore {
         }
         // a folder entry changed (symlink retargeted, a temp file of an atomic save, a missing folder created):
         // re-arm so the file source follows the path; reading waits for the writes to settle
-        if kind != .file { arm() }
+        if kind != .file && kind != .layouts { arm() }
         scheduleCheck()
     }
 
@@ -148,7 +161,13 @@ public final class ConfigurationStore {
     }
 
     private func reloadIfChanged() {
-        if Self.fingerprint(of: url) != fingerprint { reload() }
+        if currentFingerprint() != fingerprint { reload() }
+    }
+
+    /// Both files' fingerprints (-1 entries for an absent file).
+    private func currentFingerprint() -> [Int] {
+        let absent = [-1, -1, -1, -1]
+        return (Self.fingerprint(of: url) ?? absent) + (layoutsURL.flatMap { Self.fingerprint(of: $0) } ?? absent)
     }
 
     /// nil = file absent.

@@ -26,15 +26,21 @@ public final class CommandHandler {
     let missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)?
     /// §18: the license gate and `zonepad license …`; nil = no gate (tests that do not look at it).
     let license: LicenseService?
+    /// §16.17: opens the split editor for a slot (`zonepad preset edit <key>`); nil = not wired.
+    let openSplitEditor: ((PresetKey) -> Void)?
+    /// §16.18: `layouts.toml`, where `zonepad monitors order` keeps the order; nil = not kept.
+    let layoutsURL: URL?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
                 doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
                 missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)? = nil,
-                license: LicenseService? = nil) {
+                license: LicenseService? = nil, openSplitEditor: ((PresetKey) -> Void)? = nil, layoutsURL: URL? = nil) {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
         self.buildCommit = buildCommit
         self.missionControlDump = missionControlDump
         self.license = license
+        self.openSplitEditor = openSplitEditor
+        self.layoutsURL = layoutsURL
     }
 
     /// Requests that reply later (the probe waits for Mission Control, license actions wait for the provider);
@@ -159,6 +165,12 @@ public final class CommandHandler {
             return list(kind)
         case .debugMissionControlDump:  // answered by `handle(_:reply:)`; here only when no probe is wired
             return ZonepadResponse(ok: false, message: "debug mc-dump is not available in this build")
+        case .editPreset(let key):
+            return editPreset(key)
+        case .monitorOrder(let numbers):
+            return changeMonitorOrder(numbers)
+        case .monitorOrderReset:
+            return changeMonitorOrder(nil)
         case .debugWindow:  // §16.21 step 0: never a window title
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let info = service.accessibility.debugWindowInfo() else {
@@ -166,6 +178,49 @@ public final class CommandHandler {
             }
             return ZonepadResponse(ok: true, message: info.text)
         }
+    }
+
+    /// §16.17: the editor opens in the app (keyboard from there on); a key config.toml sets is refused here.
+    private func editPreset(_ key: PresetKey) -> ZonepadResponse {
+        guard tilingAllowed else { return Self.licenseRequired }
+        guard service.accessibility.isTrusted() else { return Self.notTrusted }
+        if service.configuration.presetsInConfigFile.contains(key) {
+            return ZonepadResponse(ok: false, message: "presets.\(key.rawValue) is set in config.toml, which wins over the editor; "
+                                   + "edit it there or remove it to use the editor")
+        }
+        guard let open = openSplitEditor else { return ZonepadResponse(ok: false, message: "the split editor is not available") }
+        open(key)
+        return ZonepadResponse(ok: true, message: "split editor open for \(key.rawValue) — a d columns · w s rows · space next · esc back "
+                               + "(nothing opens while a zonepad session is on screen)")
+    }
+
+    /// §16.18: `numbers` = today's monitor numbers in the new order (pressed first, the rest after in their order);
+    /// nil = reset to the base order. Saved to `layouts.toml`, used at once.
+    private func changeMonitorOrder(_ numbers: [Int]?) -> ZonepadResponse {
+        let c = service.configuration
+        if c.monitorOrderInConfigFile {
+            return ZonepadResponse(ok: false, message: "[monitors] order in config.toml is a UUID list, which wins over the "
+                                   + "editor; remove it (or set order = \"custom\") to use monitors order")
+        }
+        let displays = service.orderedDisplays()
+        var order: MonitorOrder?
+        if let numbers {
+            var editor = MonitorOrderEditor(current: displays)
+            for n in numbers {
+                guard editor.press(n) else { return ZonepadResponse(ok: false, message: "no monitor \(n) (monitors 1–\(displays.count))") }
+            }
+            order = .uuids(editor.finish())
+        }
+        if let url = layoutsURL {
+            do { try LayoutsFile.update(url: url) { $0.order = order } } catch {
+                return ZonepadResponse(ok: false, message: "cannot write \(url.path): \(error)")
+            }
+        }
+        service.configuration.monitorOrder = order ?? c.monitorBaseOrder
+        _ = reload()  // the app's configuration (and the running session's next one) follows the file
+        let lines = service.orderedDisplays().enumerated().map { "\($0.offset + 1)  \($0.element.name ?? "-")  \($0.element.id)" }
+        return ZonepadResponse(ok: true, message: (numbers == nil ? "monitor order reset" : "monitor order saved") + "\n"
+                               + lines.joined(separator: "\n"))
     }
 
     private func pin(_ command: PinCommand) -> ZonepadResponse {

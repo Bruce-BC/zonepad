@@ -42,6 +42,8 @@ public final class SessionContextCache: @unchecked Sendable {
         public var pickerUnselectable: Set<Int> = []
         /// §16.22: monitors showing a full-screen app, read for the batch head under `target_fullscreen = "refuse"`.
         public var fullScreenMonitors: Set<Int> = []
+        /// §16.18: display UUIDs in the current order, for the order editor.
+        public var monitorIDs: [String] = []
         public init() {}
     }
     private let lock = NSLock()
@@ -64,6 +66,7 @@ public final class SessionContextCache: @unchecked Sendable {
                              pickerWindowCount: v.pickerWindowCount, batchCovered: v.batchCovered,
                              pickerUnselectable: v.pickerUnselectable)
         c.fullScreenMonitors = v.fullScreenMonitors
+        c.monitorIDs = v.monitorIDs
         return c
     }
 }
@@ -110,17 +113,20 @@ public final class SessionController {
     static let missionControlTimeout: TimeInterval = 0.6
     /// §20.2: how each thumbnail of the last Mission Control picker was matched to a window, in label order (debug).
     public private(set) var lastMissionControlMatch: [MCMatchRule] = []
+    /// §16.17 / §16.18: where the editors keep what they save (`layouts.toml` beside config.toml); nil = not kept.
+    public var layoutsURL: URL?
 
-    private var machine: InputMachine
+    /// Internal (not private) for the editor glue in `SessionController+Editors.swift`; input thread only.
+    var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
     private var latest: ZonepadConfiguration
     /// Input thread: counts sessions, so a cancel request from an older session's effects is ignored.
-    private var sessionSerial = 0
+    var sessionSerial = 0
     // effect-side state: touched only inside scheduled blocks
-    private var target: WindowPort?
+    var target: WindowPort?
     /// The captured window's frame, resizability and full-screen state, read once per session at the first preview.
     private var targetGeometry: (frame: Rect, resizable: Bool, fullScreen: Bool)??
-    private var scene: OverlayScene?
+    private(set) var scene: OverlayScene?
     /// Frame this session last gave the plate; nil = the session shows no plate.
     private var plateTarget: Rect?
     /// True from `.beginSession` until `.endSession` (an idle focus chord also emits `.focus`).
@@ -265,13 +271,13 @@ public final class SessionController {
 
     /// Effect side: nothing to show for this stage (no captured window for monitor `0`, display gone):
     /// beep, hide, and end the session on the input thread instead of letting it swallow keys until the timeout.
-    private func abandon(session serial: Int) {
+    func abandon(session serial: Int) {
         feedback.beep()
         hide()
         performOnInputThread { [weak self] in self?.cancel(session: serial) }
     }
 
-    private func run(_ effects: [InputEffect], configuration: ZonepadConfiguration, session serial: Int, at eventTime: Millis) {
+    func run(_ effects: [InputEffect], configuration: ZonepadConfiguration, session serial: Int, at eventTime: Millis) {
         batchEventTime = eventTime
         batchConfiguration = configuration
         var rejected: Set<Int>?
@@ -426,6 +432,24 @@ public final class SessionController {
                 if inSession, batchRemaining.isEmpty { retarget(focused, configuration: configuration) }
             case .endSession:
                 endSession(configuration: configuration)
+            // §16.17 / §16.18 editors (SessionController+Editors.swift)
+            case .showSplitSlots(let choice):
+                hidePlate(configuration)
+                if !showSplitSlots(choice, configuration: configuration) { abandon(session: serial); continue }
+            case .showSplitEditor(let choice, let preset, let editor):
+                hidePlate(configuration)
+                if !showSplitEditor(choice, preset, editor) { abandon(session: serial); continue }
+            case .saveSplit(let preset, let grid):
+                saveSplit(preset, grid)
+            case .clearSplit(let preset):
+                clearSplit(preset)
+            case .showMonitorOrder(let editor):
+                hidePlate(configuration)
+                showMonitorOrder(editor)
+            case .saveMonitorOrder(let ids):
+                changeMonitorOrder(.uuids(ids), configuration: configuration)
+            case .resetMonitorOrder:
+                changeMonitorOrder(nil, configuration: configuration)
             }
         }
         if pendingCapture {  // nothing shown (silent armed stage)
@@ -473,7 +497,7 @@ public final class SessionController {
 
     /// Effect side, after the first frame (§16.2): the empty monitor for the target (§16.12) and the monitors'
     /// orientations; the monitor numbers on screen get the `⇥ tab` keycap (redrawn only when that changes them).
-    private func refreshWildcard(_ configuration: ZonepadConfiguration, displays: [DisplayInfo], pid: Int32?, frame: Rect?,
+    func refreshWildcard(_ configuration: ZonepadConfiguration, displays: [DisplayInfo], pid: Int32?, frame: Rect?,
                                  current: Int?) {
         refreshDisplayContext(displays)
         // §17.8: every window still in the batch is left out of the empty-monitor test, not only the head
@@ -501,12 +525,14 @@ public final class SessionController {
     }
 
     /// Orientation and frame of each monitor, for the preset tab fallback and the monitor arrows (§16.12, §16.13).
-    private func refreshDisplayContext(_ displays: [DisplayInfo]) {
+    func refreshDisplayContext(_ displays: [DisplayInfo]) {
         var orientations: [Int: Orientation] = [:]
         for (i, d) in displays.enumerated() {
             orientations[i + 1] = Orientation.of(width: d.visibleFrame.width, height: d.visibleFrame.height)
         }
-        context.update { $0.orientations = orientations; $0.monitorFrames = displays.map(\.frame) }
+        context.update {
+            $0.orientations = orientations; $0.monitorFrames = displays.map(\.frame); $0.monitorIDs = displays.map(\.id)
+        }
     }
 
     /// The monitor numbers with the wildcard keycap and the monitor cursor (§16.12, §16.14).
@@ -531,7 +557,7 @@ public final class SessionController {
     }
 
     /// Effect side: copies the service's recent presets (§16.9), keyed by the current monitor order.
-    private func refreshRecentPresets() {
+    func refreshRecentPresets() {
         let snapshot = service.recent.snapshot(orderedDisplayIDs: service.orderedDisplays().map(\.id))
         context.update { $0.recentPresets = snapshot.byIndex; $0.lastPreset = snapshot.last }
     }
@@ -948,7 +974,7 @@ public final class SessionController {
         plate.showPlate(frame, appearFrom: g.frame, settling: settling)
     }
 
-    private func hidePlate(_ configuration: ZonepadConfiguration) {
+    func hidePlate(_ configuration: ZonepadConfiguration) {
         guard plateTarget != nil else { return }
         plateTarget = nil
         plate?.hidePlate(fade: platesSpring(configuration) ? 0.1 : 0)
@@ -961,7 +987,7 @@ public final class SessionController {
         return g
     }
 
-    private func show(_ s: OverlayScene) {
+    func show(_ s: OverlayScene) {
         scene = s
         overlay.show(s)
         guard inSession, !sessionShown else { return }
@@ -983,7 +1009,7 @@ public final class SessionController {
         overlay.hide()
     }
 
-    private func display(for choice: MonitorChoice) -> DisplayInfo? {
+    func display(for choice: MonitorChoice) -> DisplayInfo? {
         let ordered = service.orderedDisplays()
         let index: Int?
         switch choice {

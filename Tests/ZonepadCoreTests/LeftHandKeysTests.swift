@@ -2,7 +2,7 @@ import XCTest
 @testable import ZonepadCore
 
 /// spec §20.1 ZP-56 left-hand key map: one test per key-table row for the left-hand default and one for its alias
-/// (part of InputMachineTests; own file for readability). Split-editor / order-editor rows are Task 8.
+/// (part of InputMachineTests; own file for readability). The editors' own rows are in EditorFlowTests (Task 8).
 extension InputMachineTests {
     /// prefix @0 (alt released at once) → the monitor numbers.
     func openNumbers() {
@@ -136,18 +136,20 @@ extension InputMachineTests {
         XCTAssertEqual(m.stage, .choosingWindows(selected: []))
     }
 
-    func testLeftHandOrderEditor() {  // §16.18 editor is Task 8: the key is reserved and beeps
+    func testLeftHandOrderEditor() {  // §16.18
+        ctx.monitorIDs = ["A", "B", "C"]
         openNumbers()
         let r = send(down(.r, 10))
         XCTAssertTrue(r.swallow)
-        XCTAssertEqual(r.effects, [.reject(.editorNotBuilt)])
-        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(r.effects, [.showMonitorOrder(MonitorOrderEditor(ids: ["A", "B", "C"]))])
+        XCTAssertEqual(m.stage, .orderingMonitors)
     }
 
     func testAliasOrderEditor() {
+        ctx.monitorIDs = ["A", "B", "C"]
         openNumbers()
-        XCTAssertEqual(fx(down(.o, 10)), [.reject(.editorNotBuilt)])
-        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(fx(down(.o, 10)), [.showMonitorOrder(MonitorOrderEditor(ids: ["A", "B", "C"]))])
+        XCTAssertEqual(m.stage, .orderingMonitors)
     }
 
     // MARK: - 프리셋 화면
@@ -191,18 +193,18 @@ extension InputMachineTests {
         XCTAssertEqual(fx(down(.returnKey, 30)), [.showZones(.index(2), .q)])
     }
 
-    func testLeftHandSplitEditor() {  // §16.17 editor is Task 8: the key is reserved and beeps
+    func testLeftHandSplitEditor() {  // §16.17
         openNumbers()
         send(down(.digit2, 10))
-        XCTAssertEqual(fx(down(.t, 20)), [.reject(.editorNotBuilt)])
-        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(fx(down(.t, 20)), [.showSplitSlots(.index(2))])
+        XCTAssertEqual(m.stage, .choosingSplitSlot(.index(2)))
     }
 
     func testAliasSplitEditor() {
         openNumbers()
         send(down(.digit2, 10))
-        XCTAssertEqual(fx(down(.equal, 20)), [.reject(.editorNotBuilt)])
-        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(fx(down(.equal, 20)), [.showSplitSlots(.index(2))])
+        XCTAssertEqual(m.stage, .choosingSplitSlot(.index(2)))
     }
 
     // MARK: - 구역 화면
@@ -338,7 +340,7 @@ extension InputMachineTests {
         c.keys.confirm = .m
         c.keys.multi = .v
         c.keys.order = .n
-        c.keys.splitEditor = .c
+        c.keys.splitEditor = .b
         c.keys.sessionFocus = [.y, .u, .i, .p]  // west, south, north, east
         m = InputMachine(configuration: c)
         openNumbers()
@@ -346,12 +348,14 @@ extension InputMachineTests {
         XCTAssertEqual(fx(down(.p, 11)), [.focus(.east)])
         XCTAssertEqual(fx(down(.a, 12)), [.reject(.unexpectedKey)], "a is no focus key any more")
         XCTAssertEqual(fx(down(.h, 13)), [.focus(.west)], "the h j k l alias stays")
-        XCTAssertEqual(fx(down(.n, 14)), [.reject(.editorNotBuilt)])
+        XCTAssertEqual(fx(down(.n, 14)), [.reject(.unexpectedKey)], "the order editor needs the monitor ids (none here)")
         XCTAssertEqual(fx(down(.r, 15)), [.reject(.unexpectedKey)])
         send(down(.tab, 20))
         XCTAssertEqual(fx(down(.space, 21)), [.reject(.unexpectedKey)], "space is not the confirm key here")
         XCTAssertEqual(fx(down(.m, 22)), [.showPresets(.index(1))])
-        XCTAssertEqual(fx(down(.c, 30)), [.reject(.editorNotBuilt)])
+        XCTAssertEqual(fx(down(.b, 30)), [.showSplitSlots(.index(1))])
+        XCTAssertEqual(m.stage, .choosingSplitSlot(.index(1)))
+        send(down(.escape, 35))  // back to the preset screen
         send(down(.escape, 40))
         XCTAssertEqual(fx(down(.v, 50)), [.showMultiPicker])
     }

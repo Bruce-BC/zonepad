@@ -439,7 +439,7 @@ final class InputMachineTests: XCTestCase {
         send(down(.tab, 0, .option))
         XCTAssertEqual(send(down(.returnKey, 5)).effects, [.reject(.unexpectedKey)])
         send(down(.digit2, 10))
-        XCTAssertEqual(fx(down(.x, 15)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(down(.v, 15)), [.reject(.unexpectedKey)])  // x is a custom slot since §16.17
         send(down(.digit3, 20))
         // another preset letter, 0 and return (no tab cursor yet) are not zone digits; tab is §16.5
         for k in [PhysicalKey.q, .digit0, .returnKey] {

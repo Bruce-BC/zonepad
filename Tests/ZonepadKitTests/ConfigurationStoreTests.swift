@@ -173,7 +173,7 @@ final class ConfigurationStoreTests: XCTestCase {
         let store = ConfigurationStore(url: url, onChange: { result, w in
             if case .success = result { calls.append((true, w)) } else { calls.append((false, w)) }
         })
-        try "[presets.z]\ngrid = [\"1\"]\n".write(to: url, atomically: true, encoding: .utf8)
+        try "[presets.v]\ngrid = [\"1\"]\n".write(to: url, atomically: true, encoding: .utf8)  // z x c are slots (§16.17)
         store.reload()
         XCTAssertEqual(calls.last?.warnings.count, 1, "unknown preset key is a warning")
         try "prefix = = 1\n".write(to: url, atomically: true, encoding: .utf8)
