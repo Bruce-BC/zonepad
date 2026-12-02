@@ -767,6 +767,7 @@ final class SessionControllerTests: XCTestCase {
         r.ax.onVisibleWindows = { listed += 1 }
         prefix(s)
         XCTAssertEqual(o.lastScene, .observation(displays: ordered))
+        XCTAssertEqual(o.scenes.count, 1, "nothing changed after the capture: no second draw")
         XCTAssertEqual(listed, 0, "wildcard off: no window list is read for it")
         tap(s, .tab)
         XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: nil, cursor: 3))
@@ -801,5 +802,29 @@ final class SessionControllerTests: XCTestCase {
         tap(s, .tab); tap(s, .digit1)
         XCTAssertEqual(r.ax.focused!.setFrameCalls, [r.expected("1.2.1")])
         XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    /// h j k l drop the machine's monitor cursor (the stage is entered again): the ring must go too, whether or not
+    /// the focus moved (review fix: return / alt release / tab would otherwise not match the ring on screen).
+    func testFocusKeyClearsMonitorCursor() {
+        for config in [ZonepadConfiguration.defaults, wildcardOff] {
+            let r = Rig(config: config); let o = FakeOverlay(); let s = makeSession(r, o, config: config)
+            let source = win(100, 100)  // on mid
+            let west = win(-1000, 100)  // on left
+            r.ax.focused = source
+            r.ax.add(id: 1, source); r.ax.add(id: 2, west)
+            prefix(s)
+            tap(s, .tab)
+            if case .observation(_, _, let cursor) = o.lastScene { XCTAssertNotNil(cursor) } else { XCTFail("numbers") }
+            tap(s, .h)  // moves the focus west
+            XCTAssertEqual(west.focusCalls, 1)
+            guard case .observation(_, _, let afterMove) = o.lastScene else { return XCTFail("numbers") }
+            XCTAssertNil(afterMove, "focus moved: no ring")
+            tap(s, .tab)
+            tap(s, .k)  // nothing above: the focus does not move, the ring still goes
+            guard case .observation(_, _, let afterFail) = o.lastScene else { return XCTFail("numbers") }
+            XCTAssertNil(afterFail, "focus did not move: no ring either")
+            tap(s, .escape)
+        }
     }
 }

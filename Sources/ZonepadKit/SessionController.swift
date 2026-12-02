@@ -218,10 +218,12 @@ public final class SessionController {
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
                 monitorCursor = nil
-                showObservation()
+                let displays = service.orderedDisplays()
+                refreshDisplayContext(displays)
+                show(observationScene(displays))
             case .monitorCursor(let n):
                 monitorCursor = n
-                showObservation()
+                show(observationScene(service.orderedDisplays()))
             case .showPresets(let choice):
                 hidePlate(configuration)
                 context.update { $0.locked = [] }  // until the next zone screen computes its own
@@ -278,8 +280,13 @@ public final class SessionController {
             case .focusMonitor(let choice):
                 _ = service.focusMonitor(choice, from: target)
             case .focus(let direction):
-                // §16.4: inside a session the focus moves from the target, and the new window becomes the target
-                guard let focused = service.focusNeighbor(direction, from: inSession ? target : nil) else { continue }
+                // §16.4: inside a session the focus moves from the target, and the new window becomes the target.
+                // The machine re-entered the numbers stage, which dropped its monitor cursor: drop the ring too.
+                if inSession { monitorCursor = nil }
+                guard let focused = service.focusNeighbor(direction, from: inSession ? target : nil) else {
+                    if inSession { redrawObservationIfChanged(service.orderedDisplays()) }
+                    continue
+                }
                 if inSession { retarget(focused, configuration: configuration) }
             case .endSession:
                 endSession(configuration: configuration)
@@ -309,21 +316,25 @@ public final class SessionController {
         target = window
         targetGeometry = nil
         lockCache = [:]
-        let current = window.flatMap { service.currentMonitorIndex(of: $0) }
+        // one AX frame read and one display list for everything derived here
+        let displays = service.orderedDisplays()
+        let frame = window?.frame
+        let current = frame.flatMap { MonitorOrdering.index(containing: ($0.midX, $0.midY), in: displays) }
         context.update { $0.currentMonitor = current }
         refreshFavorites(configuration)
-        refreshWildcard(configuration)
+        refreshWildcard(configuration, displays: displays, pid: window?.pid, frame: frame, current: current)
     }
 
     /// Effect side, after the first frame (§16.2): the empty monitor for the target (§16.12) and the monitors'
-    /// orientations; the monitor numbers on screen get the `⇥ tab` keycap.
-    private func refreshWildcard(_ configuration: ZonepadConfiguration) {
-        let displays = service.orderedDisplays()
+    /// orientations; the monitor numbers on screen get the `⇥ tab` keycap (redrawn only when that changes them).
+    private func refreshWildcard(_ configuration: ZonepadConfiguration, displays: [DisplayInfo], pid: Int32?, frame: Rect?,
+                                 current: Int?) {
         refreshDisplayContext(displays)
-        let wildcard = inSession && configuration.wildcardEnabled ? service.emptyMonitorIndex(target: target) : nil
+        let wildcard = inSession && configuration.wildcardEnabled
+            ? service.emptyMonitorIndex(pid: pid, frame: frame, displays: displays, currentIndex: current) : nil
         wildcardMonitor = wildcard
         context.update { $0.wildcardMonitor = wildcard }
-        if case .observation = scene { showObservation() }
+        redrawObservationIfChanged(displays)
     }
 
     /// Orientation and frame of each monitor, for the preset tab fallback and the monitor arrows (§16.12, §16.13).
@@ -336,10 +347,15 @@ public final class SessionController {
     }
 
     /// The monitor numbers with the wildcard keycap and the monitor cursor (§16.12, §16.14).
-    private func showObservation() {
-        let displays = service.orderedDisplays()
-        refreshDisplayContext(displays)
-        show(.observation(displays: displays, wildcard: wildcardMonitor, cursor: monitorCursor))
+    private func observationScene(_ displays: [DisplayInfo]) -> OverlayScene {
+        .observation(displays: displays, wildcard: wildcardMonitor, cursor: monitorCursor)
+    }
+
+    /// Redraws the monitor numbers when they are on screen and the keycap or the cursor changed.
+    private func redrawObservationIfChanged(_ displays: [DisplayInfo]) {
+        guard case .observation = scene else { return }
+        let next = observationScene(displays)
+        if next != scene { show(next) }
     }
 
     /// The preset card for `choice`; false when its display is gone. The tile marked `⇥ tab` is the preset the

@@ -444,14 +444,13 @@ public struct InputMachine: Sendable {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
         let free = grid.zones.filter { !context.locked.contains($0) }
         guard let first = free.first else { return [.reject(.noFreeZone)] }
-        func centre(_ z: Int) -> (x: Double, y: Double) {
-            let c = grid.cells(of: z)!
-            return (Double(c.col) + Double(c.width) / 2, Double(c.row) + Double(c.height) / 2)
+        func centre(_ z: Int) -> (x: Double, y: Double)? {
+            grid.cells(of: z).map { (Double($0.col) + Double($0.width) / 2, Double($0.row) + Double($0.height) / 2) }
         }
         let next: Int
-        if let c = zoneCursor, grid.cells(of: c) != nil {
-            let candidates = free.filter { $0 != c }.map { z in (id: z, x: centre(z).x, y: centre(z).y) }
-            guard let z = SpatialCursor.nearest(from: centre(c), direction: direction, candidates: candidates) else {
+        if let c = zoneCursor, let from = centre(c) {
+            let candidates = free.filter { $0 != c }.compactMap { z in centre(z).map { (id: z, x: $0.x, y: $0.y) } }
+            guard let z = SpatialCursor.nearest(from: from, direction: direction, candidates: candidates) else {
                 return [.reject(.cursorAtEdge)]
             }
             next = z

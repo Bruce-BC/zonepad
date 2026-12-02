@@ -59,28 +59,29 @@ public final class PlacementService {
         MonitorOrdering.ordered(displays.displays(), order: configuration.monitorOrder)
     }
 
-    /// §16.12: the monitor the wildcard tab picks for `target` (the window that would move), from the visible
-    /// windows and the pinned zones; nil when every monitor is occupied. Reads the window list once (AX side).
-    public func emptyMonitorIndex(target: WindowPort?) -> Int? {
-        let i = occupancyInputs(target: target)
-        return MonitorOccupancy.emptyMonitor(displays: i.displays, windows: i.windows, pinned: i.pinned, target: i.target,
-                                             currentIndex: target.flatMap { currentMonitorIndex(of: $0) })
+    /// §16.12: the monitor the wildcard tab picks for the window that would move (`pid`, `frame`, on monitor
+    /// `currentIndex` of `displays`), from the visible windows and the pinned zones; nil when every monitor is occupied.
+    /// Reads the window list once (AX side).
+    public func emptyMonitorIndex(pid: Int32?, frame: Rect?, displays: [DisplayInfo], currentIndex: Int?) -> Int? {
+        let i = occupancyInputs(pid: pid, frame: frame)
+        return MonitorOccupancy.emptyMonitor(displays: displays, windows: i.windows, pinned: i.pinned, target: i.target,
+                                             currentIndex: currentIndex)
     }
 
     /// Every empty monitor (1-based) for `target`, for `zonepad list monitors`.
     func emptyMonitorIndices(target: WindowPort?) -> Set<Int> {
-        let i = occupancyInputs(target: target)
-        return Set(MonitorOccupancy.emptyMonitors(displays: i.displays, windows: i.windows, pinned: i.pinned, target: i.target))
+        let i = occupancyInputs(pid: target?.pid, frame: target?.frame)
+        return Set(MonitorOccupancy.emptyMonitors(displays: orderedDisplays(), windows: i.windows, pinned: i.pinned,
+                                                  target: i.target))
     }
 
-    private func occupancyInputs(target: WindowPort?)
-        -> (displays: [DisplayInfo], windows: [WindowSnapshot], pinned: [Rect], target: WindowSnapshot?) {
-        let t = target.flatMap { w in w.frame.map { WindowSnapshot(id: -1, pid: w.pid, app: "", title: "", frame: $0) } }
+    private func occupancyInputs(pid: Int32?, frame: Rect?) -> (windows: [WindowSnapshot], pinned: [Rect], target: WindowSnapshot?) {
+        let t = pid.flatMap { p in frame.map { WindowSnapshot(id: -1, pid: p, app: "", title: "", frame: $0) } }
         let moving = mover.isMoving  // before the list, as in `pinnedFrames`
         let windows = accessibility.visibleWindows()
         let pinned = pins.isEnabled(configuration)
             ? pins.pinnedFrames(windows: windows, excludingPid: t?.pid, excludingFrame: t?.frame, isMoving: moving) : []
-        return (orderedDisplays(), windows, pinned, t)
+        return (windows, pinned, t)
     }
 
     public func currentMonitorIndex(of window: WindowPort) -> Int? {
