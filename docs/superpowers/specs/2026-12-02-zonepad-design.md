@@ -1175,6 +1175,47 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
   4. 하지 않음: Mac App Store (sandbox + Developer Program) · Homebrew 공식 cask (Gatekeeper 정책)
 - 예상 순수익 (Dodo, 해외 카드 기준): Lifetime $29 → 약 $27.0 · Standard $15 → 약 $13.6 · ($9.99/년 구독을 둘 경우 → 약 $8.9)
 
+### 19.10 입소문 경로 조사 · 출시 계획 (2026-12-02 subagent 조사)
+
+- 기준: hn.algolia.com · GitHub API · 검색 결과 · Reddit 은 가져오지 못해 점수 · 규칙 원문 없음 · 홍보 영상은 직접 보지 않음
+
+| 제품 | 첫 확산 경로 | 근거 (지표 · 날짜) | 끌린 이유 |
+|---|---|---|---|
+| Rectangle | 중단된 Spectacle 의 후계 · GitHub · brew | 별 30,380 · HN 4점 (2020-11) | 「Spectacle 단축키 그대로 · 계속 관리 · 무료」 |
+| AltTab | Show HN | 156점 · 댓글 122 (2019-10) · 큰 판마다 재게시 106점 (2022-05) | 「Windows alt-tab 을 Mac 에서」 |
+| Loop | HN | 177점 · 댓글 90 (2024-06) · 별 12,070 | 원형 메뉴 시각 시연 · 오픈소스 |
+| yabai | HN | 302점 · 댓글 218 (2023-11) · 별 29,882 | i3 식 tiling · 대신 SIP 고통 |
+| AeroSpace | yabai 이탈 수요 [추정] | 별 24,024 · HN 은 6점 이하 | SIP 끄지 않는 i3 식 tiling |
+| Raycast | Launch HN (2020-03) · Product Hunt | PH 당일 8위 · 390표 (2020-10, 제3자 집계) | 「Alfred 대체」 |
+| Homerow | Vimac (오픈소스) 후계 | HN 4점 (2022-06) | 「Mac 전체를 마우스 없이」 |
+| Wooshy | Product Hunt | 「Launch of the Day」 (2022-07) · 접근성 커뮤니티 | UI 검색 후 키보드로 클릭 |
+| 2025–26 새 창 관리 도구 다수 | Show HN | 대부분 1–7점 | 비슷한 변형은 안 뜸 · 새 능력 + 시연은 뜸 (예: 192점, 2026-04) |
+
+#### 반복된 패턴
+
+- HN · GitHub 확산은 무료 · 오픈소스가 대부분 · 유료 비공개는 HN 반응 약함 (Homerow 4점)
+- 「X 대체」 위치 잡기: Spectacle → Rectangle · Alfred → Raycast · Windows alt-tab → AltTab · yabai → AeroSpace
+- 출시보다 「이탈 시점」 이 강함 (기존 도구 중단 · SIP 고통)
+- 큰 판마다 재게시 (AltTab 4회) · Show HN 은 작은 업데이트 게시 금지
+- Product Hunt 는 하루 순위 · 배지 효과 · tiling 도구의 주 엔진은 아님
+- brew · AlternativeTo · awesome 목록 = 꾸준한 발견 경로
+- 짧은 시각 시연이 150점 이상 글의 공통점 [추정]
+
+#### zonepad 출시 계획 [제안]
+
+1. 출시 2–4주 전: 전체 흐름 (번호 → 프리셋 → 구역 · mascot 등장) 10–15초 영상 · 사이트 첫 화면에 배치 · 가입 없이 바로 받는 7일 체험 (Show HN 지침: 가입 벽 비권장)
+2. 위치 잡기: 「Rectangle 에 없는 키보드 모니터 선택 · yabai 처럼 SIP 끄지 않음」 · 비교표 (§19.11 차별점) 를 사이트에 · Rectangle 단축키 가져오기는 후보
+3. AlternativeTo 에 Rectangle · Magnet · AeroSpace 대안으로 등록
+4. Show HN: 큰 판 출시 날 한 번 · 제목은 담백하게 · 몇 시간 댓글 대응 · 지인 추천 요청 금지 · 「왜 유료인가」 한 줄 공개
+5. 며칠 뒤 Product Hunt · mascot 을 대표 그림으로
+6. Reddit r/macapps: 개발자 표시 · flair · 게시 전 sidebar 규칙 확인 [규칙 미확인]
+7. X · Mastodon · YouTube: 영상을 Mac 도구 창작자에게 [대상 미확인]
+8. 이후: 큰 판마다만 재공지 · 초기 사용자 의견을 변경 기록에 반영
+
+- 피할 것: 가입 벽 · 설치본에 없는 기능 광고 (DIRECTIVES §1 과 같은 원칙) · 작은 판 Show HN · 흔한 변형처럼 보이는 소개 · 영상 없는 출시
+- 충돌 메모: 조사는 brew cask 를 발견 경로로 꼽지만 §19.8 은 공식 cask 를 제외 (Gatekeeper) → 설치 script 를 brew 대신 한 줄 설치로 홍보 · 자체 tap 은 quarantine 동작 확인 뒤 재검토
+- 결정 필요: 오픈소스 · 소스 공개 일부 (open core) 로 HN 반응을 노릴지 — 무료 핵심 공개 vs 전부 비공개
+
 ### 19.11 기존 시장 · 경쟁 도구 (2026-12-02 subagent 조사)
 
 - 기준: GitHub README · 공식 page 일부 직접 확인 · 나머지 검색 요약 [미확인] · 출시일 대부분 미확인
