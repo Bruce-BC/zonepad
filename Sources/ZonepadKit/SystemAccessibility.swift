@@ -40,8 +40,11 @@ final class AXWindow: WindowPort {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
         AXUIElementSetAttributeValue(app, kAXFocusedWindowAttribute as CFString, element)
+        // public AX: bring the owning app forward — a background app's NSRunningApplication.activate() request
+        // may be declined by macOS 14+ cooperative activation
+        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
-        NSRunningApplication(processIdentifier: pid)?.activate()
+        NSRunningApplication(processIdentifier: pid)?.activate()  // secondary
     }
 }
 

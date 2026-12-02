@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
@@ -35,6 +36,22 @@ public enum MonotonicClock {
         }
     }
 
+    /// Furthest an event may convert from "now" and still be trusted.
+    static let plausibleSkewMs: Millis = 10_000
+
+    /// Event timestamp → ms on the `now()` base, plus the unit to cache afterwards. A zero timestamp, or one
+    /// that converts to more than 10 s from now (a bad unit decision or a synthetic event), gives `now` and
+    /// leaves the cache as it was, so one odd event never fixes the unit for the rest of the run.
+    public static func eventMillis(timestamp t: UInt64, cached: TimestampUnit?, machNow: UInt64,
+                                   nanosNow: UInt64) -> (millis: Millis, unit: TimestampUnit?) {
+        let now = millis(fromMachTime: machNow)
+        guard t != 0 else { return (now, cached) }
+        let unit = cached ?? timestampUnit(eventTimestamp: t, machNow: machNow, nanosNow: nanosNow)
+        let ms = millis(eventTimestamp: t, unit: unit)
+        guard abs(ms - now) <= plausibleSkewMs else { return (now, cached) }
+        return (ms, unit)
+    }
+
     /// ticks × numer / denom = nanoseconds.
     public static func millis(fromMachTime t: UInt64, numer: UInt32, denom: UInt32) -> Millis {
         guard denom != 0 else { return Int(t / 1_000_000) }
@@ -48,8 +65,11 @@ public enum MonotonicClock {
 /// `start`, `stop` and `isRunning` are thread-safe.
 public final class EventTapController {
     private let handler: (InputEvent) -> Bool
-    /// Called on the tap thread after the system disabled the tap (timeout / user input) and it was re-enabled.
+    /// Called on the tap thread after the system disabled the tap (timeout / user input), once the tap was
+    /// re-enabled — or stopped, when Accessibility permission is gone.
     public var onDisabled: (() -> Void)?
+    /// Read on the tap thread when the system disables the tap.
+    public var isTrusted: () -> Bool = { AXIsProcessTrusted() }
     private let lock = NSLock()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -124,8 +144,12 @@ public final class EventTapController {
     private func process(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            lock.lock(); let port = tap; lock.unlock()
-            if let port { CGEvent.tapEnable(tap: port, enable: true) }
+            if isTrusted() {
+                lock.lock(); let port = tap; lock.unlock()
+                if let port { CGEvent.tapEnable(tap: port, enable: true) }
+            } else {
+                stop()  // permission revoked: release the keyboard instead of re-enabling a tap that cannot work
+            }
             onDisabled?()
             return Unmanaged.passUnretained(event)
         default:
@@ -139,11 +163,10 @@ public final class EventTapController {
     }
 
     private func eventTime(_ t: UInt64) -> Millis {
-        guard t != 0 else { return MonotonicClock.now() }
-        let unit = timestampUnit ?? MonotonicClock.timestampUnit(
-            eventTimestamp: t, machNow: mach_absolute_time(), nanosNow: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
-        timestampUnit = unit
-        return MonotonicClock.millis(eventTimestamp: t, unit: unit)
+        let r = MonotonicClock.eventMillis(timestamp: t, cached: timestampUnit, machNow: mach_absolute_time(),
+                                           nanosNow: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+        timestampUnit = r.unit
+        return r.millis
     }
 
     /// keyDown/keyUp → `InputEvent` by keycode; modifiers from the device-independent bits only.

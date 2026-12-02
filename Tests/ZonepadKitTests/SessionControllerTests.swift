@@ -331,4 +331,30 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(MonotonicClock.millis(eventTimestamp: m, unit: .machTicks)
                                      - MonotonicClock.millis(eventTimestamp: n, unit: .nanoseconds)), 2)
     }
+
+    func testImplausibleEventTimestampFallsBackToNowWithoutCaching() {
+        let m = mach_absolute_time(), n = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let now = MonotonicClock.millis(fromMachTime: m)
+        // a plausible event decides the unit and is used as is
+        let ok = MonotonicClock.eventMillis(timestamp: m, cached: nil, machNow: m, nanosNow: n)
+        XCTAssertLessThanOrEqual(abs(ok.millis - now), 2)
+        XCTAssertNotNil(ok.unit)
+        // far in the future (> 10 s from now): now is used, nothing cached from it
+        let future = MonotonicClock.eventMillis(timestamp: n * 1_000, cached: nil, machNow: m, nanosNow: n)
+        XCTAssertEqual(future.millis, now)
+        XCTAssertNil(future.unit)
+        // a cached unit that no longer fits this event: now is used, the cached unit is kept
+        let other: MonotonicClock.TimestampUnit = n > m * 2 ? .nanoseconds : .machTicks
+        let event = other == .nanoseconds ? m : n  // the event is in the other base
+        if n > m * 2 {  // Apple silicon: the two bases differ ≈ 41.7×, so the mismatch is > 10 s after boot
+            let stale = MonotonicClock.eventMillis(timestamp: event, cached: other, machNow: m, nanosNow: n)
+            XCTAssertEqual(stale.millis, now)
+            XCTAssertEqual(stale.unit, other)
+        }
+        // zero timestamp: now, cache untouched
+        let zero = MonotonicClock.eventMillis(timestamp: 0, cached: .machTicks, machNow: m, nanosNow: n)
+        XCTAssertEqual(zero.millis, now)
+        XCTAssertEqual(zero.unit, .machTicks)
+    }
 }
+
