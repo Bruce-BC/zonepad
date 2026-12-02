@@ -1,12 +1,10 @@
 import Foundation
 import ZonepadCore
+import ZonepadKit
 
 func err(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 
-func runApp() -> Never {
-    err("zonepad: app mode not built yet")
-    exit(70)
-}
+func runApp() -> Never { AppRuntime.run() }
 
 func localDoctor() -> Never {
     print("zonepad doctor (local)")

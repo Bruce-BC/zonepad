@@ -48,3 +48,15 @@ public final class ImmediateMover: WindowMover {
         }
     }
 }
+
+/// What the overlay shows (AX coordinates). `lit` empty = the whole selected display is lit (§5.5 table).
+public enum OverlayScene: Equatable {
+    case observation(displays: [DisplayInfo])
+    case presets(display: DisplayInfo, presets: [PresetKey: PresetGrid])
+    case zones(display: DisplayInfo, grid: PresetGrid, frames: [Int: Rect], lit: Set<Int>, pending: Set<Int>, rejected: Set<Int>)
+}
+
+public protocol OverlayPort: AnyObject {
+    func show(_ scene: OverlayScene)
+    func hide()
+}

@@ -1,0 +1,244 @@
+import CoreGraphics
+import XCTest
+import ZonepadCore
+@testable import ZonepadKit
+
+final class FakeOverlay: OverlayPort {
+    enum Event: Equatable { case show(OverlayScene), hide }
+    var events: [Event] = []
+    func show(_ scene: OverlayScene) { events.append(.show(scene)) }
+    func hide() { events.append(.hide) }
+    var scenes: [OverlayScene] { events.compactMap { if case .show(let s) = $0 { return s }; return nil } }
+    var lastScene: OverlayScene? { scenes.last }
+}
+
+final class SessionControllerTests: XCTestCase {
+    var now: Millis = 1_000
+
+    func makeSession(_ r: Rig, _ o: FakeOverlay, config: ZonepadConfiguration = .defaults) -> SessionController {
+        SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
+                          configuration: config)
+    }
+
+    @discardableResult
+    func down(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) -> Bool {
+        now += 10
+        return s.handle(.keyDown(KeyStroke(key: key, modifiers: mods), at: now))
+    }
+
+    @discardableResult
+    func up(_ s: SessionController, _ key: PhysicalKey) -> Bool {
+        now += 10
+        return s.handle(.keyUp(key, at: now))
+    }
+
+    func tap(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) {
+        down(s, key, mods); up(s, key)
+    }
+
+    func prefix(_ s: SessionController) { tap(s, .tab, .option) }
+
+    func win(_ x: Double, _ y: Double) -> FakeWindow { FakeWindow(frame: Rect(x: x, y: y, width: 400, height: 300)) }
+
+    func zoneFrames(_ display: DisplayInfo, _ grid: PresetGrid, gap: Double = 1) -> [Int: Rect] {
+        Dictionary(uniqueKeysWithValues: grid.zones.map {
+            ($0, LayoutEngine.frame(for: grid.cells(of: $0)!, in: grid, usable: display.visibleFrame, gap: gap))
+        })
+    }
+
+    func testSessionCapturesTargetAtPrefixOnly() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let first = win(100, 100), second = win(500, 500)
+        r.ax.focused = first
+        prefix(s)
+        r.ax.focused = second  // focus changes after the prefix
+        tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(first.setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertFalse(second.touched)
+    }
+
+    func testSessionShowsScenesInOrder() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        XCTAssertTrue(down(s, .tab, .option)); up(s, .tab)
+        XCTAssertTrue(o.scenes.isEmpty, "armed shows nothing")
+        prefix(s)
+        let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered))
+        tap(s, .digit1)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets))
+        tap(s, .digit3)
+        let grid = DefaultPresets.all[.three]!
+        let frames = zoneFrames(FakeDisplays.left, grid)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid, frames: frames,
+                                           lit: [], pending: [], rejected: []))
+        // frames shown are exactly the placement targets
+        XCTAssertEqual(frames[1], r.expected("1.3.1"))
+        down(s, .digit1)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid, frames: frames,
+                                           lit: [1], pending: [], rejected: []))
+        down(s, .digit2)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid, frames: frames,
+                                           lit: [1, 2], pending: [], rejected: []))
+    }
+
+    func testSessionPlacesAndHides() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        down(s, .digit1); down(s, .digit2)
+        XCTAssertTrue(w.setFrameCalls.isEmpty, "nothing moves while keys are held")
+        up(s, .digit1)
+        XCTAssertTrue(w.setFrameCalls.isEmpty)
+        up(s, .digit2)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.12")])
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertNil(s.deadline)
+        XCTAssertFalse(down(s, .digit1), "idle again: keys pass through")
+    }
+
+    func testSessionCancelHidesWithoutMove() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); prefix(s); tap(s, .digit1)
+        XCTAssertTrue(down(s, .escape)); up(s, .escape)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertFalse(w.touched)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testSessionTimeoutHidesThroughTick() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        prefix(s); prefix(s)
+        let d = try! XCTUnwrap(s.deadline)
+        now = d - 1; s.tick()
+        XCTAssertNotEqual(o.events.last, .hide)
+        now = d; s.tick()
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertNil(s.deadline)
+    }
+
+    func testBackToArmedHidesOverlay() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        prefix(s); tap(s, .digit1)
+        tap(s, .delete)
+        XCTAssertEqual(o.events.last, .hide)
+        tap(s, .digit2)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets))
+    }
+
+    func testSessionRejectMarksRedAndBeeps() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .digit1); tap(s, .digit3)
+        down(s, .digit1); down(s, .digit4)
+        XCTAssertEqual(r.fb.beeps, 0, "a non-rectangle preview is not a reject yet")
+        up(s, .digit1); up(s, .digit4)
+        let grid = DefaultPresets.all[.three]!
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid,
+                                           frames: zoneFrames(FakeDisplays.left, grid),
+                                           lit: [], pending: [], rejected: [1, 4]))
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(w.touched)
+        // the next press clears the red mark
+        down(s, .digit1)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid,
+                                           frames: zoneFrames(FakeDisplays.left, grid),
+                                           lit: [1], pending: [], rejected: []))
+    }
+
+    func testRejectedKeyBeepsAndKeepsStage() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        prefix(s)
+        XCTAssertTrue(down(s, .digit7))  // monitor 7 is not connected
+        XCTAssertEqual(r.fb.beeps, 1)
+        tap(s, .digit1)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets))
+    }
+
+    func testSessionMonitorEnterFocusesMonitor() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let source = win(100, 100); r.ax.focused = source
+        let onBuiltin = FakeWindow(frame: Rect(x: 2000, y: 100, width: 400, height: 300))
+        r.ax.add(id: 7, onBuiltin)
+        prefix(s); tap(s, .digit3); tap(s, .returnKey)
+        XCTAssertEqual(onBuiltin.focusCalls, 1)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertFalse(source.touched)
+    }
+
+    func testCurrentMonitorResolvesFromCapturedWindow() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = FakeWindow(frame: Rect(x: 2000, y: 100, width: 400, height: 300)); r.ax.focused = w  // on builtin
+        prefix(s)
+        r.ax.focused = win(100, 100)
+        tap(s, .digit0)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.builtin, presets: ZonepadConfiguration.defaults.presets))
+        tap(s, .digit2); tap(s, .digit2)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("3.2.2")])
+    }
+
+    func testIdleFocusChordFocuses() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let source = win(100, 100); r.ax.focused = source; r.ax.add(id: 1, source)
+        let east = win(900, 100); r.ax.add(id: 2, east)
+        XCTAssertTrue(down(s, .l, .option)); up(s, .l)
+        XCTAssertEqual(east.focusCalls, 1)
+        XCTAssertTrue(o.events.isEmpty)
+    }
+
+    func testResetReturnsToIdleAndHides() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .digit1); tap(s, .digit3)
+        s.reset()
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertNil(s.deadline)
+        XCTAssertFalse(down(s, .digit1), "idle after reset: keys pass through")
+        XCTAssertFalse(w.touched)
+    }
+
+    func testConfigurationUpdateDefersUntilIdle() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        var next = ZonepadConfiguration.defaults
+        next.gap = 7
+        prefix(s); tap(s, .digit1)
+        s.updateConfiguration(next)
+        XCTAssertEqual(r.service.configuration.gap, 1, "service keeps the session's configuration")
+        tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(r.service.configuration.gap, 7, "applied after the session ends")
+        s.updateConfiguration(.defaults)
+        XCTAssertEqual(r.service.configuration.gap, 1, "applied at once when idle")
+    }
+
+    func testEffectsRunThroughScheduler() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        var queue: [() -> Void] = []
+        s.schedule = { queue.append($0) }
+        let w = win(100, 100); r.ax.focused = w
+        XCTAssertTrue(down(s, .tab, .option))
+        up(s, .tab)
+        tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertTrue(o.events.isEmpty, "no UI or AX work inside handle()")
+        XCTAssertFalse(w.touched)
+        queue.forEach { $0() }
+        XCTAssertEqual(w.setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertEqual(o.events.last, .hide)
+    }
+
+    func testTapEventConversionUsesKeycodeAndDeviceIndependentModifiers() {
+        // 0x80000 = option, 0x20 = left-option device bit, 0x100 = non-coalesced bit
+        let flags = CGEventFlags(rawValue: 0x80000 | 0x20 | 0x100)
+        XCTAssertEqual(EventTapController.inputEvent(type: .keyDown, keyCode: 48, flags: flags, autorepeat: 0, at: 5),
+                       .keyDown(KeyStroke(key: .tab, modifiers: .option, isRepeat: false), at: 5))
+        XCTAssertEqual(EventTapController.inputEvent(type: .keyDown, keyCode: 18, flags: [], autorepeat: 1, at: 6),
+                       .keyDown(KeyStroke(key: .digit1, modifiers: [], isRepeat: true), at: 6))
+        XCTAssertEqual(EventTapController.inputEvent(type: .keyUp, keyCode: 18, flags: flags, autorepeat: 0, at: 7),
+                       .keyUp(.digit1, at: 7))
+        XCTAssertNil(EventTapController.inputEvent(type: .flagsChanged, keyCode: 58, flags: flags, autorepeat: 0, at: 8))
+    }
+}
