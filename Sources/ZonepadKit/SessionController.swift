@@ -94,8 +94,12 @@ public final class SessionController {
     private var inSession = false
     /// Whether this session has shown a scene yet (the first one is timed for `lastPrefixLatencyMs`).
     private var sessionShown = false
-    /// Timestamp of the event whose effects are running.
+    /// Timestamp and configuration of the effect batch that is running.
     private var batchEventTime: Millis = 0
+    private var batchConfiguration = ZonepadConfiguration.defaults
+    /// §16.2: set at `.beginSession`; the session's first `show` (or the batch end, when nothing is shown)
+    /// flushes the frame and then reads the target.
+    private var pendingCapture = false
     /// Windows behind the shown hint labels, in label order (§16.4).
     private var hintWindows: [WindowSnapshot] = []
     /// Locked zones per display id + preset for this target; cleared when the target or the session changes.
@@ -109,9 +113,11 @@ public final class SessionController {
         service.configuration = configuration
     }
 
-    /// §16.2: ms from the prefix event's timestamp to the end of the session's first `overlay.show` (the last
-    /// session that showed something); nil until then. Effect side.
+    /// §16.2: ms from the prefix event's timestamp to the session's first frame committed (`overlay.show` +
+    /// `overlay.flush`), for the last session that showed something; nil until then. Effect side.
     public private(set) var lastPrefixLatencyMs: Int?
+    /// `overlay_delay_ms` that held that first frame back (not part of `lastPrefixLatencyMs`); 0 = shown at once.
+    public private(set) var lastPrefixDelayMs = 0
 
     public var deadline: Millis? { machine.deadline }
     public var isIdle: Bool { machine.stage == .idle }
@@ -181,11 +187,9 @@ public final class SessionController {
 
     private func run(_ effects: [InputEffect], configuration: ZonepadConfiguration, session serial: Int, at eventTime: Millis) {
         batchEventTime = eventTime
+        batchConfiguration = configuration
         var rejected: Set<Int>?
-        /// §16.2: the target is read only after the first scene of the session's opening batch is on screen
-        var captureAfterShow = false
         for effect in effects {
-            let shownBefore = sessionShown
             switch effect {
             case .beginSession:
                 hidePlate(configuration)
@@ -199,8 +203,7 @@ public final class SessionController {
                 lockCache = [:]
                 context.update { $0.currentMonitor = nil; $0.locked = [] }
                 if displayCount.value != nil { refreshDisplayCount() }
-                captureAfterShow = true
-                continue
+                pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
                 show(.observation(displays: service.orderedDisplays()))
             case .showPresets(let choice):
@@ -264,12 +267,11 @@ public final class SessionController {
             case .endSession:
                 endSession(configuration: configuration)
             }
-            if captureAfterShow, !shownBefore, sessionShown {
-                captureAfterShow = false
-                captureTarget(configuration)
-            }
         }
-        if captureAfterShow { captureTarget(configuration) }  // nothing shown (silent armed stage)
+        if pendingCapture {  // nothing shown (silent armed stage)
+            pendingCapture = false
+            captureTarget(configuration)
+        }
         // the red mark lands on the scene shown after the reject (the machine re-emits `.showZones`)
         if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption) = scene {
             show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected,
@@ -376,9 +378,15 @@ public final class SessionController {
     private func show(_ s: OverlayScene) {
         scene = s
         overlay.show(s)
-        if inSession, !sessionShown {
-            sessionShown = true
-            lastPrefixLatencyMs = max(0, clock() - batchEventTime)
+        guard inSession, !sessionShown else { return }
+        // §16.2: the session's first frame goes to the screen now, is timed, and only then is the target read
+        sessionShown = true
+        overlay.flush()
+        lastPrefixLatencyMs = max(0, clock() - batchEventTime)
+        lastPrefixDelayMs = overlay.isPresented ? 0 : batchConfiguration.overlayDelayMs
+        if pendingCapture {
+            pendingCapture = false
+            captureTarget(batchConfiguration)
         }
     }
 

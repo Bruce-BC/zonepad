@@ -123,5 +123,7 @@ final class CommandHandlerTests: XCTestCase {
     func testDoctorPrefixLatencyLine() {  // spec §16.2
         XCTAssertEqual(CommandHandler.prefixLatencyLine(nil), "prefix → overlay: not measured yet")
         XCTAssertEqual(CommandHandler.prefixLatencyLine(12), "prefix → overlay: 12 ms")
+        XCTAssertEqual(CommandHandler.prefixLatencyLine(12, delayedMs: 0), "prefix → overlay: 12 ms")
+        XCTAssertEqual(CommandHandler.prefixLatencyLine(nil, delayedMs: 80), "prefix → overlay: not measured yet")
     }
 }

@@ -242,7 +242,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append("Accessibility: \(AXIsProcessTrusted() ? "trusted" : "not trusted")")
         lines.append("Secure Input: \(IsSecureEventInputEnabled() ? "on" : "off")")
         lines.append("event tap: \(tap.isRunning ? "running" : "stopped")")
-        lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs))
+        lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs, delayedMs: session.lastPrefixDelayMs))
         if let e = store.lastError {
             lines.append("config: \(AppStatus.configErrorText(e)): \(e.message) (\(store.url.path)) — previous configuration in use")
         } else {

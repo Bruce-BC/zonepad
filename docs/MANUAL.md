@@ -140,10 +140,13 @@ mode = "ghost"             # ghost · live · none
 duration_ms = 250
 
 [favorites]
-list = ["1.3.12", "2.q.1234"]   # 다음 버전에서 tab 순환에 사용 (10절) · 지금은 zonepad list favorites 로 확인만
+list = ["1.3.12", "2.q.1234"]   # 다음 버전에서 ` (grave) 순환에 사용 (15절) · 지금은 zonepad list favorites 로 확인만
 
 [pinning]
-enabled = true             # 다음 버전에서 구역 잠금에 사용 (10절)
+enabled = true             # 다음 버전에서 구역 잠금에 사용 (15절)
+
+[focus_control]
+labels = "12345qwertasdfgzxcvb"   # 다음 버전: 창 hint 키 (15절) · 1–20개 · 중복 없음 · 잘못된 값 = 설정 오류
 
 [presets.q]
 name = "sixths"
@@ -197,8 +200,8 @@ grid = ["1 2 5",
 
 ## 15. 다음 버전 (예정, 프로토타입에 없음)
 
-- 즐겨찾기 tab 순환: 모니터 번호 화면에서 `tab` 반복으로 `[favorites] list` 순환, alt 를 놓거나 `return` 으로 확정
-- 창 번호 hint: 모니터 번호 화면에서 `f` → 창마다 `12345qwertasdfgzxcvb` 키 표시 → 고르면 그 창 focus
+- 즐겨찾기 순환: 모니터 번호 화면에서 `` ` `` (grave, 1 왼쪽 키) → `[favorites] list` 1번 미리보기 · 순환 안에서 `tab` = 다음 · `shift+tab` = 이전 · alt 를 놓거나 `return` 으로 확정 · `esc` = 모니터 번호 화면 (모니터 번호 화면의 `tab` 은 즐겨찾기가 아니라 모니터 이동, 아래)
+- 창 번호 hint: 모니터 번호 화면에서 `f` → 앞에서부터 창마다 label 키 표시 → 고르면 그 창 focus · 키 집합 = 설정 `[focus_control] labels` (기본 `12345qwertasdfgzxcvb`, 최대 20개 · 21번째 창부터 label 없음)
 - 세션 안 방향 focus 후 그 창을 바로 배치
 - 배치 구역 고정: 배치한 창의 자리를 잠가 다른 창 배치 때 제외 · menu bar 「배치 구역 고정」 toggle
 - prefix 반응 시간 측정 (`zonepad doctor` 의 `prefix → overlay: N ms`) · `build:` 표시

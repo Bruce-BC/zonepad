@@ -55,6 +55,14 @@ public final class OverlayController: OverlayPort {
         delay.request(scene, delayMs: configuration.overlayDelayMs, showNow: visible) { [weak self] in self?.render($0) }
     }
 
+    /// §16.2: draws the shown panels' labels and commits the Core Animation transaction at once. No-op while
+    /// hidden or still held back by `overlay_delay_ms`.
+    public func flush() {
+        guard visible else { return }
+        for p in panels.values where p.isVisible { p.host.displayNow() }
+        CATransaction.flush()
+    }
+
     public func hide() {
         delay.cancel()  // a session that ends inside `overlay_delay_ms` never shows the overlay
         guard visible else { return }
@@ -187,6 +195,9 @@ final class OverlayHostView: NSView {
             content.add(o, forKey: "labels.opacity")
         }
     }
+
+    /// Draws the label layer now instead of at the next display pass.
+    func displayNow() { content.displayIfNeeded() }
 
     /// The model opacity drops to 0 at once, so the screen is never left dark even if the animation is lost.
     func fadeOut(duration: TimeInterval) {

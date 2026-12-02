@@ -11,6 +11,10 @@ final class FakeOverlay: OverlayPort {
     /// Runs inside `show` (e.g. to advance a fake clock as drawing would, or to log call order).
     var onShow: ((OverlayScene) -> Void)?
     func show(_ scene: OverlayScene) { events.append(.show(scene)); onShow?(scene) }
+    /// §16.2: counts forced commits of the first frame; `onFlush` runs inside.
+    var flushes = 0
+    var onFlush: (() -> Void)?
+    func flush() { flushes += 1; onFlush?() }
     func hide() { events.append(.hide) }
     var scenes: [OverlayScene] { events.compactMap { if case .show(let s) = $0 { return s }; return nil } }
     var lastScene: OverlayScene? { scenes.last }
@@ -494,12 +498,16 @@ final class SessionControllerTests: XCTestCase {
         r.ax.focused = win(100, 100)
         var log: [String] = []
         o.onShow = { scene in if case .observation = scene { log.append("show observation") } }
+        o.onFlush = { log.append("flush") }
         r.ax.onFocusedWindow = { log.append("focusedWindow") }
+        r.ax.onVisibleWindows = { log.append("visibleWindows") }
         down(s, .tab, .option)
-        XCTAssertEqual(log, ["show observation", "focusedWindow"], "the numbers are drawn before any AX query")
+        XCTAssertEqual(log, ["show observation", "flush", "focusedWindow"],
+                       "the numbers are committed to the screen before any AX query")
         // the target is still the window focused at the prefix
         tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
         XCTAssertEqual((r.ax.focused!).setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertEqual(o.flushes, 1, "only the session's first frame is forced")
     }
 
     func testSilentArmedStillCapturesTarget() {
@@ -686,14 +694,30 @@ final class SessionControllerTests: XCTestCase {
         r.ax.focused = win(100, 100)
         XCTAssertNil(s.lastPrefixLatencyMs)
         o.onShow = { [unowned self] _ in self.now += 7 }
+        o.onFlush = { [unowned self] in self.now += 5 }  // the forced commit counts: the timer stops after it
+        r.ax.onFocusedWindow = { [unowned self] in self.now += 400 }  // a slow AX call after the frame does not
         down(s, .tab, .option); up(s, .tab)
-        XCTAssertEqual(s.lastPrefixLatencyMs, 7)
+        XCTAssertEqual(s.lastPrefixLatencyMs, 12)
+        XCTAssertEqual(s.lastPrefixDelayMs, 0)
         tap(s, .digit1)  // later scenes of the same session do not count
-        XCTAssertEqual(s.lastPrefixLatencyMs, 7)
+        XCTAssertEqual(s.lastPrefixLatencyMs, 12)
         tap(s, .escape); tap(s, .escape)
         o.onShow = { [unowned self] _ in self.now += 3 }
+        o.onFlush = nil
         down(s, .tab, .option)
         XCTAssertEqual(s.lastPrefixLatencyMs, 3, "the last prefix")
+    }
+
+    func testLatencyNotesOverlayDelay() {  // `overlay_delay_ms` holds the frame back: doctor says so
+        var c = ZonepadConfiguration.defaults; c.overlayDelayMs = 120
+        let r = Rig(config: c); let o = FakeOverlay(); let s = makeSession(r, o, config: c)
+        r.ax.focused = win(100, 100)
+        o.isPresented = false
+        down(s, .tab, .option)
+        XCTAssertEqual(s.lastPrefixLatencyMs, 0)
+        XCTAssertEqual(s.lastPrefixDelayMs, 120)
+        XCTAssertEqual(CommandHandler.prefixLatencyLine(s.lastPrefixLatencyMs, delayedMs: s.lastPrefixDelayMs),
+                       "prefix → overlay: 0 ms (delayed 120 ms by overlay_delay_ms, not included)")
     }
 }
 

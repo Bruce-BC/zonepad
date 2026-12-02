@@ -91,6 +91,13 @@ public protocol OverlayPort: AnyObject {
     func hide()
     /// Whether the overlay is on screen now (false while `overlay_delay_ms` still holds it back).
     var isPresented: Bool { get }
+    /// §16.2: pushes what `show` set up to the screen now (draws the labels and commits the transaction) instead
+    /// of at the end of the run-loop turn, so a slow AX call right after it cannot hold the first frame back.
+    func flush()
+}
+
+extension OverlayPort {
+    public func flush() {}
 }
 
 /// The translucent window-shaped plate shared by the zone preview (§5.4 미리보기 판) and the `ghost`

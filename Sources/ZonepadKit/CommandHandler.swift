@@ -12,9 +12,11 @@ public final class CommandHandler {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
     }
 
-    /// §16.2 doctor line: the last prefix's event → overlay time.
-    public static func prefixLatencyLine(_ ms: Int?) -> String {
-        "prefix → overlay: " + (ms.map { "\($0) ms" } ?? "not measured yet")
+    /// §16.2 doctor line: the last prefix's event → first overlay frame committed. `delayedMs` > 0: the overlay
+    /// was held back by `overlay_delay_ms`, which the measured time does not include.
+    public static func prefixLatencyLine(_ ms: Int?, delayedMs: Int = 0) -> String {
+        guard let ms else { return "prefix → overlay: not measured yet" }
+        return "prefix → overlay: \(ms) ms" + (delayedMs > 0 ? " (delayed \(delayedMs) ms by overlay_delay_ms, not included)" : "")
     }
 
     private static let notTrusted = ZonepadResponse(
