@@ -514,10 +514,11 @@ public final class PlacementService {
 
     /// §16.18: how the monitors are numbered now.
     var monitorOrderLabel: String {
+        let locked = configuration.monitorOrderInConfigFile
         switch configuration.monitorOrder {
-        case .leftToRight: "left-to-right"
-        case .topToBottom: "top-to-bottom"
-        case .uuids: configuration.monitorOrderInConfigFile ? "uuids (config.toml)" : "custom (layouts.toml)"
+        case .leftToRight: return locked ? "left-to-right (config.toml)" : "left-to-right"
+        case .topToBottom: return locked ? "top-to-bottom (config.toml)" : "top-to-bottom"
+        case .uuids: return locked ? "uuids (config.toml)" : "custom (layouts.toml)"
         }
     }
 

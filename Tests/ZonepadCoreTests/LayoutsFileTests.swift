@@ -76,24 +76,44 @@ final class LayoutsFileTests: XCTestCase {
         XCTAssertTrue(warnings[0].contains("presets.z"), warnings[0])
     }
 
-    func testEditorOrderAppliesOverTheBaseOrder() throws {
+    // review round 1 ruling (§16.18): config.toml wins; unset or "custom" = the layouts.toml order, else left to right
+    func testUnsetOrCustomOrderUsesTheLayoutsList() throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try LayoutsFile.save(LayoutsFile.Contents(order: .uuids(["B", "A"])), url: layouts)
-        for text in ["", "[monitors]\norder = \"left-to-right\"\n", "[monitors]\norder = \"custom\"\n"] {
+        for text in ["", "[monitors]\norder = \"custom\"\n"] {
             try text.write(to: config, atomically: true, encoding: .utf8)
             let (c, warnings) = try ConfigurationLoader.load(url: config, layoutsURL: layouts)
             XCTAssertEqual(c.monitorOrder, .uuids(["B", "A"]), text)
+            XCTAssertFalse(c.monitorOrderInConfigFile, text)
             XCTAssertEqual(c.monitorBaseOrder, .leftToRight, text)
             XCTAssertEqual(warnings, [], text)
         }
-        try "[monitors]\norder = \"top-to-bottom\"\n".write(to: config, atomically: true, encoding: .utf8)
-        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).0.monitorBaseOrder, .topToBottom)
-        // a UUID array in config.toml is the same key: it wins
-        try "[monitors]\norder = [\"A\"]\n".write(to: config, atomically: true, encoding: .utf8)
-        let (c, warnings) = try ConfigurationLoader.load(url: config, layoutsURL: layouts)
-        XCTAssertEqual(c.monitorOrder, .uuids(["A"]))
-        XCTAssertTrue(c.monitorOrderInConfigFile)
-        XCTAssertEqual(warnings.count, 1)
+    }
+
+    func testUnsetOrderWithoutLayoutsIsLeftToRight() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for text in ["", "[monitors]\norder = \"custom\"\n"] {
+            try text.write(to: config, atomically: true, encoding: .utf8)
+            let (c, warnings) = try ConfigurationLoader.load(url: config, layoutsURL: layouts)
+            XCTAssertEqual(c.monitorOrder, .leftToRight, text)
+            XCTAssertFalse(c.monitorOrderInConfigFile, text)
+            XCTAssertEqual(warnings, [], text)
+        }
+    }
+
+    func testExplicitOrderInConfigWinsOverTheLayoutsList() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try LayoutsFile.save(LayoutsFile.Contents(order: .uuids(["B", "A"])), url: layouts)
+        let cases: [(String, MonitorOrder)] = [("\"top-to-bottom\"", .topToBottom), ("\"left-to-right\"", .leftToRight),
+                                               ("[\"A\"]", .uuids(["A"]))]
+        for (value, expected) in cases {
+            try "[monitors]\norder = \(value)\n".write(to: config, atomically: true, encoding: .utf8)
+            let (c, warnings) = try ConfigurationLoader.load(url: config, layoutsURL: layouts)
+            XCTAssertEqual(c.monitorOrder, expected, value)
+            XCTAssertTrue(c.monitorOrderInConfigFile, value)
+            XCTAssertEqual(warnings.count, 1, value)
+            XCTAssertTrue(warnings.first?.contains("layouts.toml monitor order is not used") == true, value)
+        }
     }
 
     func testBrokenLayoutsFileIsAWarningNotAConfigError() throws {

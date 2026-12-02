@@ -154,7 +154,7 @@ public enum RejectReason: Equatable, Sendable {
     case zoneFilled(Int)
     /// §20.1: the editors before Task 8 built them; not emitted any more (kept so existing handlers compile).
     case editorNotBuilt
-    /// §16.17 / §16.18: `config.toml` sets this preset key or a UUID monitor order, which wins over the editor.
+    /// §16.17 / §16.18: `config.toml` sets this preset key or `[monitors] order` (not "custom"), which wins over the editor.
     case fixedByConfigFile
     /// §16.17: the split editor's grid is not valid (a zone that is no rectangle, an empty cell).
     case invalidSplit

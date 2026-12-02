@@ -372,6 +372,7 @@ grid = ["123",
 
 - 커스텀 분할 편집기 (§16.17 ZP-46, 구현 Task 8 · 설치 전 · 기기 화면 미확인) — 설정 파일을 열지 않고 키보드만으로 분할을 만들어 칸에 저장
   - 여는 길: 프리셋 화면 `t` (별칭 `=`) · menu 「분할 편집…」 · CLI `zonepad preset edit <키>`
+  - 라이선스: 체험이 끝나고 키가 없으면 menu 「분할 편집…」 도 단축키와 같이 막힘 (세션 없음 · 체험 종료 안내) · CLI = `license required — trial over; …` 응답 · 순서 편집기는 배치로 이어지지 않아 막지 않음
   - menu · CLI = focus 된 창의 모니터 (창 없으면 모니터 1) 위에 열림 · zonepad 세션이 화면에 떠 있으면 열리지 않음
   - 1단계 칸 고르기: 프리셋 카드에 4번째 줄 `z x c` (사용자 칸, 비어 있으면 점선) 추가 · 칸 키 = 그 칸 편집 · 기본 9칸 (`1 2 3 q w e a s d`) 도 덮어쓰기 가능
   - 2단계 크기: `d` · `a` = 열 추가 · 빼기 · `s` · `w` = 행 추가 · 빼기 (최대 6열 × 4행) · 새 칸 = 아직 안 쓴 가장 작은 구역 번호 · `x` = 그 칸 비우기 (사용자 칸은 빈 칸 · 기본 9칸은 기본 분할로 복귀) · 별칭 화살표 · `h j k l`
@@ -389,9 +390,12 @@ grid = ["123",
   - `space` (별칭 `return`) = 일부만 눌러도 저장 (누른 모니터가 앞 · 나머지는 이전 순서로 뒤, 하나도 안 눌렀으면 경고음) · `z` (별칭 `delete`) = 마지막 누름 되돌리기 · `c` = 기본 순서로 복귀 (저장) · `esc` = 저장 안 하고 모니터 번호 화면으로 (menu 로 열었으면 종료)
   - 저장 즉시 새 번호로 모니터 번호 화면 · 최근 분할 · 빈 모니터 다시 계산
   - CLI: 지금 번호를 새 순서대로 (예 `zonepad monitors order 2 1 3`) · 각 모니터 1회 · 일부만 적으면 나머지는 뒤로 · 응답 = 새 순서 목록 (`번호  이름  UUID`)
-  - 저장 위치: `layouts.toml` 의 `[monitors] order = [UUID…]` · 없는 모니터는 건너뜀 · 목록에 없는 새 모니터는 기본 순서로 뒤에
-  - 설정 `[monitors] order`: `"left-to-right"` (기본) · `"top-to-bottom"` (위 → 아래, 같은 높이면 왼쪽 → 오른쪽) · `"custom"` = 기본 순서 위에 `layouts.toml` 순서 · UUID 목록 = 고정 (편집기 · CLI 거절, `config.toml` 우선)
-  - `zonepad list monitors`: 첫 줄 `monitors  order: <left-to-right · top-to-bottom · custom (layouts.toml) · uuids (config.toml)>` · 줄마다 `번호  이름  UUID  …` · JSON 에 `name`
+  - 저장 위치: `layouts.toml` 의 `[monitors] order = [UUID…]` · 없는 모니터는 건너뜀 · 목록에 없는 새 모니터는 왼쪽 → 오른쪽 순서로 뒤에
+  - 설정 `[monitors] order` — `config.toml` 우선
+    - 안 적음 · `"custom"` = `layouts.toml` 에 저장한 순서 · 저장한 순서가 없으면 왼쪽 → 오른쪽
+    - `"left-to-right"` · `"top-to-bottom"` (위 → 아래, 같은 높이면 왼쪽 → 오른쪽) · UUID 목록 = 그 순서로 고정 · 순서 편집기 (`r` · menu · CLI) 거절 · 저장 없음 · `layouts.toml` 의 순서는 쓰이지 않음 (경고 한 줄)
+    - 거절 문구 (CLI): `[monitors] order is set in config.toml, which wins over the editor; remove it (or set order = "custom") to use monitors order` · 세션 = 경고음 · menu = 아무 화면도 안 열림
+  - `zonepad list monitors`: 첫 줄 `monitors  order: <left-to-right · custom (layouts.toml) · left-to-right (config.toml) · top-to-bottom (config.toml) · uuids (config.toml)>` · 줄마다 `번호  이름  UUID  …` · JSON 에 `name`
   - 다중 매핑 도중에는 열리지 않음 (경고음) · 무입력 60초 = 종료
 - 왼손 키 (§20.1 ZP-56, 구현 Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음
   - `space` = 세션 안 확정 (`return` 과 같음) — 모니터 커서 · 프리셋 커서 · 구역 커서 · 즐겨찾기 순환 · 다중 선택 끝 · 세션 밖 `space` 는 그대로 입력

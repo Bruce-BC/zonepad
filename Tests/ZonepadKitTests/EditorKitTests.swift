@@ -140,6 +140,45 @@ final class EditorKitTests: XCTestCase {
         XCTAssertTrue(s.isIdle)
     }
 
+    // review round 1: the menu's split editor goes through the same license gate as the chords and the CLI
+    func testMenuSplitEditorIsGatedAfterTheTrial() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.focused = w
+        var notices = 0
+        s.tilingAllowed = { false }
+        s.onBlockedChord = { notices += 1 }
+        s.openSplitEditor(nil)
+        s.openSplitEditor(.z)
+        XCTAssertTrue(s.isIdle, "no session")
+        XCTAssertTrue(o.scenes.isEmpty, "no overlay")
+        XCTAssertEqual(notices, 2, "the trial-ended notice, as for a blocked chord")
+        XCTAssertTrue(w.setFrameCalls.isEmpty, "nothing placed")
+        XCTAssertNil(try? LayoutsFile.load(url: layouts).presets[.z])
+    }
+
+    func testOrderEditorRefusedWhenConfigSetsTopToBottom() throws {
+        let r = Rig(); let o = FakeOverlay()
+        let c = try ConfigurationLoader.parse("[monitors]\norder = \"top-to-bottom\"\n").0
+        r.service.configuration = c
+        let s = makeSession(r, o, config: c)
+        r.ax.focused = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        s.openMonitorOrder()  // menu
+        XCTAssertTrue(s.isIdle)
+        XCTAssertTrue(o.scenes.isEmpty)
+        tap(s, .tab, .option); tap(s, .r)  // key
+        guard case .observation? = o.lastScene else { return XCTFail("stays on the monitor numbers") }
+        XCTAssertEqual(r.fb.beeps, 2)
+        tap(s, .escape)
+        let refused = handler(r).handle(.monitorOrder([2, 1]))  // CLI
+        XCTAssertFalse(refused.ok)
+        XCTAssertTrue(refused.message.contains("[monitors] order is set in config.toml"), refused.message)
+        XCTAssertFalse(handler(r).handle(.monitorOrderReset).ok)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: layouts.path), "nothing saved")
+        XCTAssertEqual(handler(r).handle(.list(.monitors)).message.split(separator: "\n").first,
+                       "monitors  order: top-to-bottom (config.toml)")
+    }
+
     // MARK: - CLI
 
     func handler(_ r: Rig, opened: @escaping (PresetKey) -> Void = { _ in }) -> CommandHandler {

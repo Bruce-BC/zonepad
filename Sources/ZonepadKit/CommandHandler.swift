@@ -100,6 +100,11 @@ public final class CommandHandler {
         ok: false, message: "license required — trial over; zonepad license activate <key>",
         exitCode: ZonepadResponse.licenseRequiredExitCode)
 
+    /// §16.18: `[monitors] order` set in config.toml (anything but "custom") locks the order editor.
+    static let monitorOrderLocked = ZonepadResponse(
+        ok: false, message: "[monitors] order is set in config.toml, which wins over the editor; remove it (or set "
+            + "order = \"custom\") to use monitors order")
+
     private var tilingAllowed: Bool { license?.allowsTiling ?? true }
 
     private static let notTrusted = ZonepadResponse(
@@ -199,8 +204,7 @@ public final class CommandHandler {
     private func changeMonitorOrder(_ numbers: [Int]?) -> ZonepadResponse {
         let c = service.configuration
         if c.monitorOrderInConfigFile {
-            return ZonepadResponse(ok: false, message: "[monitors] order in config.toml is a UUID list, which wins over the "
-                                   + "editor; remove it (or set order = \"custom\") to use monitors order")
+            return Self.monitorOrderLocked
         }
         let displays = service.orderedDisplays()
         var order: MonitorOrder?

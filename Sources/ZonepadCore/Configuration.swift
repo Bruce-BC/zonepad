@@ -124,10 +124,11 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     /// §16.17: preset keys `config.toml` itself sets (`[presets.<key>]`): they win over `layouts.toml`, so the split
     /// editor refuses them.
     public var presetsInConfigFile: Set<PresetKey> = []
-    /// §16.18: `config.toml` sets `[monitors] order` to a UUID array — the same key as the order editor's list, so it
-    /// wins and the editor is refused. The modes (`left-to-right`, `top-to-bottom`, `custom`) leave the editor free.
+    /// §16.18: `config.toml` sets `[monitors] order` to anything but `"custom"` (`"left-to-right"`, `"top-to-bottom"` or
+    /// a UUID array): config.toml wins, so the order is locked and the editor is refused. Unset or `"custom"` = the
+    /// editor's list from `layouts.toml`, else left to right.
     public var monitorOrderInConfigFile = false
-    /// §16.18: the order without the editor's list (`[monitors] order` mode): what reset goes back to.
+    /// §16.18: the order without the editor's list: what reset goes back to (left to right unless config.toml locks it).
     public var monitorBaseOrder: MonitorOrder = .leftToRight
 
     public static let defaults = ZonepadConfiguration(
@@ -340,7 +341,7 @@ public struct ConfigurationLoader {
     }
 
     /// `config.toml` (absent = defaults) with `layoutsURL` (nil = none) merged under it: a split there fills its slot
-    /// unless `config.toml` sets that key; its monitor list applies unless `config.toml` sets a UUID array. A broken
+    /// unless `config.toml` sets that key; its monitor list applies unless `config.toml` sets `[monitors] order` (other than `"custom"`). A broken
     /// `layouts.toml` is a warning, never a config error (the user did not write it).
     public static func load(url: URL, layoutsURL: URL?) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
         var config = ZonepadConfiguration.defaults
@@ -373,7 +374,7 @@ public struct ConfigurationLoader {
         }
         if let order = layouts.order {
             if config.monitorOrderInConfigFile {
-                warnings.append("layouts.toml monitor order is not used: config.toml sets [monitors] order to a UUID array")
+                warnings.append("layouts.toml monitor order is not used: config.toml sets [monitors] order")
             } else {
                 config.monitorOrder = order
             }
@@ -477,7 +478,8 @@ public struct ConfigurationLoader {
 
         if let o = raw.monitors?.order {
             c.monitorOrder = o
-            if case .uuids = o { c.monitorOrderInConfigFile = true } else { c.monitorBaseOrder = o }
+            c.monitorOrderInConfigFile = true  // explicit (not "custom"): config.toml wins over the editor
+            if case .uuids = o {} else { c.monitorBaseOrder = o }
         }
 
         if let o = raw.overlay {

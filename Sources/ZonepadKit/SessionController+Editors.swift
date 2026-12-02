@@ -7,16 +7,22 @@ extension SessionController {
     // MARK: - menu / CLI entries (main thread)
 
     /// 「분할 편집…」 (`preset` nil: the slot card first) or `zonepad preset edit <key>`: opens the split editor on the
-    /// monitor of the focused window (monitor 1 without one). Nothing while a session runs.
+    /// monitor of the focused window (monitor 1 without one). Nothing while a session runs. A save goes on to the zone
+    /// screen, so the §18.8 license gate applies as for a zonepad chord: blocked = no session, the trial notice.
     public func openSplitEditor(_ preset: PresetKey?) {
         let monitor = service.accessibility.focusedWindow().flatMap { service.currentMonitorIndex(of: $0) } ?? 1
         performOnInputThread { [weak self] in
             guard let self else { return }
+            guard self.tilingAllowed() else {
+                if let notice = self.onBlockedChord { self.schedule(notice) }
+                return
+            }
             self.runOpened(self.machine.openSplitEditor(preset, monitor: .index(monitor), at: self.clock()))
         }
     }
 
-    /// 「모니터 순서…」: opens the order editor. Nothing while a session runs.
+    /// 「모니터 순서…」: opens the order editor. Nothing while a session runs. Not license-gated: opened from the menu it
+    /// ends with the save and never reaches a placement (like `zonepad monitors order`).
     public func openMonitorOrder() {
         let ids = service.orderedDisplays().map(\.id)
         performOnInputThread { [weak self] in

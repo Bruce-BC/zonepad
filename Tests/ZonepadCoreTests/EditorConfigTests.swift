@@ -22,12 +22,14 @@ extension ConfigurationTests {
         func order(_ v: String) throws -> ZonepadConfiguration { try ConfigurationLoader.parse("[monitors]\norder = \(v)\n").0 }
         XCTAssertEqual(try order("\"left-to-right\"").monitorOrder, .leftToRight)
         XCTAssertEqual(try order("\"top-to-bottom\"").monitorOrder, .topToBottom)
-        XCTAssertEqual(try order("\"top-to-bottom\"").monitorBaseOrder, .topToBottom)
         XCTAssertEqual(try order("\"custom\"").monitorOrder, .leftToRight, "custom = the editor's order, none saved yet")
         XCTAssertFalse(try order("\"custom\"").monitorOrderInConfigFile)
         XCTAssertEqual(try order("[\"U1\"]").monitorOrder, .uuids(["U1"]))
+        // review round 1 ruling: config.toml wins — any explicit order other than "custom" locks the editor out
         XCTAssertTrue(try order("[\"U1\"]").monitorOrderInConfigFile)
-        XCTAssertFalse(try order("\"left-to-right\"").monitorOrderInConfigFile, "the default mode does not fix the editor out")
+        XCTAssertTrue(try order("\"top-to-bottom\"").monitorOrderInConfigFile, "explicit top-to-bottom locks")
+        XCTAssertTrue(try order("\"left-to-right\"").monitorOrderInConfigFile, "explicit left-to-right locks")
+        XCTAssertFalse(try ConfigurationLoader.parse("gap = 2\n").0.monitorOrderInConfigFile, "unset = editor free")
         XCTAssertEqual(parseError("[monitors]\norder = \"diagonal\"\n")?.line, 2)
     }
 
