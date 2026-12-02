@@ -63,7 +63,7 @@ final class ConfigurationTests: XCTestCase {
     func testMonitorOrderArray() throws { XCTAssertEqual(try ConfigurationLoader.parse("[monitors]\norder = [\"A\",\"B\"]\n").0.monitorOrder, .uuids(["A","B"])) }
     func testInvalidPresetRemovesOnlyThatKey() throws {
         let (c, w) = try ConfigurationLoader.parse("[presets.q]\ngrid = [\"1 2\", \"2 1\"]\n")
-        XCTAssertNil(c.presets[.q]); XCTAssertNotNil(c.presets[.w]); XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].contains("q"))
+        XCTAssertNil(c.presets[.q]); XCTAssertNotNil(c.presets[.w]); XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("presets.q:"))
     }
     func testUnknownPresetKeyIsWarning() throws { XCTAssertEqual(try ConfigurationLoader.parse("[presets.z]\ngrid = [\"1\"]\n").1.count, 1) }
     func testPresetWeights() throws {
@@ -77,5 +77,20 @@ final class ConfigurationTests: XCTestCase {
     func testMissingFileGivesDefaults() throws {
         let (c, w) = try ConfigurationLoader.load(url: URL(fileURLWithPath: "/nonexistent/zonepad.toml"))
         XCTAssertEqual(c, .defaults); XCTAssertEqual(w, [])
+    }
+    func testSemanticErrorsCarryLine() {
+        func line(_ t: String) -> Int? { do { _ = try ConfigurationLoader.parse(t); return nil } catch { return (error as ConfigError).line } }
+        XCTAssertEqual(line("gap = 1\nprefix = \"tab\"\n"), 2)
+        XCTAssertEqual(line("[overlay]\ndim = 1.5\n"), 2)
+        XCTAssertEqual(line("[focus]\nwest = \"alt+h\"\neast = \"nope\"\n"), 3)
+        XCTAssertEqual(line("[animation]\nmode = \"x\"\n"), 2)
+        XCTAssertEqual(line("\n\n[monitors]\norder = \"x\"\n"), 4)
+        XCTAssertEqual(line("gap = -1\n"), 1)
+    }
+    func testInfiniteGapRejected() { XCTAssertThrowsError(try ConfigurationLoader.parse("gap = inf\n")) }
+    func testPresetMissingGridOrBadWeightsRemovesOnlyThatPreset() throws {
+        let (c, w) = try ConfigurationLoader.parse("[presets.q]\nname = \"x\"\n\n[presets.w]\ngrid = [\"1 2\"]\ncols = \"bad\"\n")
+        XCTAssertNil(c.presets[.q]); XCTAssertNil(c.presets[.w]); XCTAssertNotNil(c.presets[.a])
+        XCTAssertEqual(w.count, 2); XCTAssertTrue(w[0].hasPrefix("presets.q:")); XCTAssertTrue(w[1].hasPrefix("presets.w:"))
     }
 }

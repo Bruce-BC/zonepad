@@ -53,7 +53,7 @@ public struct PresetGrid: Equatable, Sendable {
             }
         }
         var cells: [Int: CellRect] = [:]
-        for (n, b) in box {
+        for (n, b) in box.sorted(by: { $0.key < $1.key }) {
             let w = b.c1 - b.c0 + 1, h = b.r1 - b.r0 + 1
             guard w * h == b.count else { throw .labelNotRectangle(n) }
             cells[n] = CellRect(col: b.c0, row: b.r0, width: w, height: h)

@@ -65,7 +65,7 @@ private struct RawConfig: Decodable {
     var monitors: RawMonitors?
     var overlay: RawOverlay?
     var animation: RawAnimation?
-    var presets: [String: RawPreset]?
+    var presets: [String: RawPresetResult]?
 
     enum CodingKeys: String, CodingKey {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap
@@ -105,6 +105,14 @@ private struct RawAnimation: Decodable {
     var mode: String?
     var durationMs: Int?
     enum CodingKeys: String, CodingKey { case mode; case durationMs = "duration_ms" }
+}
+
+private struct RawPresetResult: Decodable {
+    var value: RawPreset?
+    var failure: String?
+    init(from decoder: Decoder) throws {
+        do { value = try RawPreset(from: decoder) } catch { failure = String(describing: error) }
+    }
 }
 
 private struct RawPreset: Decodable {
@@ -150,50 +158,70 @@ public struct ConfigurationLoader {
         return Int(digits)
     }
 
+    /// Line (1-based) of `key = ...` inside `[table]` (nil table = root), if present.
+    private static func lineOf(key: String, table: String?, in text: String) -> Int? {
+        var current: String? = nil
+        for (i, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("[") && !l.hasPrefix("[[") {
+                if let end = l.firstIndex(of: "]") { current = String(l[l.index(after: l.startIndex)..<end]).trimmingCharacters(in: .whitespaces) }
+                continue
+            }
+            guard current == table, l.hasPrefix(key) else { continue }
+            let rest = l.dropFirst(key.count).trimmingCharacters(in: .whitespaces)
+            if rest.hasPrefix("=") { return i + 1 }
+        }
+        return nil
+    }
+
     public static func parse(_ text: String) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
         let raw: RawConfig
         do {
             raw = try TOMLDecoder().decode(RawConfig.self, from: text)
         } catch {
             let d = String(describing: error)
-            throw ConfigError(line: lineNumber(in: d), message: d)
+            let line = lineNumber(in: d) ?? (d.contains("monitors.order") ? lineOf(key: "order", table: "monitors", in: text) : nil)
+            throw ConfigError(line: line, message: d)
         }
 
         var c = ZonepadConfiguration.defaults
         var warnings: [String] = []
 
-        func chord(_ s: String, _ field: String) throws(ConfigError) -> KeyChord {
-            do { return try KeyChord.parse(s) }
-            catch { throw ConfigError(message: "\(field): \(error.message)") }
+        func err(_ message: String, _ table: String?, _ key: String) -> ConfigError {
+            ConfigError(line: lineOf(key: key, table: table, in: text), message: message)
         }
-        func nonNegative(_ v: Int?, _ field: String, _ target: inout Int) throws(ConfigError) {
+        func chord(_ s: String, _ table: String?, _ key: String) throws(ConfigError) -> KeyChord {
+            do { return try KeyChord.parse(s) }
+            catch { throw err("\(table.map { $0 + "." } ?? "")\(key): \(error.message)", table, key) }
+        }
+        func nonNegative(_ v: Int?, _ table: String?, _ key: String, _ target: inout Int) throws(ConfigError) {
             guard let v else { return }
-            guard v >= 0 else { throw ConfigError(message: "\(field) must be >= 0") }
+            guard v >= 0 else { throw err("\(table.map { $0 + "." } ?? "")\(key) must be >= 0", table, key) }
             target = v
         }
 
-        if let s = raw.prefix { c.prefix = try chord(s, "prefix") }
-        try nonNegative(raw.modalTimeoutMs, "modal_timeout_ms", &c.modalTimeoutMs)
-        try nonNegative(raw.mergeReleaseGraceMs, "merge_release_grace_ms", &c.mergeReleaseGraceMs)
-        try nonNegative(raw.overlayDelayMs, "overlay_delay_ms", &c.overlayDelayMs)
+        if let s = raw.prefix { c.prefix = try chord(s, nil, "prefix") }
+        try nonNegative(raw.modalTimeoutMs, nil, "modal_timeout_ms", &c.modalTimeoutMs)
+        try nonNegative(raw.mergeReleaseGraceMs, nil, "merge_release_grace_ms", &c.mergeReleaseGraceMs)
+        try nonNegative(raw.overlayDelayMs, nil, "overlay_delay_ms", &c.overlayDelayMs)
         if let g = raw.gap {
-            guard g >= 0 else { throw ConfigError(message: "gap must be >= 0") }
+            guard g.isFinite, g >= 0 else { throw err("gap must be a finite number >= 0", nil, "gap") }
             c.gap = g
         }
         if let b = raw.cursorFollowsFocus { c.cursorFollowsFocus = b }
         if let r = raw.reserved {
             var list: [KeyChord] = []
-            for s in r { list.append(try chord(s, "reserved")) }
+            for s in r { list.append(try chord(s, nil, "reserved")) }
             c.reserved = list
         }
 
         // A file without [focus] disables focus chords; a partial table binds only its directions.
         var focus: [Direction: KeyChord] = [:]
         if let f = raw.focus {
-            if let s = f.west { focus[.west] = try chord(s, "focus.west") }
-            if let s = f.south { focus[.south] = try chord(s, "focus.south") }
-            if let s = f.north { focus[.north] = try chord(s, "focus.north") }
-            if let s = f.east { focus[.east] = try chord(s, "focus.east") }
+            if let s = f.west { focus[.west] = try chord(s, "focus", "west") }
+            if let s = f.south { focus[.south] = try chord(s, "focus", "south") }
+            if let s = f.north { focus[.north] = try chord(s, "focus", "north") }
+            if let s = f.east { focus[.east] = try chord(s, "focus", "east") }
         }
         c.focus = focus
 
@@ -201,11 +229,11 @@ public struct ConfigurationLoader {
 
         if let o = raw.overlay {
             if let d = o.dim {
-                guard (0...1).contains(d) else { throw ConfigError(message: "overlay.dim must be within 0...1") }
+                guard (0...1).contains(d) else { throw err("overlay.dim must be within 0...1", "overlay", "dim") }
                 c.overlayDim = d
             }
             if let w = o.labelWhite {
-                guard (0...1).contains(w) else { throw ConfigError(message: "overlay.label_white must be within 0...1") }
+                guard (0...1).contains(w) else { throw err("overlay.label_white must be within 0...1", "overlay", "label_white") }
                 c.labelWhite = w
             }
         }
@@ -213,17 +241,22 @@ public struct ConfigurationLoader {
         if let a = raw.animation {
             if let m = a.mode {
                 guard let mode = AnimationMode(rawValue: m) else {
-                    throw ConfigError(message: "animation.mode must be ghost, live or none, got '\(m)'")
+                    throw err("animation.mode must be ghost, live or none, got '\(m)'", "animation", "mode")
                 }
                 c.animationMode = mode
             }
-            try nonNegative(a.durationMs, "animation.duration_ms", &c.animationDurationMs)
+            try nonNegative(a.durationMs, "animation", "duration_ms", &c.animationDurationMs)
         }
 
         if let presets = raw.presets {
-            for (name, p) in presets.sorted(by: { $0.key < $1.key }) {
+            for (name, result) in presets.sorted(by: { $0.key < $1.key }) {
                 guard let key = PresetKey(rawValue: name) else {
                     warnings.append("presets.\(name): unknown preset key (allowed: \(PresetKey.allCases.map(\.rawValue).joined(separator: " "))), ignored")
+                    continue
+                }
+                guard let p = result.value else {
+                    c.presets[key] = nil
+                    warnings.append("presets.\(name): invalid preset (\(result.failure ?? "unreadable")), preset removed")
                     continue
                 }
                 do {
