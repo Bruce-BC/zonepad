@@ -256,4 +256,45 @@ final class MissionControlBridgeTests: XCTestCase {
         XCTAssertEqual(off.map(\.rule), [.none])
         XCTAssertEqual(MCMatchRule.orderAspect.rawValue, "order-aspect")
     }
+
+    /// Fix round 1: same-aspect untitled windows on one monitor (the normal tiled state) — order + aspect alone would
+    /// guess. With ≥ 2 candidates the thumbnail's left-to-right and top-to-bottom rank among the same-aspect thumbnails
+    /// must both name the same window's rank among the same-aspect windows; otherwise none.
+    func testSameAspectTiesBrokenByPositionRank() {
+        let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
+        // two halves of mid, list order right half first (front to back)
+        let right = snap(1, Rect(x: 960, y: 25, width: 960, height: 1055))
+        let leftHalf = snap(2, Rect(x: 0, y: 25, width: 960, height: 1055))
+        let thumbs: [(frame: Rect, title: String?)] = [
+            (Rect(x: 100, y: 200, width: 480, height: 527), nil),  // left on screen → the left half
+            (Rect(x: 700, y: 200, width: 480, height: 527), nil),  // right → the right half
+        ]
+        let m = MissionControlMatcher.match(thumbnails: thumbs, windows: [right, leftHalf], titles: [:], displays: ordered)
+        XCTAssertEqual(m.map { $0.window?.id }, [2, 1], "position rank, not list order")
+        XCTAssertEqual(m.map(\.rule), [.orderAspect, .orderAspect])
+        // Mission Control laid them out crosswise: the x rank says one window, the y rank the other → none
+        let a = snap(3, Rect(x: 0, y: 25, width: 960, height: 527))      // top left
+        let b = snap(4, Rect(x: 960, y: 552, width: 960, height: 527))   // bottom right
+        let crossed: [(frame: Rect, title: String?)] = [
+            (Rect(x: 100, y: 600, width: 480, height: 264), nil),  // left but lower
+            (Rect(x: 700, y: 100, width: 480, height: 264), nil),  // right but higher
+        ]
+        let x = MissionControlMatcher.match(thumbnails: crossed, windows: [a, b], titles: [:], displays: ordered)
+        XCTAssertEqual(x.map(\.rule), [MCMatchRule.none, .none])
+        XCTAssertEqual(x.map { $0.window?.id }, [nil, nil])
+        // more same-aspect windows than thumbnails (one on another Space, minimized…) → ranks cannot be compared → none
+        let c = snap(5, Rect(x: 400, y: 300, width: 960, height: 527))
+        let fewer = MissionControlMatcher.match(thumbnails: [crossed[0]], windows: [a, b, c], titles: [:], displays: ordered)
+        XCTAssertEqual(fewer.map(\.rule), [MCMatchRule.none])
+        // two same-aspect thumbnails, one same-aspect window: which thumbnail is it? → none for both
+        let surplus = MissionControlMatcher.match(thumbnails: crossed, windows: [a], titles: [:], displays: ordered)
+        XCTAssertEqual(surplus.map(\.rule), [MCMatchRule.none, .none])
+        // stacked windows (same frame, e.g. two windows placed in one zone): no position tells them apart → none
+        let s1 = snap(6, Rect(x: 0, y: 25, width: 960, height: 1055)), s2 = snap(7, Rect(x: 0, y: 25, width: 960, height: 1055))
+        let stacked = MissionControlMatcher.match(thumbnails: thumbs, windows: [s1, s2], titles: [:], displays: ordered)
+        XCTAssertEqual(stacked.map(\.rule), [MCMatchRule.none, .none])
+        // a single same-aspect candidate is still matched directly
+        let one = MissionControlMatcher.match(thumbnails: [crossed[0]], windows: [a], titles: [:], displays: ordered)
+        XCTAssertEqual(one.map { $0.window?.id }, [3])
+    }
 }

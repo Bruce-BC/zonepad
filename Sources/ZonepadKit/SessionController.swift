@@ -123,6 +123,8 @@ public final class SessionController {
     private var inSession = false
     /// Whether this session has shown a scene yet (the first one is timed for `lastPrefixLatencyMs`).
     private var sessionShown = false
+    /// Fix round 1: this session waited for Mission Control before its first frame — not a prefix → overlay sample.
+    private var untimedSession = false
     /// Timestamp and configuration of the effect batch that is running.
     private var batchEventTime: Millis = 0
     private var batchConfiguration = ZonepadConfiguration.defaults
@@ -151,6 +153,7 @@ public final class SessionController {
     private struct NativePicker {
         var thumbnails: [MCThumbnail]
         var windows: [PickerWindow?]
+        var rules: [MCMatchRule]
         var labels: [String?]
     }
     private var native: NativePicker?
@@ -267,6 +270,7 @@ public final class SessionController {
                 service.plateReservedBySession = true
                 inSession = true
                 sessionShown = false
+                untimedSession = false
                 target = nil
                 targetGeometry = nil
                 scene = nil
@@ -530,19 +534,21 @@ public final class SessionController {
     private func showMissionControlPicker(_ configuration: ZonepadConfiguration, multi: Bool) -> Bool {
         guard configuration.lookNative, let mc = missionControl else { return false }
         if scene != nil { hide() }  // the monitor numbers (multi key) must not stay over Mission Control
-        guard mc.open() else { return false }
-        guard let found = mc.thumbnails(timeout: Self.missionControlTimeout) else { mc.close(); return false }
+        untimedSession = true  // the first frame waits for Mission Control (the replica fallback too)
+        // the list is read before Mission Control is up: the real windows, not Mission Control's own
         let displays = service.orderedDisplays()
         let windows = service.accessibility.visibleWindows()
         let titles = pickerSource?.titles(for: windows) ?? [:]
+        guard mc.open() else { return false }
+        guard let found = mc.thumbnails(timeout: Self.missionControlTimeout) else { mc.close(); return false }
         let matches = MissionControlMatcher.match(thumbnails: found.map { (frame: $0.frame, title: $0.title) }, windows: windows,
                                                   titles: titles, displays: displays)
         let order = MissionControlMatcher.labelOrder(found.map(\.frame), displays: displays)
         let keys = configuration.focusControlLabels
         let picker = NativePicker(thumbnails: order.map { found[$0] }, windows: order.map { matches[$0].window },
-                                  labels: order.indices.map { $0 < keys.count ? keys[$0].name : nil })
+                                  rules: order.map { matches[$0].rule }, labels: order.indices.map { $0 < keys.count ? keys[$0].name : nil })
         native = picker
-        lastMissionControlMatch = order.map { matches[$0].rule }
+        lastMissionControlMatch = picker.rules
         pickerToken += 1
         pickerMulti = multi
         multiSelection = []
@@ -596,13 +602,15 @@ public final class SessionController {
             feedback.beep()
             return false
         }
-        let thumbnail = picker.thumbnails[index], window = picker.windows[index]
+        let thumbnail = picker.thumbnails[index], window = picker.windows[index], rule = picker.rules[index]
         native = nil  // this pick closes Mission Control itself (or the press does): `dropPicker` must not
         dropPicker()
         service.mover.settleAll()  // a running window animation ends before the target's frame is read (§5.10)
         if mc.press(thumbnail) {
-            // an unmatched thumbnail's window is the one macOS just focused
-            retarget(window.flatMap { service.accessibility.window(for: $0) } ?? service.captureFocusedWindow(),
+            // fix round 1: macOS raised the thumbnail's own window — only a title match is trusted over the focus;
+            // a position + aspect match is a guess among look-alike windows
+            let trusted = rule == .title ? window : nil
+            retarget(trusted.flatMap { service.accessibility.window(for: $0) } ?? service.captureFocusedWindow(),
                      configuration: configuration)
         } else {
             mc.close()
@@ -901,8 +909,10 @@ public final class SessionController {
         // §16.2: the session's first frame goes to the screen now, is timed, and only then is the target read
         sessionShown = true
         overlay.flush()
-        lastPrefixLatencyMs = max(0, clock() - batchEventTime)
-        lastPrefixDelayMs = overlay.isPresented ? 0 : batchConfiguration.overlayDelayMs
+        if !untimedSession {  // a Mission Control picker session would skew the prefix → overlay figure (doctor)
+            lastPrefixLatencyMs = max(0, clock() - batchEventTime)
+            lastPrefixDelayMs = overlay.isPresented ? 0 : batchConfiguration.overlayDelayMs
+        }
         if pendingCapture {
             pendingCapture = false
             captureTarget(batchConfiguration)

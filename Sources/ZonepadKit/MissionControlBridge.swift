@@ -224,8 +224,10 @@ public final class MissionControlBridge: MissionControlPort {
 public enum MCMatchRule: String, Equatable, Sendable, Codable {
     /// Its AX title equals the title of exactly one listed window not matched yet.
     case title
-    /// The first window not matched yet in list order (front to back) on the same monitor whose aspect ratio is
-    /// within `MissionControlMatcher.aspectTolerance` of the thumbnail's.
+    /// Same monitor and aspect ratio (within `MissionControlMatcher.aspectTolerance`): the only such window for the
+    /// only such thumbnail, or — several of each, as many windows as thumbnails — the window whose left-to-right and
+    /// top-to-bottom rank among them both equal the thumbnail's ranks among its group (fix round 1: never list order).
+    /// A guess by geometry: a single pick trusts the window macOS focused after the press instead.
     case orderAspect = "order-aspect"
     /// No window: AXPress still works for a single pick; a multi pick cannot take it.
     case none
@@ -247,8 +249,8 @@ enum MissionControlMatcher {
         }
     }
 
-    /// One entry per thumbnail (same order): the title rule first for every thumbnail, then order + aspect for the
-    /// rest, in the order given. `titles` = AX titles by window id (they win over the list's titles).
+    /// One entry per thumbnail (same order): the title rule first for every thumbnail, then position + aspect for the
+    /// rest (`MCMatchRule.orderAspect`). `titles` = AX titles by window id (they win over the list's titles).
     static func match(thumbnails: [(frame: Rect, title: String?)], windows: [PickerWindow], titles: [Int: String],
                       displays: [DisplayInfo]) -> [(window: PickerWindow?, rule: MCMatchRule)] {
         var result: [(window: PickerWindow?, rule: MCMatchRule)] = Array(repeating: (nil, .none), count: thumbnails.count)
@@ -265,16 +267,45 @@ enum MissionControlMatcher {
             taken.insert(same[0].id)
         }
         guard !displays.isEmpty else { return result }
-        for (i, t) in thumbnails.enumerated() where result[i].window == nil {
-            let monitor = WindowPicker.monitor(of: t.frame, in: displays)
-            guard let w = windows.first(where: { w in
-                !taken.contains(w.id) && WindowPicker.monitor(of: w.frame, in: displays) == monitor
-                    && sameAspect(w.frame, t.frame)
-            }) else { continue }
+        // the groups are taken after the title pass only, so a rank does not shift as matches are made
+        let open = thumbnails.indices.filter { result[$0].window == nil }
+        let free = windows.filter { !taken.contains($0.id) }
+        let thumbMonitor = Dictionary(uniqueKeysWithValues: open.map { ($0, WindowPicker.monitor(of: thumbnails[$0].frame, in: displays)) })
+        let windowMonitor = Dictionary(free.map { ($0.id, WindowPicker.monitor(of: $0.frame, in: displays)) }) { a, _ in a }
+        for i in open {
+            let frame = thumbnails[i].frame
+            let group = open.filter { thumbMonitor[$0] == thumbMonitor[i] && sameAspect(thumbnails[$0].frame, frame) }
+            let candidates = free.filter { windowMonitor[$0.id] == thumbMonitor[i] && sameAspect($0.frame, frame) }
+            guard let w = pick(thumbnail: i, group: group.map { ($0, thumbnails[$0].frame) }, candidates: candidates),
+                  !taken.contains(w.id) else { continue }
             result[i] = (w, .orderAspect)
             taken.insert(w.id)
         }
         return result
+    }
+
+    /// The window for thumbnail `i` of its same-monitor, same-aspect `group`: the only candidate for the only
+    /// thumbnail; with several, the candidate at the thumbnail's rank both left to right and top to bottom. Nil when
+    /// the counts differ, two members share a place (stacked windows), or the two ranks name different windows.
+    private static func pick(thumbnail i: Int, group: [(index: Int, frame: Rect)], candidates: [PickerWindow]) -> PickerWindow? {
+        guard !candidates.isEmpty, group.count == candidates.count else { return nil }
+        if candidates.count == 1 { return candidates[0] }
+        guard distinctPlaces(group.map(\.frame)), distinctPlaces(candidates.map(\.frame)) else { return nil }
+        let byX = { (a: Rect, b: Rect) in a.midX != b.midX ? a.midX < b.midX : a.midY < b.midY }
+        let byY = { (a: Rect, b: Rect) in a.midY != b.midY ? a.midY < b.midY : a.midX < b.midX }
+        guard let rankX = group.sorted(by: { byX($0.frame, $1.frame) }).firstIndex(where: { $0.index == i }),
+              let rankY = group.sorted(by: { byY($0.frame, $1.frame) }).firstIndex(where: { $0.index == i }) else { return nil }
+        let x = candidates.sorted { byX($0.frame, $1.frame) }[rankX]
+        let y = candidates.sorted { byY($0.frame, $1.frame) }[rankY]
+        return x.id == y.id ? x : nil
+    }
+
+    /// No two rects with centres within 1 point of each other.
+    private static func distinctPlaces(_ rects: [Rect]) -> Bool {
+        for (n, a) in rects.enumerated() {
+            for b in rects[(n + 1)...] where abs(a.midX - b.midX) <= 1 && abs(a.midY - b.midY) <= 1 { return false }
+        }
+        return true
     }
 
     static func sameAspect(_ a: Rect, _ b: Rect) -> Bool {

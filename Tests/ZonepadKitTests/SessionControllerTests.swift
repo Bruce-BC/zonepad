@@ -1397,8 +1397,11 @@ final class FakeMissionControl: MissionControlPort {
     var pressResult = true
     var events: [String] = []
     var pressed: [Rect] = []
-    func open() -> Bool { events.append("open"); return openResult }
-    func thumbnails(timeout: TimeInterval) -> [MCThumbnail]? { events.append("thumbnails \(timeout)"); return list }
+    /// Runs inside `open` / `thumbnails` (e.g. to log call order or advance a fake clock as the wait would).
+    var onOpen: (() -> Void)?
+    var onThumbnails: (() -> Void)?
+    func open() -> Bool { events.append("open"); onOpen?(); return openResult }
+    func thumbnails(timeout: TimeInterval) -> [MCThumbnail]? { events.append("thumbnails \(timeout)"); onThumbnails?(); return list }
     func press(_ thumbnail: MCThumbnail) -> Bool { events.append("press"); pressed.append(thumbnail.frame); return pressResult }
     func close() { events.append("close") }
 }
@@ -1475,8 +1478,9 @@ final class MissionControlSessionTests: XCTestCase {
         XCTAssertFalse(b.touched || c.touched)
         XCTAssertTrue(s.isIdle)
         XCTAssertEqual(r.fb.beeps, 1)
-        // c (no title, order + aspect) is reachable the same way
+        // c (no title, order + aspect): the target is the window the press brought forward (fix round 1)
         openPicker(s)
+        r.ax.focused = c  // what macOS raised for the pressed thumbnail
         tap(s, .digit1)
         tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
         XCTAssertEqual(c.setFrameCalls, [r.expected("1.3.1")])
@@ -1615,6 +1619,118 @@ final class MissionControlSessionTests: XCTestCase {
         s.tick()
         XCTAssertTrue(s.isIdle)
         XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"])
+    }
+
+    /// Fix round 1: two untitled halves of mid (same aspect — the normal tiled state); thumbnails left / right.
+    func halves(_ r: Rig) -> (left: FakeWindow, right: FakeWindow) {
+        let l = FakeWindow(frame: Rect(x: 0, y: 25, width: 960, height: 1055), pid: 100)
+        let rt = FakeWindow(frame: Rect(x: 960, y: 25, width: 960, height: 1055), pid: 200)
+        r.ax.add(id: 2, rt); r.ax.add(id: 1, l)  // list order: right first
+        r.ax.focused = l
+        return (l, rt)
+    }
+    let tL = Rect(x: 100, y: 200, width: 480, height: 527)
+    let tR = Rect(x: 700, y: 200, width: 480, height: 527)
+    func node() -> FakeMCNode { FakeMCNode("AXButton") }
+
+    func testSinglePickTargetsFocusedWindowUnlessTitleMatched() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (l, rt) = halves(r)
+        mc.list = [MCThumbnail(frame: tR, title: nil, element: node()), MCThumbnail(frame: tL, title: nil, element: node())]
+        openPicker(s)
+        XCTAssertEqual(s.lastMissionControlMatch, [.orderAspect, .orderAspect], "tL → left half, tR → right half by position")
+        // the press raised the right half although the guess says left: the window macOS focused is the target
+        r.ax.focused = rt
+        tap(s, .digit1)  // tL
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(rt.setFrameCalls, [r.expected("2.3.1")], "the focused window moves")
+        XCTAssertFalse(l.touched, "not the guessed one")
+        // a title match is trusted over the focus
+        r.ax.windows[1].snapshot.title = "Notes"  // l
+        mc.list = [MCThumbnail(frame: tR, title: nil, element: node()), MCThumbnail(frame: tL, title: "Notes", element: node())]
+        r.ax.focused = rt
+        openPicker(s)
+        XCTAssertEqual(s.lastMissionControlMatch, [.title, .orderAspect])
+        tap(s, .digit1)
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit2)
+        XCTAssertEqual(l.setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testMultiTiesBrokenByPositionRank() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (l, rt) = halves(r)
+        mc.list = [MCThumbnail(frame: tR, title: nil, element: node()), MCThumbnail(frame: tL, title: nil, element: node())]
+        tap(s, .tab, .option); tap(s, .g)
+        guard case .missionControl(let marks, multi: true) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(marks.map(\.dimmed), [false, false], "both pickable")
+        tap(s, .digit2); tap(s, .digit1); tap(s, .space)  // right half, then left half
+        tap(s, .digit2); tap(s, .digit3)
+        tap(s, .digit1)
+        XCTAssertEqual(rt.setFrameCalls, [r.expected("2.3.1")], "label 2 = the right thumbnail = the right half")
+        tap(s, .digit2)
+        XCTAssertEqual(l.setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(r.fb.beeps, 0)
+        // Mission Control laid the halves out crosswise to their x / y ranks: still ambiguous → not pickable
+        let r2 = Rig(); let o2 = FakeOverlay(); let mc2 = FakeMissionControl()
+        let s2 = makeSession(r2, o2, mc2)
+        let top = FakeWindow(frame: Rect(x: 0, y: 25, width: 960, height: 527), pid: 100)
+        let bottom = FakeWindow(frame: Rect(x: 960, y: 552, width: 960, height: 527), pid: 200)
+        r2.ax.add(id: 1, top); r2.ax.add(id: 2, bottom)
+        r2.ax.focused = top
+        mc2.list = [MCThumbnail(frame: Rect(x: 100, y: 600, width: 480, height: 264), title: nil, element: node()),
+                    MCThumbnail(frame: Rect(x: 700, y: 100, width: 480, height: 264), title: nil, element: node())]
+        tap(s2, .tab, .option); tap(s2, .g)
+        XCTAssertEqual(s2.lastMissionControlMatch, [MCMatchRule.none, .none])
+        guard case .missionControl(let crossed, multi: true) = o2.lastScene else { return XCTFail() }
+        XCTAssertEqual(crossed.map(\.dimmed), [true, true])
+        tap(s2, .digit1)
+        XCTAssertEqual(r2.fb.beeps, 1, "unselectable: beep")
+        guard case .missionControl(let after, _) = o2.lastScene else { return XCTFail() }
+        XCTAssertEqual(after.map(\.order), [nil, nil])
+    }
+
+    func testWindowListReadBeforeMissionControlOpens() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        _ = threeWindows(r)
+        let src = FakePickerSource(); s.pickerSource = src
+        mc.list = thumbnails()
+        var log: [String] = []
+        r.ax.onVisibleWindows = { log.append("windows") }
+        mc.onOpen = { log.append("open") }
+        mc.onThumbnails = { log.append("thumbnails") }
+        openPicker(s)
+        XCTAssertEqual(log, ["windows", "open", "thumbnails"], "the window list (and titles) before Mission Control is up")
+    }
+
+    func testNativePickerSessionsDoNotRecordPrefixLatency() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        _ = threeWindows(r)
+        mc.list = thumbnails()
+        mc.onThumbnails = { self.now += 500 }  // the wait for Mission Control
+        tap(s, .tab, .option)  // a prefix session: timed
+        XCTAssertEqual(s.lastPrefixLatencyMs, 0)
+        tap(s, .escape)
+        openPicker(s)
+        guard case .missionControl = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(s.lastPrefixLatencyMs, 0, "a Mission Control picker session is not a prefix → overlay sample")
+        tap(s, .escape)
+        // the replica after a Mission Control timeout is not either
+        mc.list = nil
+        openPicker(s)
+        guard case .windowPicker = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(s.lastPrefixLatencyMs, 0)
+        tap(s, .escape)
+        // without Mission Control (bridge absent or look off) the replica picker stays timed as before
+        s.missionControl = nil
+        o.onShow = { _ in self.now += 7 }  // drawing the cards takes 7 ms
+        openPicker(s)
+        XCTAssertEqual(s.lastPrefixLatencyMs, 7)
     }
 
     func testSpaceButtonsAreNeverLabelled() {

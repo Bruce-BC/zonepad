@@ -329,7 +329,7 @@ grid = ["123",
 - 실제 Mission Control 위의 창 선택 (§20.2 ZP-57 단계 A, 구현 Task 5c · 설치 전 · 기기 미확인) — 창 선택 화면 (11.1절) · 다중 매핑 창 화면 (11.2절) 이 zonepad 카드 격자 대신 macOS Mission Control 을 그대로 열고 label 만 얹음
   - ``alt+` `` · 모니터 번호 화면 `g` → Mission Control 열림 → 썸네일이 자리 잡으면 (최대 0.6초) 썸네일 가운데에 label (`12345qwertasdfgzxcvb`, 모니터 → 위 → 아래 → 왼쪽 → 오른쪽 순서) · 배경은 어둡게 하지 않음
   - label 키 = 그 썸네일 누르기 (macOS 가 그 창을 앞으로 가져오고 Mission Control 을 닫음) → 그 창을 대상으로 모니터 번호 화면 · 누르기가 거절되면 zonepad 가 Mission Control 을 닫고 그 창을 앞으로
-  - 다중: label 키 = 고르기 (썸네일 테두리 + 오른쪽 위 순서 번호) · `space` (별칭 `return`) = 선택 끝 → Mission Control 닫고 모니터 번호 화면 · 창 목록과 짝을 못 찾은 썸네일 = 흐린 label · 누르면 경고음
+  - 다중: label 키 = 고르기 (썸네일 테두리 + 오른쪽 위 순서 번호) · `space` (별칭 `return`) = 선택 끝 → Mission Control 닫고 모니터 번호 화면 · 창 목록과 짝을 못 찾은 썸네일 = 흐린 label · 누르면 경고음 (제목이 없고 같은 모니터에 같은 비율 창이 여럿이면 좌우 · 상하 위치 순위가 둘 다 맞을 때만 짝)
   - `esc` (별칭 `delete`) · 무입력 시간 초과 = Mission Control 닫고 종료
   - Mission Control 이 안 열리거나 0.6초 안에 썸네일이 자리 잡지 않음 = Mission Control 닫고 지금의 카드 격자로
   - Space 목록 (위쪽 데스크톱 줄) 에는 label 없음
