@@ -1,0 +1,74 @@
+import Foundation
+
+public struct SystemShortcut: Equatable, Sendable {
+    public var id: Int
+    public var chord: KeyChord
+    public init(id: Int, chord: KeyChord) { self.id = id; self.chord = chord }
+
+    private static func int(_ any: Any?) -> Int? {
+        switch any {
+        case let n as NSNumber: return n.intValue
+        case let i as Int: return i
+        case let d as Double: return Int(d)
+        case let s as String: return Int(s)
+        default: return nil
+        }
+    }
+
+    private static func enabled(_ any: Any?) -> Bool {
+        switch any {
+        case let b as Bool: return b
+        default: return (int(any) ?? 0) != 0
+        }
+    }
+
+    /// Input shape: `AppleSymbolicHotKeys` from `com.apple.symbolichotkeys`.
+    public static func parse(symbolicHotKeys: [String: Any]) -> [SystemShortcut] {
+        var result: [SystemShortcut] = []
+        for (key, raw) in symbolicHotKeys {
+            guard let id = Int(key), let entry = raw as? [String: Any], enabled(entry["enabled"]),
+                  let value = entry["value"] as? [String: Any],
+                  let params = value["parameters"] as? [Any], params.count >= 3,
+                  let code = int(params[1]), let flags = int(params[2]),
+                  code != 65535, code >= 0, code <= Int(UInt16.max), flags >= 0
+            else { continue }
+            let chord = KeyChord(
+                modifiers: Modifiers(cocoaFlags: UInt(flags)), key: PhysicalKey(code: UInt16(code)))
+            result.append(SystemShortcut(id: id, chord: chord))
+        }
+        return result.sorted { $0.id < $1.id }
+    }
+}
+
+public struct ShortcutConflict: Equatable, Sendable {
+    public var binding: String
+    public var chord: KeyChord
+    public var with: String
+    public init(binding: String, chord: KeyChord, with: String) {
+        self.binding = binding; self.chord = chord; self.with = with
+    }
+}
+
+public enum ShortcutAudit {
+    public static func conflicts(configuration: ZonepadConfiguration, system: [SystemShortcut]) -> [ShortcutConflict] {
+        var bindings: [(String, KeyChord)] = [("prefix", configuration.prefix)]
+        for d in Direction.allCases {
+            if let c = configuration.focus[d] { bindings.append(("focus.\(d.rawValue)", c)) }
+        }
+        var result: [ShortcutConflict] = []
+        for (i, (name, chord)) in bindings.enumerated() {
+            if configuration.reserved.contains(chord) {
+                result.append(ShortcutConflict(binding: name, chord: chord, with: "reserved"))
+            }
+            for s in system where s.chord == chord {
+                result.append(ShortcutConflict(binding: name, chord: chord, with: "macOS #\(s.id)"))
+            }
+            if i == 0 {
+                for (other, oc) in bindings.dropFirst() where oc == chord {
+                    result.append(ShortcutConflict(binding: name, chord: chord, with: other))
+                }
+            }
+        }
+        return result
+    }
+}
