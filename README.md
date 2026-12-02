@@ -52,7 +52,8 @@
 - 권한 없음: 손쉬운 사용 미승인
 - Secure Input: 암호 입력란 등으로 키 입력 차단 중
 - `config error (line N)`: 설정 오류, 직전 설정으로 계속 동작
-- menu 항목: 설정 다시 읽기 · 설정 열기 · Start at login · 종료
+- menu 항목: 설정 다시 읽기 · 설정 열기 · Start at login · 「배치 구역 고정」 · 종료
+- 「배치 구역 고정」: check 표시 = 지금 켜짐 여부 (`[pinning] enabled` 또는 menu · CLI 로 바꾼 값) · 누르면 반대로 바꿈 · 바꾼 값은 설정 파일보다 우선하고 앱 재시작 때 설정값으로 복귀
 
 ## 7. CLI
 
@@ -61,17 +62,32 @@
 - 키 session 중 `zonepad place` 는 animation 방식(`ghost` · `live` · `none`)과 무관하게 즉시 이동 — 미리보기 판은 session 이 계속 사용
 - `zonepad --help`
 - `zonepad app` — menu bar 앱 모드 시작
-- `zonepad place 1.3.12 [--app <이름>]` — 키 입력과 같은 엔진으로 배치 (모니터.프리셋.구역)
+- `zonepad place 1.3.12 [--app <이름>]` — 키 입력과 같은 엔진으로 배치 (모니터.프리셋.구역) · 구역은 격자 글자 · 숫자 둘 다 (`2.q.1w` = `2.q.15`) · 응답은 덮는 구역 전체 (`placed 2.q.12qw`)
 - `zonepad focus west|east|north|south` · `zonepad focus monitor <n>`
-- `zonepad list monitors|presets|windows --json`
+- `zonepad list monitors|presets|windows|favorites [--json]` — `monitors` 에 방향 (`landscape` · `portrait`) 과 `empty` 열
+- `zonepad pin on|off|status|clear` — 배치 구역 고정 켜기 · 끄기 · 상태 (켜짐 여부 · 값 출처 `config` 또는 `menu/cli` · 고정 개수) · 기록 전부 지우기
 - `zonepad reload` · `zonepad doctor` · `zonepad quit`
+- `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off` · 설치본 build commit 은 `doctor` 에 아직 없음 → `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
 
 ## 8. 키 흐름
 
-- 사용 매뉴얼: `docs/MANUAL.md` (프로토타입 `v0.1.0-prototype` 기준, 키 표 · esc 규칙 · 최근 분할 · CLI · 설정)
+- 사용 매뉴얼: `docs/MANUAL.md` (v1.1 기준, 키 표 · esc 규칙 · 최근 분할 · 와일드카드 · 고정 · CLI · 설정)
 - prefix(기본 `alt+tab`) 1회 = 모니터 번호 바로 표시 · `[overlay] show_on_prefix = false` 이면 2회
-- 번호 → 프리셋 `1 2 3 q w e a s d` (프리셋 화면 `tab` = 그 모니터의 최근 프리셋) → 구역 `1`–`9` (누른 채 병합 · `tab` 커서 + `return`)
-- `esc` · `delete` = 한 단계 뒤로 (구역 → 프리셋 → 모니터 번호 → 종료)
+- 모니터 번호 화면
+  - `1`–`9` · `0` (현재 모니터) = 모니터 선택
+  - `tab` · `shift+tab` = 모니터 커서 다음 · 이전 (순환) · 첫 `tab` = 빈 모니터 (`[wildcard] enabled`, 기본 켜짐, 그 번호 아래 키캡 `⇥ tab`) · 빈 모니터가 없거나 끄면 다음 번호
+  - 화살표 = 그 방향 (±45°) 의 가장 가까운 모니터로 커서 (순환 없음, 없으면 경고음)
+  - 커서 확정 = `return`, 또는 prefix modifier(`alt`)를 누른 채 움직였으면 `alt` 놓기
+  - `` ` `` (grave) = 즐겨찾기 순환 (`[favorites] list`) · 순환 안 `tab` · `shift+tab` = 다음 · 이전 · `return` 또는 `alt` 놓기 = 배치
+  - `h j k l` = 그 방향 창으로 focus, 세션 유지 · 이후 배치 대상 = 새 focus 창
+  - `f` = 창 hint (`[focus_control] labels`, 기본 `12345qwertasdfgzxcvb`) · label 키 = 그 창 focus 후 종료
+- 프리셋 화면: `1 2 3 q w e a s d` · `tab` = 모니터와 무관하게 가장 최근 쓴 분할 (기록이 없고 와일드카드 켜짐이면 가로형 `2` · 세로형 `s`) · 화살표 + `return` = 커서 프리셋 · 커서 없이 `return` = 그 모니터 맨 앞 창 focus
+- 구역 화면: 구역 키 (누른 채 병합 · 두 구역 = 감싸는 직사각형) · `tab` · `shift+tab` · 화살표 = 커서 (고정 구역 건너뜀) · `return` = 커서 구역에 배치
+- 구역 키 = 그 프리셋 격자에 적힌 글자 (4분할 `1 2 / 3 4` 는 숫자 · 6분할 `q` 는 `1 2 3` / `q w e`, `1+w` · `q+2` = 왼쪽 2/3 · `w+3` · `2+e` = 오른쪽 2/3) · 주소 · 격자 설정에서는 숫자 `4`–`9` = `q w e a s d` 와 같은 칸
+- `esc` · `delete` = 한 단계 뒤로 (구역 → 프리셋 → 모니터 번호 → 종료 · 즐겨찾기 순환 · 창 hint → 모니터 번호)
+- 배치 구역 고정 (`[pinning] enabled`, 기본 켜짐 · menu · `zonepad pin`): zonepad 로 놓은 창이 그 자리에 있는 동안 겹치는 구역은 잠금 표시 · 그 구역 키 = 경고음 · 기록은 앱 실행 중 메모리만
+- 전체 화면 창: 전체 화면을 끝낸 뒤 배치
+- 즐겨찾기 = 설정 `[favorites] list` 만 (자동 목록 없음) · 최근 분할 기록은 앱 실행 중 메모리만 · 사용 기록 파일(`usage.json` 등) 없음
 - 평소 방향 focus: `alt+h/j/k/l`
 
 ## 9. 설정 `~/.config/zonepad/config.toml`
@@ -102,17 +118,35 @@ east = "alt+l"
 order = "left-to-right"      # 또는 display UUID 배열
 
 [overlay]
+show_on_prefix = true        # false = prefix 2회 눌러야 번호 표시
 dim = 0.25
 label_white = 0.92
+label_alpha = 0.85           # 숫자 투명도 0.3–1
+outline_width = 0.5          # 숫자 테두리, 글자 크기의 % (0 = 없음, 0–10)
 
 [animation]
 mode = "ghost"               # ghost · live · none
 duration_ms = 250
 
+[favorites]
+list = []                    # 예: ["1.3.12", "2.q.12"] · 중복 제거 · 최대 9개
+
+[pinning]
+enabled = true
+
+[focus_control]
+labels = "12345qwertasdfgzxcvb"   # 1–20개 · 중복 없음
+
+[wildcard]
+enabled = true
+
+[debug]
+placement_trace = false      # true = ~/Library/Logs/Zonepad/placement.log (창 제목 없음)
+
 [presets.q]
 name = "sixths"
-grid = ["1 2 5",
-        "3 4 6"]
+grid = ["123",
+        "qwe"]
 
 [presets.w]
 name = "main-left"
@@ -122,7 +156,10 @@ grid = ["1 1 2",
 
 - `merge_release_grace_ms`: 손가락을 한꺼번에 뗄 때의 순서 차이 보정
 - `reserved`: `doctor`가 prefix · `[focus]` 키와 대조
-- 격자 검증: 각 번호의 칸이 직사각형, 번호 1–9, 위반 시 그 프리셋만 거부
+- 격자 글자: `1 2 3 q w e a s d` (= 칸 1–9) · 숫자 `4`–`9` 도 같은 칸 · 공백 없는 줄 `"123"` 은 한 글자 = 한 칸
+- 격자 검증: 각 구역의 칸이 직사각형이 아니거나 읽을 수 없는 격자 = 그 프리셋만 제거 (경고)
+- 한 격자에 같은 칸을 두 글자로 (예: `4` 와 `q`) 쓰면 설정 오류 (줄 번호) — 직전 설정 유지
+- 6분할 즐겨찾기가 있고 격자가 기본값이면 경고 `favorites: q zones follow 123/qwe since v1.1` (자동 변환 없음)
 - 선택 항목 `cols` · `rows`: 열 · 행 비율 (생략 시 균등)
 - prefix 문법: `modifier+키` chord만
 - prefix · `[focus]` chord 는 `ctrl` · `alt` · `cmd` 중 하나 이상 필요 — `shift+a` 처럼 shift 만 쓰면 일반 입력을 가로채므로 설정 오류(줄 번호)
@@ -140,28 +177,28 @@ grid = ["1 1 2",
 - animation 중 다음 prefix · focus · CLI 요청은 기다리지 않음 — 진행 중 animation 을 최종 상태로 즉시 끝내고 처리
 - 기본값은 Ghostty · VS Code · Brave에서 `ghost`와 `live`를 비교한 뒤 사용자가 결정 (설계 §5.10)
 
-## 11. yabai · skhd 병행 시험 (사용자 실행, 설계 §7.4)
+## 11. yabai · skhd 제거 (설계 §16.1)
 
-- 1단계 중지만 수행: `yabai --stop-service` · `skhd --stop-service`
-- 되돌리기: `yabai --start-service` · `skhd --start-service`
-- 2단계: 아래 인수 시험 3개 경로 확인
-- 3단계: skhdrc의 yabai 줄 정리 — `alt+c` · `alt+b` 앱 실행 2줄 유지 여부 결정
-- 4단계: yabai 삭제 · sudoers의 `yabai --load-sa` 항목 제거 · SIP 원복
-- 3 · 4단계는 삭제라서 사용자가 직접 실행, agent가 대신하지 않음
-- 병행 중 skhd의 `alt+hjkl`과 겹치면 `[focus]` 표를 지운 설정으로 시험
+- 이 Mac 에서 executor 가 수행 완료: 서비스 등록 해제 · Homebrew 삭제 · 설정 파일 백업 후 삭제 (백업 `~/.config/zonepad/backup/yabai-skhd-20261202/`)
+- 사용자 수행 (root 비밀번호 · Recovery 필요, agent 가 대신하지 않음)
+  - `sudo rm /private/etc/sudoers.d/yabai`
+  - `sudo rm -rf /Library/ScriptingAdditions/yabai.osax`
+  - `sudo nvram -d boot-args`
+  - 시스템 설정 → 손쉬운 사용 목록에서 yabai · skhd 항목 삭제
+  - Recovery 에서 `csrutil enable` (SIP 원복)
 
 ## 12. 인수 시험 — 실행 경로 3개 (설계 §8.1)
 
 - [ ] 1. 배치: prefix → 모니터 번호 → 프리셋 → 구역으로 focus된 창이 3개 모니터의 지정 구역에 놓임
   - [ ] 4분할 1+2 허용
   - [ ] 4분할 1+3 허용
-  - [ ] 4분할 1+4 거부
-  - [ ] 6분할 1+2+3+4 큰 구역
-- [ ] 2. 관찰: prefix 2회로 3개 모니터에 번호 표시
+  - [ ] 4분할 1+4 = 전체 (감싸는 직사각형)
+  - [ ] 6분할 `1+w` = 왼쪽 2/3 · `w+3` = 오른쪽 2/3
+- [ ] 2. 관찰: prefix 1회로 3개 모니터에 번호 표시 (`show_on_prefix = false` 이면 2회)
   - [ ] 이어서 번호를 누르면 1번 경로로 연결
   - [ ] `esc`로 취소
   - [ ] 무입력(timeout)으로 취소
-- [ ] 3. yabai 없는 운용: yabai · skhd 중지 상태에서 방향 focus와 배치만으로 창 전환 · 이동
+- [ ] 3. yabai 없는 운용: yabai · skhd 제거 상태에서 방향 focus와 배치만으로 창 전환 · 이동
   - [ ] 재로그인 후 자동 시작 (Start at login을 켠 경우)
 - 판정: 자동 시험과 별도로 사용자가 직접 확인한 뒤에만 완료
 
@@ -170,6 +207,8 @@ grid = ["1 1 2",
 - [ ] prefix `alt+tab` 2회 입력(alt 를 떼었다 다시 누르는 경우 포함)이 Claude desktop Quick Entry 단축키 「alt 두 번 tap」을 함께 띄우지 않는지 — 겹치면 `prefix` 변경
 - [ ] 다른 앱 창으로 focus 이동(`alt+h/j/k/l` · 프리셋 단계 `enter`) 시 그 앱이 실제로 앞으로 오는지
 - [ ] `~/.local/bin/zonepad` symlink 를 인자 없이 실행했을 때 help 출력인지 앱 모드인지 확인
+- [ ] 모니터 번호 화면에서 `alt` 를 누른 채 `tab` 으로 커서를 옮기고 `alt` 를 놓으면 그 모니터의 프리셋 화면이 뜨는지 (flagsChanged 경로)
+- [ ] menu bar 「배치 구역 고정」 check 표시와 `zonepad pin status` 가 같은지
 - [ ] 미리보기 판이 구역 번호 · 경계선을 가리지 않는지, 판 → 창 이동이 이어져 보이는지 (`ghost` · `live`)
 
 ## 13. 알려진 한계

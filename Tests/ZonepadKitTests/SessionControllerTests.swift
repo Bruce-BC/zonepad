@@ -296,7 +296,45 @@ final class SessionControllerTests: XCTestCase {
                        .keyDown(KeyStroke(key: .digit1, modifiers: [], isRepeat: true), at: 6))
         XCTAssertEqual(EventTapController.inputEvent(type: .keyUp, keyCode: 18, flags: flags, autorepeat: 0, at: 7),
                        .keyUp(.digit1, at: 7))
-        XCTAssertNil(EventTapController.inputEvent(type: .flagsChanged, keyCode: 58, flags: flags, autorepeat: 0, at: 8))
+    }
+
+    func testFlagsChangedMapsToModifiersEventNotSwallowed() {
+        // option down (0x80000 + left-option device bit 0x20), then everything released
+        let optionDown = CGEventFlags(rawValue: 0x80000 | 0x20 | 0x100)
+        XCTAssertEqual(EventTapController.inputEvent(type: .flagsChanged, keyCode: 58, flags: optionDown, autorepeat: 0, at: 8),
+                       .modifiers(.option, at: 8))
+        XCTAssertEqual(EventTapController.inputEvent(type: .flagsChanged, keyCode: 58, flags: CGEventFlags(rawValue: 0x100),
+                                                     autorepeat: 0, at: 9),
+                       .modifiers([], at: 9))
+        // the handler sees the event, but a flagsChanged is never swallowed even when the handler says so
+        var seen: [InputEvent] = []
+        let swallowAll: (InputEvent) -> Bool = { seen.append($0); return true }
+        XCTAssertFalse(EventTapController.route(type: .flagsChanged, keyCode: 58, flags: [], autorepeat: 0, at: 10,
+                                                handler: swallowAll))
+        XCTAssertEqual(seen, [.modifiers([], at: 10)])
+        XCTAssertTrue(EventTapController.route(type: .keyDown, keyCode: 18, flags: [], autorepeat: 0, at: 11,
+                                               handler: swallowAll), "key events still follow the handler")
+        XCTAssertFalse(EventTapController.route(type: .null, keyCode: 0, flags: [], autorepeat: 0, at: 12,
+                                                handler: swallowAll), "other types pass through untouched")
+        XCTAssertEqual(seen.count, 2)
+    }
+
+    func testAltReleaseThroughTheTapConfirmsTheTabMovedMonitorCursor() {
+        // §16.14 through the tap routing: alt+tab (prefix) → tab with alt held → alt released = monitor chosen
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        func route(_ type: CGEventType, _ code: Int64, _ flags: CGEventFlags) -> Bool {
+            now += 10
+            return EventTapController.route(type: type, keyCode: code, flags: flags, autorepeat: 0, at: now) { s.handle($0) }
+        }
+        let alt = CGEventFlags(rawValue: 0x80000 | 0x20)
+        XCTAssertFalse(route(.flagsChanged, 58, alt), "alt down is passed on")
+        XCTAssertTrue(route(.keyDown, 48, alt)); _ = route(.keyUp, 48, alt)  // prefix: numbers
+        XCTAssertTrue(route(.keyDown, 48, alt)); _ = route(.keyUp, 48, alt)  // tab moves the cursor (alt held)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: 1))
+        XCTAssertFalse(route(.flagsChanged, 58, []), "alt release is passed on")
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets,
+                                             recent: .two, cursor: nil), "releasing alt confirmed monitor 1")
     }
 
     func testHandleOffMainUsesCachedCountAndSchedulesEffects() {

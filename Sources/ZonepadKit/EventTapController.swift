@@ -153,13 +153,23 @@ public final class EventTapController {
             onDisabled?()
             return Unmanaged.passUnretained(event)
         default:
-            let time = eventTime(event.timestamp)
-            guard let input = Self.inputEvent(
+            let swallow = Self.route(
                 type: type, keyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags,
-                autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat), at: time)
-            else { return Unmanaged.passUnretained(event) }
-            return handler(input) ? nil : Unmanaged.passUnretained(event)
+                autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat), at: eventTime(event.timestamp),
+                handler: handler)
+            return swallow ? nil : Unmanaged.passUnretained(event)
         }
+    }
+
+    /// Converts one tap event and hands it to `handler` (tap thread); true = swallow it. A flagsChanged reaches
+    /// the handler as `.modifiers` (e.g. alt released confirms a tab-moved monitor cursor, §16.14) but is never
+    /// swallowed, so other apps always see modifier state changes. Unconvertible events pass through untouched.
+    public static func route(type: CGEventType, keyCode: Int64, flags: CGEventFlags, autorepeat: Int64, at time: Millis,
+                             handler: (InputEvent) -> Bool) -> Bool {
+        guard let input = inputEvent(type: type, keyCode: keyCode, flags: flags, autorepeat: autorepeat, at: time)
+        else { return false }
+        let swallow = handler(input)
+        return type == .flagsChanged ? false : swallow
     }
 
     private func eventTime(_ t: UInt64) -> Millis {
@@ -169,8 +179,8 @@ public final class EventTapController {
         return r.millis
     }
 
-    /// keyDown/keyUp → `InputEvent` by keycode; modifiers from the device-independent bits only.
-    /// Other types (flagsChanged, …) are passed through untouched.
+    /// keyDown/keyUp → `InputEvent` by keycode, flagsChanged → `.modifiers` (the modifiers now held);
+    /// modifiers from the device-independent bits only. Other types give nil (passed through untouched).
     public static func inputEvent(type: CGEventType, keyCode: Int64, flags: CGEventFlags, autorepeat: Int64,
                                   at time: Millis) -> InputEvent? {
         guard keyCode >= 0, keyCode <= Int64(UInt16.max) else { return nil }
@@ -181,6 +191,8 @@ public final class EventTapController {
             return .keyDown(stroke, at: time)
         case .keyUp:
             return .keyUp(key, at: time)
+        case .flagsChanged:
+            return .modifiers(Modifiers(cocoaFlags: UInt(flags.rawValue)), at: time)
         default:
             return nil
         }

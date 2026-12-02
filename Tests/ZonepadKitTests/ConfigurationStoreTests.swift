@@ -200,4 +200,19 @@ final class ConfigurationStoreTests: XCTestCase {
         XCTAssertEqual(AppStatus(trusted: true, secureInput: false, configError: nil).kind, .normal)
         XCTAssertEqual(AppStatus.configErrorText(ConfigError(message: "x")), "config error")
     }
+
+    func testPinMenuItemTitleCheckAndToggle() {
+        let pins = PinStore()
+        var c = ZonepadConfiguration.defaults
+        XCTAssertEqual(MenuBarController.pinMenuTitle, "배치 구역 고정")
+        XCTAssertTrue(MenuBarController.pinMenuChecked(pins: pins, configuration: c), "config default on")
+        c.pinningEnabled = false
+        XCTAssertFalse(MenuBarController.pinMenuChecked(pins: pins, configuration: c), "follows the config")
+        MenuBarController.togglePins(pins, configuration: c)
+        XCTAssertEqual(pins.enabledOverride, true)
+        XCTAssertTrue(MenuBarController.pinMenuChecked(pins: pins, configuration: c), "override beats the config")
+        MenuBarController.togglePins(pins, configuration: c)
+        XCTAssertEqual(pins.enabledOverride, false)
+        XCTAssertFalse(MenuBarController.pinMenuChecked(pins: pins, configuration: c))
+    }
 }

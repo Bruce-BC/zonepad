@@ -39,10 +39,27 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private let onReload: () -> Void
     private let onOpenConfig: () -> Void
     private let onQuit: () -> Void
+    /// Whether placed-zone pins are on now (§16.6): config value unless the menu / CLI overrode it.
+    private let pinsEnabled: () -> Bool
+    private let onTogglePins: () -> Void
     private var status: AppStatus?
 
-    public init(onReload: @escaping () -> Void, onOpenConfig: @escaping () -> Void, onQuit: @escaping () -> Void) {
+    /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
+    public static let pinMenuTitle = "배치 구역 고정"
+
+    public static func pinMenuChecked(pins: PinStore, configuration: ZonepadConfiguration) -> Bool {
+        pins.isEnabled(configuration)
+    }
+
+    /// Flips the current state into `enabledOverride` (kept until the app restarts, like `zonepad pin on|off`).
+    public static func togglePins(_ pins: PinStore, configuration: ZonepadConfiguration) {
+        pins.enabledOverride = !pins.isEnabled(configuration)
+    }
+
+    public init(onReload: @escaping () -> Void, onOpenConfig: @escaping () -> Void, onQuit: @escaping () -> Void,
+                pinsEnabled: @escaping () -> Bool = { false }, onTogglePins: @escaping () -> Void = {}) {
         self.onReload = onReload; self.onOpenConfig = onOpenConfig; self.onQuit = onQuit
+        self.pinsEnabled = pinsEnabled; self.onTogglePins = onTogglePins
         super.init()
         menu.delegate = self
         item.menu = menu
@@ -80,6 +97,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let login = action("Start at Login", #selector(toggleLogin))
         login.state = LoginItem.isEnabled ? .on : .off
         menu.addItem(login)
+        let pins = action(Self.pinMenuTitle, #selector(togglePins))
+        pins.state = pinsEnabled() ? .on : .off
+        menu.addItem(pins)
         menu.addItem(.separator())
         menu.addItem(action("Quit zonepad", #selector(quit)))
     }
@@ -93,6 +113,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func reload() { onReload() }
     @objc private func openConfig() { onOpenConfig() }
     @objc private func quit() { onQuit() }
+    @objc private func togglePins() { onTogglePins() }
 
     @objc private func toggleLogin() {
         if let message = LoginItem.setEnabled(!LoginItem.isEnabled) {

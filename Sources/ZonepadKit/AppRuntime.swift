@@ -101,7 +101,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         menu = MenuBarController(onReload: { [weak self] in self?.store.reload() },
                                  onOpenConfig: { [weak self] in self?.openConfig() },
-                                 onQuit: { NSApp.terminate(nil) })
+                                 onQuit: { NSApp.terminate(nil) },
+                                 pinsEnabled: { [weak self] in
+                                     guard let service = self?.service else { return false }
+                                     return MenuBarController.pinMenuChecked(pins: service.pins,
+                                                                             configuration: service.configuration)
+                                 },
+                                 onTogglePins: { [weak self] in
+                                     guard let service = self?.service else { return }
+                                     MenuBarController.togglePins(service.pins, configuration: service.configuration)
+                                 })
         commands = makeCommandHandler()
         store.startWatching()
         // §16.19 ZP-48 step 0: Space changes are logged for placements in flight when `[debug] placement_trace` is on
