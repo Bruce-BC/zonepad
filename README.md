@@ -17,13 +17,13 @@
 - 서명 identity: 환경변수 `ZONEPAD_SIGN_IDENTITY` → 없으면 keychain의 `zonepad-dev` → 없으면 ad-hoc(`-`)
 - ad-hoc 서명은 빌드마다 손쉬운 사용 권한 재승인이 필요
 - 점검: `scripts/check-bundle.sh dist/Zonepad.app` (Info.plist 값 · 실행 권한 · `codesign --verify` · `--help` 종료 코드)
-- 인자 없이 묶음 안 실행 파일을 실행하면 menu bar 앱, 인자가 있으면 CLI client
+- 묶음 안 실행 파일: 인자 없음 또는 Launch Services · Xcode 가 붙이는 인자(`-psn_*`, `-NS<Key> <값>`)만 있으면 menu bar 앱, 그 밖의 인자는 CLI client
 
 ## 3. 자체 서명 인증서 (사용자 실행)
 
 - 설계 §7.5 개입 1에 해당
 - `scripts/create-dev-certificate.sh` — `--yes` 없이는 할 일만 출력하고 아무것도 만들지 않음
-- `scripts/create-dev-certificate.sh --yes` — openssl로 `CN=zonepad-dev` 키·인증서(codeSigning, 10년) 생성 후 login keychain에 `security import ... -T /usr/bin/codesign`
+- `scripts/create-dev-certificate.sh --yes` — `/usr/bin/openssl`(시스템 LibreSSL, PATH 의 OpenSSL 3 는 `security import` 가 못 읽는 PKCS#12 를 만듦)로 `CN=zonepad-dev` 키·인증서(codeSigning, 10년) 생성 후 login keychain에 `security import ... -T /usr/bin/codesign`
 - 목록에 안 나오면 Keychain Access에서 `zonepad-dev` → 신뢰 → 코드 서명 「항상 신뢰」로 지정
 - 같은 identity와 같은 bundle ID(`dev.zonepad.Zonepad`)를 유지하면 재빌드 후에도 손쉬운 사용 승인이 유지된다는 보고가 있음 — 미검증(개발자 보고만, 설계 §7.3)
 - 인증서 생성 뒤 `scripts/build-app.sh`를 다시 실행해 서명 변경
@@ -31,6 +31,7 @@
 ## 4. 설치 (사용자 실행)
 
 - `scripts/install-local.sh --dry-run` — 계획된 경로만 출력
+- 모르는 인자(예: `--dryrun` 오타)는 아무것도 하지 않고 종료 코드 64
 - `scripts/install-local.sh` — `dist/Zonepad.app` → `~/Applications/Zonepad.app` 복사, `~/.local/bin/zonepad` symlink 생성
 - 실행 중이면 먼저 `zonepad quit`
 - `~/.local/bin`이 PATH에 있어야 `zonepad` 명령 사용 가능
@@ -66,9 +67,14 @@
 - prefix(기본 `alt+tab`) 2회 = 모니터 번호 표시
 - prefix + 번호 = 모니터 결정
 - 프리셋 키: `1 2 3 q w e a s d`
+- 모니터 번호 `0` = 지금 창이 있는 모니터
+- 프리셋 단계에서 `enter` = 그 모니터의 맨 앞 창으로 focus 이동 (배치 없음)
 - 구역 키: `1`–`9`, 첫 번째로 누른 키가 기준, 손가락을 모두 떼면 배치
+- 구역을 누르는 동안 창이 놓일 자리에 반투명 미리보기 판 표시
 - 4분할 `12/34`: 1+2 · 1+3 허용, 1+4 거부 / 6분할 `125/346`: 1234 큰 구역
+- `backspace` = 한 단계 뒤로 (구역 → 프리셋 고르기, 프리셋 · 관찰 → prefix 한 번 누른 대기, 대기에서 다시 누르면 취소)
 - `esc` 또는 `modal_timeout_ms` 경과 시 취소
+- 평소(session 밖) 방향 focus: `alt+h` 서 · `alt+j` 남 · `alt+k` 북 · `alt+l` 동 (`[focus]` 표로 변경)
 
 ## 9. 설정 `~/.config/zonepad/config.toml`
 
@@ -122,9 +128,12 @@ grid = ["1 1 2",
 ## 10. animation 방식
 
 - `ghost`: 반투명 판이 목표 구역으로 spring 이동, 실제 창은 끝에 한 번 이동 (기본값 제안)
-- `live`: 실제 창을 주사율에 맞춰 조금씩 이동
-- `none`: 즉시 이동, 전체 흐름이 animation 없이 동작
-- 구현은 Task 9에서 도착 — 현재 빌드에서는 `none`과 같은 즉시 이동만 기대
+  - 구역 선택 중의 미리보기 판과 같은 판 — 손가락을 떼면 판이 있는 자리에서 출발, 이미 목표에 있으면 창만 즉시 이동 후 판 fade
+- `live`: 실제 창을 주사율에 맞춰 조금씩 이동, 미리보기 판은 fade
+- `none`: 즉시 이동, 전체 흐름이 animation 없이 동작 — 미리보기 판은 spring 없이 표시, 배치 때 즉시 숨김
+- macOS 「동작 줄이기」: 창 이동은 `none`, overlay 는 fade 만
+- `overlay_delay_ms` 안에 입력이 끝나면 overlay · 미리보기 판 없이 창 animation 만
+- animation 중 다음 prefix · focus · CLI 요청은 기다리지 않음 — 진행 중 animation 을 최종 상태로 즉시 끝내고 처리
 - 기본값은 Ghostty · VS Code · Brave에서 `ghost`와 `live`를 비교한 뒤 사용자가 결정 (설계 §5.10)
 
 ## 11. yabai · skhd 병행 시험 (사용자 실행, 설계 §7.4)
@@ -152,11 +161,18 @@ grid = ["1 1 2",
   - [ ] 재로그인 후 자동 시작 (Start at login을 켠 경우)
 - 판정: 자동 시험과 별도로 사용자가 직접 확인한 뒤에만 완료
 
+### 12.1 추가 기기 확인 (사람)
+
+- [ ] prefix `alt+tab` 2회 입력(alt 를 떼었다 다시 누르는 경우 포함)이 Claude desktop Quick Entry 단축키 「alt 두 번 tap」을 함께 띄우지 않는지 — 겹치면 `prefix` 변경
+- [ ] 다른 앱 창으로 focus 이동(`alt+h/j/k/l` · 프리셋 단계 `enter`) 시 그 앱이 실제로 앞으로 오는지
+- [ ] `~/.local/bin/zonepad` symlink 를 인자 없이 실행했을 때 help 출력인지 앱 모드인지 확인
+- [ ] 미리보기 판이 구역 번호 · 경계선을 가리지 않는지, 판 → 창 이동이 이어져 보이는지 (`ghost` · `live`)
+
 ## 13. 알려진 한계
 
 - Secure Input(암호 입력란 등) 동안 키 가로채기가 막힘 — menu bar에 표시
 - 손쉬운 사용 권한을 끄기 전에 앱을 먼저 종료
 - `alt+tab`은 AltTab · AeroSpace의 기본값 — 설치하면 `prefix` 변경 필요
 - 키 timestamp 단위(mach tick 또는 nanosecond) 확인은 첫 실행 때 자동 보정
-- 다른 앱 창으로의 focus 이동은 macOS가 activation을 무시하면 올라오지 않을 수 있음 — 보이면 보고
+- 다른 앱 창으로의 focus 이동: AX `kAXFrontmostAttribute` 설정 + raise, `NSRunningApplication.activate()` 는 보조 — 그래도 앱이 올라오지 않으면 보고
 - 로그인 시 자동 시작 · 실제 menu bar 표시 · 권한 상실 시 해제 동작은 앱 실행 전이라 미검증
