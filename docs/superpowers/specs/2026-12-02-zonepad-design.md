@@ -1692,3 +1692,99 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 - 시험: (A) fake AX tree 로 썸네일 → label 배정 · AXPress 실패 대체 · 펼침 대기 시간 초과 → 단계 C · (C) 배치 규칙 (겹침 없음 · 상대 위치 순서 유지) · 원근 띠 geometry · 권한 거절 → 아이콘 카드
 - 실기: macOS 판 (설치 기기) 에서 S-MC 결과 · 3개 모니터에서 label 위치가 썸네일과 맞는지
+
+## 21. 오류 코드 · log · 버그 보고 (ZP-70번대, 2026-12-02 사용자 지시)
+
+- 사용자 요구: 예기치 못한 종료 · 오동작이 생기면 오류 코드 · log 파일을 확인해 git (GitHub issue) 에 올림 · 이용자가 버그를 보고할 수 있도록 GitHub issue 작성 가이드라인 [사용자]
+- 전제: 방문 통계 없음 (§19.6) · 자동 전송 없음 — 보고서는 사용자 기기에서 만들고 사용자가 직접 올림 [판정 — §19.6 과 같은 방향] · 소스 저장소 `Bruce-BC/zonepad` 는 비공개 (소스 전부 비공개 결정) [기록 확인 — `gh repo view` = PRIVATE]
+
+### 21.1 ZP-70 오류 코드 체계
+
+- 형식 `ZE` + 3자리 · 첫 자리 = 영역 · 요구사항 ID (`ZP-NN`) 와 구분되게 `ZE` 접두
+- 코드는 알림 · 메뉴 막대 상태 · `zonepad doctor` · CLI stderr · `--json` 의 `code` 필드 · log 에 같은 값으로 나옴
+- 한 번 쓴 코드는 뜻을 바꾸지 않음 · 없앤 코드는 번호를 다시 쓰지 않음 · 표 정본 = `Sources/ZonepadCore/ErrorCode.swift` (문서 표와 시험으로 대조)
+
+| 영역 | 범위 | 예 (초기 목록) |
+|---|---|---|
+| 권한 · AX | ZE1xx | ZE101 손쉬운 사용 권한 없음 · ZE102 AX 호출 시간 초과 · ZE103 대상 창 잡기 실패 (§16.21 C4) |
+| 입력 · event tap | ZE2xx | ZE201 event tap 이 시간 초과로 꺼짐 (자동 재개) · ZE202 tap 생성 실패 · ZE203 secure input 으로 키 못 받음 |
+| 배치 | ZE3xx | ZE301 배치 뒤 frame 이 목표와 다름 (재시도 3회 뒤) · ZE302 창 크기 변경 거부 · ZE303 전체 화면 해제 시간 초과 (§16.15) · ZE304 Space 변경 감지 |
+| 설정 | ZE4xx | ZE401 TOML 문법 · ZE402 값 범위 · ZE403 키 충돌 (prefix · focus-control · 다중) |
+| overlay · 모니터 | ZE5xx | ZE501 모니터 구성 변경 중 세션 취소 · ZE502 Mission Control AX tree 안정 시간 초과 (§20.2 → 단계 C) |
+| 라이선스 | ZE6xx | ZE601 키 형식 · ZE602 서명 불일치 · ZE603 기기 수 초과 · ZE604 체험 종료 (§18) |
+| CLI · socket | ZE7xx | ZE701 앱 실행 중 아님 · ZE702 사용법 오류 · ZE703 socket 입출력 · ZE704 응답 형식 오류 · ZE705 응답 시간 초과 |
+| 비정상 종료 · 내부 | ZE9xx | ZE901 지난 실행이 비정상 종료 · ZE902 main thread 2 초 이상 멈춤 · ZE999 분류 안 된 내부 오류 |
+
+- CLI 종료 코드는 그대로 유지 (호출자 보존): 0 성공 · 1 요청 실패 · 2 앱 실행 중 아님 (ZE701) · 64 사용법 (ZE702) · stderr 첫 줄 형식 `zonepad: ZE701 app is not running`
+- 거절 경고음 (`RejectReason`) 은 오류가 아님 → 코드 없음 · log 에도 남기지 않음 (정상 입력 실수)
+
+### 21.2 ZP-71 앱 log
+
+- 경로 `~/Library/Logs/Zonepad/zonepad.log` · 같은 내용을 unified log (`os.Logger`, subsystem `app.zonepad`) 에도 → Console.app 에서 볼 수 있음
+- 줄 형식 `2026-12-02T23:10:04.512+09:00 ERROR ZE301 placement=42 target=1920x1080@0,0 actual=1910x1080@5,0 retries=3 build=f8858bf`
+- 수준: `ERROR` (코드 있음) · `WARN` (코드 있음, 자동 복구됨 — 예: ZE201) · `INFO` (시작 · 종료 · 설정 reload · 모니터 구성 변경 · build commit) · `DEBUG` 는 `[debug] log_level = "debug"` 일 때만
+- 남기지 않는 것: 창 제목 · 키 입력 내용 (세션 밖 입력은 받지도 않음 · 세션 안도 단계 이름만) · 라이선스 키 · 이메일 · 홈 경로는 `~` 로
+- 회전: 1 MB 넘으면 `zonepad.log.1` … `.3` 까지 · 그 이상 삭제 · `placement.log` (§16.21, debug 전용) 도 같은 회전 규칙
+
+### 21.3 ZP-72 비정상 종료 · 멈춤 감지
+
+- 실행 표시 파일 `~/Library/Application Support/Zonepad/running.json` (pid · build commit · 시작 시각) — 시작 때 씀 · 정상 종료 (메뉴 종료 · `zonepad quit` · 로그아웃) 때 지움
+- 다음 시작 때 파일이 남아 있음 = 지난 실행 비정상 종료 → ZE901 기록 · `~/Library/Logs/DiagnosticReports/` 에서 그 시작 시각 뒤의 `zonepad*.ips` · `Zonepad*.ips` 를 찾아 경로만 기록
+- 알림 1회: 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901) — 보고서 만들기」 · 버튼 = §21.4 보고서 · 무시하면 다시 묻지 않음 (다음 비정상 종료 때 다시)
+- `zonepad doctor` 줄: `last_exit: abnormal 2026-12-02T23:01 (ZE901, crash report: found)` 또는 `last_exit: clean`
+- 앱 안 crash handler (signal 가로채기) 는 넣지 않음 [판정 — signal 안에서 안전하게 할 수 있는 일이 거의 없음 · macOS crash report (.ips) 가 이미 stack 을 남김]
+- 멈춤 감지: event tap thread 가 1 초마다 main thread 응답 확인 · 2 초 넘게 응답 없으면 ZE902 를 tap thread 에서 기록 (main 을 기다리지 않음) · 응답이 돌아오면 멈춘 시간 기록
+- 오동작 (종료 아님 · 예: 배치 어긋남) 은 해당 영역 코드로 log 에 남고, 사용자가 이상하다고 느끼면 §21.4 보고서로 묶음
+
+### 21.4 ZP-73 보고서 묶음 `zonepad report`
+
+- 진입: CLI `zonepad report [--out <dir>] [--since <24h|7d>]` · 메뉴 막대 「버그 보고…」 · ZE901 알림 버튼 — 셋 다 같은 동작
+- 결과: `~/Library/Logs/Zonepad/reports/zonepad-report-<build>-<YYYYMMDDTHHMMSS>.zip` 만들고 Finder 에서 그 파일 선택 상태로 보여 줌
+- 내용
+
+| 파일 | 내용 | 가림 처리 |
+|---|---|---|
+| `summary.md` | build commit · 앱 판 · macOS 판 · 기종 (arm64/x86_64) · 모니터 수와 크기 · 배율 · 배치 순서 · 최근 오류 코드 상위 10개 (건수) · issue 본문 초안 | 모니터 이름 빼고 크기만 |
+| `doctor.txt` | `zonepad doctor` 출력 그대로 | 홈 경로 → `~` |
+| `zonepad.log` | `--since` 기간 (기본 24시간) | 이미 §21.2 규칙으로 기록됨 · 한 번 더 이메일 · 키 형식 패턴 가림 |
+| `placement.log` | 있으면 같은 기간 | 같음 |
+| `config.toml` | 사용자 설정 | `[license]` 값 · 이메일 → `<redacted>` |
+| `crash/*.ips` | §21.3 에서 찾은 crash report (최근 3개) | 사용자 이름 경로 → `~` |
+
+- 네트워크 전송 없음 · 자동 업로드 없음 · zip 안 파일 목록을 끝에 출력 (사용자가 올리기 전 확인)
+- 보고서 만들기 실패 (디스크 · 권한) 는 그 사유를 출력하고 종료 코드 1 · 일부 파일만 실패하면 `summary.md` 에 빠진 파일 표시
+
+### 21.5 ZP-74 GitHub issue 작성 가이드라인
+
+- 문서 `docs/BUG_REPORTING.md` (한국어 · English 짧게 둘 다) · 매뉴얼 `docs/MANUAL.md` 「문제가 생겼을 때」 절에서 연결 · 홈페이지 (§19) 바닥글에 「버그 보고」 링크
+- 보고 순서
+  1. 같은 오류 코드 · 증상의 issue 가 있는지 검색 (있으면 그 issue 에 댓글 + 보고서)
+  2. `zonepad report` (또는 메뉴 「버그 보고…」) 로 zip 만들기
+  3. zip 안 파일을 열어 남에게 보이기 싫은 내용이 없는지 확인
+  4. 「버그 보고」 양식으로 새 issue · zip 을 끌어다 놓아 첨부
+- 제목 형식 `[ZE301] 4분할 배치가 구역보다 5px 어긋남 — Brave` · 오류 코드가 없으면 `[no-code] …`
+- 본문 필수 항목: 무엇을 했는지 (누른 키 순서, 예: `alt+tab` → `2` → `q` → `1`) · 기대한 결과 · 실제 결과 · 매번 / 가끔 · 오류 코드 · build (`zonepad doctor` 첫 줄) · macOS 판 · 모니터 구성 · 관련 앱 (예: Brave · ego lite) · 화면 녹화 (선택)
+- 하지 말 것: 라이선스 키 · 주문 번호 · 이메일을 본문에 쓰지 않음 (라이선스 문제는 결제 업체 portal · §18.10) · issue 하나에 버그 하나
+- 메뉴 「버그 보고…」 는 zip 을 만든 뒤 브라우저로 새 issue 화면을 엶 — 양식 이름 · 제목 · build · macOS 판 · 오류 코드를 URL query 로 미리 채움 (GitHub 이슈 양식의 field id query) · zip 첨부는 사용자가 끌어다 놓음 (URL 로 첨부 불가)
+- 양식 파일 `.github/ISSUE_TEMPLATE/bug_report.yml` (필수 field · 「zip 내용을 확인했음」 checkbox) · `config.yml` (빈 issue 끔 · 매뉴얼 문제 해결 절 링크) · 기능 요청은 `feature_request.yml` 따로
+- 응답 약속: best-effort · 기한 없음 (§19.12 짧은 유지 계획과 같은 문구) · 판매 문구에 응답 기한을 쓰지 않음
+
+### 21.6 ZP-75 issue 를 받을 공개 저장소 · 개발자 처리
+
+- 소스 저장소가 비공개라 구매자가 issue 를 쓸 수 없음 → 별도 공개 저장소 `Bruce-BC/zonepad-issues` (코드 없음 · README · 양식 · 가이드라인만) [제안 — 생성은 외부 공개 행위라 결정 필요]
+- 대안: 이메일 보고 (zip 첨부) — 개발자가 이메일을 받지 않는 방향 (§18.10 자동화 지시) 과 충돌 → 2순위
+- 개발자 처리 흐름: label `bug` · `needs-repro` · `area:placement` 등 영역 label (ZE 첫 자리와 같은 분류) · 재현되면 spec 항목 (`ZP-NN`) 과 시험을 추가하고 고친 commit 을 issue 에 연결해 닫음 · 같은 오류 코드 중복은 가장 오래된 issue 로 모음
+- 개발 중 오류도 같은 경로: 개발자가 실기에서 오류를 보면 `zonepad report` zip 을 비공개 소스 저장소 issue 에 올림 (내부 기록) · 공개 저장소에는 재현 · 고친 판만 댓글
+
+### 21.7 ZP-76 CI 실패 → issue 자동 작성
+
+- `.github/workflows/build-dmg.yml` 이 실패하면 비공개 소스 저장소에 issue 를 자동으로 씀 (`GITHUB_TOKEN`, `issues: write` 권한만 추가)
+- 제목 `[CI] build-dmg failed on <branch>` · 본문 = 실행 링크 · commit · 실패한 step 이름 · 마지막 log 50줄
+- 같은 branch 에 열린 같은 제목 issue 가 있으면 새로 만들지 않고 댓글 · 다음 성공 실행이 그 issue 를 닫음
+- 공개 issue 저장소에는 쓰지 않음
+
+### 21.8 시험 · 완료 기준
+
+- 시험: 오류 코드 표 = 문서 표 (중복 번호 없음 · 영역 범위 안) · CLI stderr 첫 줄에 코드 · `--json` 에 `code` · 종료 코드 0/1/2/64 유지 · log 회전 (1 MB × 3) · log 에 창 제목이 들어가지 않음 (fake 창 제목을 넣고 grep) · 실행 표시 파일이 남은 채 시작 → ZE901 + doctor `last_exit: abnormal` · 정상 종료 뒤 → `clean` · 보고서 zip 안 파일 목록 · 가림 처리 (fake 라이선스 키 · 이메일 · 홈 경로) · issue URL query 인코딩
+- 실기: 앱을 `kill -9` 로 끈 뒤 다시 실행 → 알림 · 보고서 zip 에 .ips 포함 여부 (crash 가 아니면 .ips 없음이 정상) · 메뉴 「버그 보고…」 → Finder · 브라우저 양식 미리 채움 확인
+- 완료 판정: §21.6 공개 저장소 결정 뒤 양식 URL 확정 · 그 전에는 양식 파일과 가이드라인을 소스 저장소에 두고 메뉴 링크는 「예정」
