@@ -1904,6 +1904,25 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 권한: 손쉬운 사용만 (이미 있음) · 듣기 전용 tap 이라 입력 모니터링 권한 추가 요청 없음 [확인 필요 — 실기에서 권한 창이 뜨는지]
 - 키보드만으로 끝까지: 모드 전환 · 고정 풀기 모두 키보드 경로 있음 (메뉴 막대는 키보드로 열 수 있음 · CLI · 단축키)
 
+### 23.5 ZP-84 모드별 메뉴 막대 아이콘 (2026-12-02 사용자 지시)
+
+- 사용자 요구 [사용자]: 각 모드에 맞게 상단바 아이콘 모양이 약간씩 바뀜
+- 원칙: 기본 모양 (지금 `rectangle.split.2x2`, §19.4 아이콘 확정 뒤 그 단색 template) 은 그대로 두고 오른쪽 아래 작은 표시 (badge) 만 더함 → 한눈에 같은 앱 · 모드만 다름 · 단색 template 이미지 (밝은 · 어두운 메뉴 막대 자동) · 18 pt
+
+| 상태 | 아이콘 [제안] | 메뉴 첫 줄 문구 |
+|---|---|---|
+| 일반 | 기본 모양만 | Mode: Normal |
+| 마그넷 | 기본 + 자석 표시 (말굽 모양, SF Symbol `magnet` 축소 합성) | Mode: Magnet |
+| 고정 | 기본 + 자물쇠 표시 (`lock.fill` 축소 합성) | Mode: Locked |
+| 섞임 (모니터별 모드가 다름) | 기본 + 작은 점 2개 · 메뉴에 모니터별 모드 나열 | Mode: Mixed (1: Magnet · 2: Normal …) |
+
+- 섞임 판정 대신 커서가 있는 모니터의 모드를 보여 주는 방식은 쓰지 않음 [판정 — 마우스 위치에 따라 아이콘이 계속 바뀌면 산만 · 키보드 전용 사용자는 커서 위치를 의식하지 않음]
+- 우선순위: 오류 상태가 모드보다 먼저 — 권한 없음 · Secure Input · 설정 오류 · 체험 종료 (§18.8) 는 지금처럼 그 아이콘 · 오류가 풀리면 모드 아이콘으로 복귀
+- 충돌 정리: 지금 Secure Input 아이콘이 `lock` 이라 고정 모드 자물쇠와 헷갈림 → Secure Input 은 `keyboard.badge.exclamationmark` (없으면 `exclamationmark.lock` 아닌 다른 경고 모양) 로 바꿈
+- 바뀌는 순간: 모드 전환 (설정 창 · 메뉴 · CLI · `mode_cycle`) 즉시 아이콘 교체 · `mode_cycle` 은 HUD 와 함께 · animation 없음 (메뉴 막대는 조용히)
+- 접근성: `accessibilityDescription` = 「zonepad — Magnet mode」 처럼 모드 포함 (VoiceOver)
+- 시험: 상태 → 아이콘 이름 · 설명 문자열 대응 (pure 함수 `MenuBarIcon.for(status:modes:)`) · 오류 우선 · 섞임 · Secure Input 이 고정과 다른 모양 · 렌더해 보고 판단 (밝은 · 어두운 메뉴 막대 18 pt PNG)
+
 ## 24. 설정 창 — config 문서 대신 GUI (ZP-85번대, 2026-12-02 사용자 지시)
 
 - 사용자 요구 [사용자]: config 문서를 열게 하지 말고 GUI 로 여러 option 을 조작
