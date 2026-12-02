@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import ZonepadCore
 @testable import ZonepadKit
@@ -393,4 +394,59 @@ final class AnimationCoordinatorTests: XCTestCase {
         delay.request(.observation(displays: [display]), delayMs: 0, showNow: false) { rendered.append($0) }
         XCTAssertEqual(rendered.count, 2, "no delay → immediate")
     }
+
+    // MARK: - final review minors
+
+    func testLiveSafetyNetFinishesWhenFramesStop() {
+        var now: TimeInterval = 100
+        let frames = FakeFrames()
+        var scheduled: [(delay: TimeInterval, work: () -> Void)] = []
+        let live = LiveWindowAnimator(durationMs: 250, clock: { now }, frames: frames,
+                                      after: { scheduled.append(($0, $1)) })
+        let c = AnimationCoordinator(mode: .live, motion: FakeMotion().settings, immediate: ImmediateMover(),
+                                     ghost: FakeAnimator(), live: live)
+        let w = FakeWindow(frame: a)
+        c.move(w, to: b, from: a)
+        XCTAssertEqual(scheduled.count, 1, "one deadline per run")
+        XCTAssertGreaterThan(scheduled[0].delay, 0.5 + 0.25 - 1e-9, "expected settle + 0.5 s")
+        XCTAssertLessThan(scheduled[0].delay, 2)
+        scheduled[0].work()  // no display frame ever arrived
+        XCTAssertEqual(w.setFrameCalls, [b], "the window still lands, once")
+        XCTAssertFalse(frames.running)
+
+        let w2 = FakeWindow(frame: a)
+        c.move(w2, to: b, from: a)
+        scheduled[0].work()  // an earlier run's deadline does not end this one
+        XCTAssertFalse(w2.touched)
+        XCTAssertTrue(frames.running)
+        now += 0.01
+        scheduled[1].work()
+        XCTAssertEqual(w2.setFrameCalls, [b])
+    }
+
+    func testOverlayHoleSpringRemovedWhenNextChangeDoesNotSpring() {
+        let v = OverlayHostView(frame: NSRect(x: 0, y: 0, width: 1920, height: 1080))
+        let style = OverlayStyle(configuration: .defaults)
+        func apply(_ s: OverlayScene, appearing: Bool = false, reduceMotion: Bool = false) {
+            v.apply(scene: s, displayID: display.id, displayFrame: display.frame, style: style, appearing: appearing,
+                    reduceMotion: reduceMotion, settling: 0.25, scale: 2)
+        }
+        apply(zonesScene(lit: []), appearing: true)
+        apply(zonesScene(lit: [1]))
+        XCTAssertNotNil(v.dim.animation(forKey: "hole.spring"), "press: the hole springs")
+        apply(zonesScene(lit: [1]))
+        XCTAssertNotNil(v.dim.animation(forKey: "hole.spring"), "same hole (e.g. a pending key): the spring is already heading there")
+        apply(zonesScene(lit: [1, 2]))
+        XCTAssertNotNil(v.dim.animation(forKey: "hole.spring"))
+        apply(.observation(displays: [display]))
+        XCTAssertNil(v.dim.animation(forKey: "hole.spring"), "crossfade: the old spring must not override the new path")
+        apply(zonesScene(lit: [1]), appearing: true)
+        apply(zonesScene(lit: [1, 2]))
+        apply(zonesScene(lit: []), appearing: true)  // shown again after a hide while the spring was in flight
+        XCTAssertNil(v.dim.animation(forKey: "hole.spring"), "appearing: the new path is set, not the stale spring's")
+        apply(zonesScene(lit: [1]))
+        apply(zonesScene(lit: [1, 2]), reduceMotion: true)
+        XCTAssertNil(v.dim.animation(forKey: "hole.spring"), "Reduce Motion crossfade")
+    }
 }
+

@@ -97,7 +97,7 @@ final class OverlayPanel: NSPanel {
 /// Layer-hosting view: `dim` (even-odd shape, the lock-on hole) under `content` (labels, borders, card).
 final class OverlayHostView: NSView {
     private let root = CALayer()
-    private let dim = CAShapeLayer()
+    let dim = CAShapeLayer()  // internal for tests
     private let content = CALayer()
     private let painter = OverlayPainter()
     private var state: OverlayPanelState?
@@ -136,6 +136,9 @@ final class OverlayHostView: NSView {
         content.bounds = root.bounds
         content.position = CGPoint(x: size.width / 2, y: size.height / 2)
         content.contentsScale = scale
+        // an in-flight spring would keep drawing its own end path over the new one; it may stay only when
+        // the hole is unchanged on a visible panel (it is already heading there), and a new spring replaces it
+        if plan.fadeIn || plan.hole == .crossfade || settling <= 0 { dim.removeAnimation(forKey: "hole.spring") }
         if plan.hole == .crossfade { dim.add(Self.crossfade(), forKey: "hole.fade") }
         if plan.labels == .fade { content.add(Self.crossfade(), forKey: "labels.fade") }
         dim.path = toPath

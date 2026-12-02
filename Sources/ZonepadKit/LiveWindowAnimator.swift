@@ -47,29 +47,46 @@ public final class LiveWindowAnimator: Animator {
     private let spring: Spring
     private let clock: () -> TimeInterval
     private let frames: FrameSource
+    private let after: (TimeInterval, @escaping () -> Void) -> Void
     private var run: Run?
+    private var token = 0
 
     private struct Run {
         let window: WindowPort
         let from: Rect, to: Rect
         let resizable: Bool
         let start: TimeInterval
+        let token: Int
         let completion: () -> Void
         var slowFrames = 0
     }
 
     public init(durationMs: Int, clock: @escaping () -> TimeInterval = { CACurrentMediaTime() },
-                frames: FrameSource = DisplayLinkFrameSource()) {
+                frames: FrameSource = DisplayLinkFrameSource(),
+                after: @escaping (TimeInterval, @escaping () -> Void) -> Void = LiveWindowAnimator.mainAfter) {
         self.spring = Spring(duration: max(Double(durationMs), 1) / 1000, bounce: 0)
         self.clock = clock
         self.frames = frames
+        self.after = after
+    }
+
+    public static func mainAfter(_ delay: TimeInterval, _ work: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     public func animate(window: WindowPort, from: Rect, to: Rect, completion: @escaping () -> Void) {
         finishNow()
-        run = Run(window: window, from: from, to: to, resizable: window.isResizable, start: clock(), completion: completion)
+        token += 1
+        let current = token
+        run = Run(window: window, from: from, to: to, resizable: window.isResizable, start: clock(), token: current,
+                  completion: completion)
         let started = frames.start(near: to) { [weak self] budget in self?.step(budget: budget) }
-        if !started { finishNow() }
+        if !started { finishNow(); return }
+        // safety net (as in ghost): the target is set even if the display link stops delivering frames
+        after(spring.settlingDuration + 0.5) { [weak self] in
+            guard let self, self.run?.token == current else { return }
+            self.finishNow()
+        }
     }
 
     public func finishNow() {
