@@ -1174,3 +1174,41 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
   3. 나중 확장: Setapp — v1 이 안정되고 사용자 후기가 쌓인 뒤 · SDK · 심사 · notarization 요구 여부 확인 후
   4. 하지 않음: Mac App Store (sandbox + Developer Program) · Homebrew 공식 cask (Gatekeeper 정책)
 - 예상 순수익 (Dodo, 해외 카드 기준): Lifetime $29 → 약 $27.0 · Standard $15 → 약 $13.6 · ($9.99/년 구독을 둘 경우 → 약 $8.9)
+
+### 19.11 기존 시장 · 경쟁 도구 (2026-12-02 subagent 조사)
+
+- 기준: GitHub README · 공식 page 일부 직접 확인 · 나머지 검색 요약 [미확인] · 출시일 대부분 미확인
+- 결론: zonepad 전체 흐름 (모니터 번호 → 프리셋 카드 → 구역 번호 → 누른 채 병합) 을 하는 도구는 찾지 못함 · 각 도구가 한 조각씩만 겹침
+
+| 도구 | 가격 | 방식 | 키보드만 끝까지 | 화면 번호로 모니터 선택 | 번호 붙은 프리셋 · 구역 overlay | 키로 병합 | SIP 끄기 | 규모 |
+|---|---|---|---|---|---|---|---|---|
+| GridTile (Hammerspoon + Karabiner) | 무료 | 격자 | 예 | 아니오 | 칸마다 글자 | 두 글자 = 감싸는 직사각형 | 아니오 | 별 0 · 다중 모니터 미시험 |
+| Moom 4.6 | $15 | 수동 + 사용자 배치 | 대부분 | 아니오 | 격자 overlay (번호 없음 [미확인]) | 아니오 | 아니오 | 상용 |
+| Rectangle | 무료 | 단축키 배치 | 단축키 | 다음 · 이전 모니터만 | 아니오 | 아니오 | 아니오 | 별 30.4k |
+| Loop | 무료 | 원형 메뉴 | 키 + 커서 방향 | 아니오 | 아니오 | 아니오 | 아니오 | 별 12.1k |
+| Raycast | 무료 · Pro 구독 | 명령 | 예 (명령) | 아니오 | 아니오 | 아니오 | 아니오 | 상용 |
+| yabai | 무료 | 자동 tiling | 예 (skhd) | 아니오 | 아니오 | 아니오 | 일부 기능 | 별 29.9k |
+| AeroSpace | 무료 | 자동 tiling (i3 형) | 예 | 아니오 | 아니오 | 아니오 | 아니오 | 별 24.0k |
+| Divvy · Tiley · WindowGrid | $13.99 · 무료 · 무료 | 격자 (마우스) | 아니오 | 아니오 | 격자 (번호 없음) | 끌기 | 아니오 | 작음 |
+| Homerow | $25 | UI 요소에 키 label | 예 | 아니오 | 창이 아닌 UI 요소 | — | 아니오 | 상용 |
+| PowerToys FancyZones | Windows 무료 | 구역 | 일부 | 아니오 | 구역 overlay | 아니오 | — | Mac 판 없음 |
+
+- 가장 가까운 3개: ① GridTile — 칸 label + 두 키 병합 (모니터 · 프리셋 단계 없음 · 외부 도구 2개 필요) ② Moom — 단축키 하나로 여는 키보드 palette · 사용자 저장 배치 (번호 프리셋 카드 · 모니터 번호 없음) ③ Rectangle · Loop · Raycast — 2 · 4 · 3 · 6분할 단축키 · 다음 모니터 (고르는 화면 없음)
+
+#### zonepad 만의 자리 (차별점)
+
+- 모든 모니터에 번호를 띄워 고르기 · 3×3 프리셋 카드 · 누른 채 병합 · 모니터 → 프리셋 → 구역 하나의 마우스 없는 경로 · tab 최근 분할 · tab 빈 모니터 · 구역 고정 · 키 label 창 선택 후 바로 배치 (focus-control) · SIP · Hammerspoon · Karabiner 불필요한 단일 앱 · ghost animation
+
+#### 뒤처지는 부분 (사용자가 기대할 수 있는 것) — 반영 여부는 결정 필요
+
+| 항목 | 가진 도구 | zonepad 대응 후보 |
+|---|---|---|
+| 동작별 단축키 한 번 (예: 왼쪽 절반) | Rectangle · Magnet | 설정으로 주소 단축키 (`alt+1` = `0.2.1`) — 즐겨찾기와 같은 엔진 |
+| 같은 키 반복으로 크기 순환 | Rectangle | 프리셋 화면에서 같은 키 반복 = 다음 크기 [후보] |
+| 앱별 배치 저장 · 모니터 바뀌면 복원 | Moom · Rectangle Pro | v2 후보 |
+| 자동 tiling · workspace | AeroSpace · yabai | 범위 밖 (수동 tiling 정체성 유지) |
+| 마우스 끌어 붙이기 · menu 동작 | 대부분 | 범위 밖 (키보드 전용이 목적) |
+| scripting · CLI | Rectangle · AeroSpace | 이미 있음 (`zonepad place` · `focus` · `list`) |
+| 오랜 안정성 · 후기 | 상용 도구 | 체험 7일 · 후기 수집 (§19.10) |
+
+- 시장 신호: 무료 도구 수요 큼 (Rectangle 30.4k · yabai 29.9k · AeroSpace 24.0k · Loop 12.1k) · 유료 키보드 격자 앱은 검증된 수요 없음 → 가격 · 홍보에서 「무료 대안과 무엇이 다른가」 를 첫 화면에 보여야 함
