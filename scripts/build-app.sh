@@ -9,7 +9,9 @@ DRY=0
 
 choose_identity() {
   if [ -n "${ZONEPAD_SIGN_IDENTITY:-}" ]; then echo "$ZONEPAD_SIGN_IDENTITY"; return; fi
-  if security find-identity -v -p codesigning 2>/dev/null | grep -q '"zonepad-dev"'; then echo "zonepad-dev"; else echo "-"; fi
+  # without -v: a self-signed zonepad-dev is listed as CSSMERR_TP_NOT_TRUSTED, yet codesign signs with it and the
+  # designated requirement (certificate leaf hash) stays the same across rebuilds, which is what the grant keys on
+  if security find-identity -p codesigning 2>/dev/null | grep -q '"zonepad-dev"'; then echo "zonepad-dev"; else echo "-"; fi
 }
 IDENTITY="$(choose_identity)"
 APP="dist/Zonepad.app"

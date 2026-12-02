@@ -29,8 +29,8 @@ This script will:
   2. import the key and certificate into the login keychain ($KEYCHAIN)
      with 'security import ... -T /usr/bin/codesign'
   3. delete the temporary directory
-Afterwards you may need to open Keychain Access, double-click "$NAME" and set
-Trust > Code Signing to "Always Trust" so that 'security find-identity -v -p codesigning' lists it.
+No trust setting is needed: 'security find-identity -p codesigning' lists it as CSSMERR_TP_NOT_TRUSTED,
+and scripts/build-app.sh still signs with it (designated requirement = certificate leaf hash).
 Keeping this identity and the bundle ID dev.zonepad.Zonepad is what is reported to let the
 Accessibility grant survive rebuilds (unverified, developer reports only).
 TXT
@@ -65,5 +65,4 @@ export ZONEPAD_P12_PASS="zonepad-$("$OPENSSL" rand -hex 8)"
 # 'security import' only takes the passphrase as an argument (-P); it protects nothing after this script
 security import "$TMP/id.p12" -k "$KEYCHAIN" -P "$ZONEPAD_P12_PASS" -T /usr/bin/codesign
 unset ZONEPAD_P12_PASS
-echo "imported $NAME. If it is not listed by 'security find-identity -v -p codesigning',"
-echo "trust it for Code Signing in Keychain Access (see above)."
+echo "imported $NAME. scripts/build-app.sh now signs with it (no trust setting needed)."

@@ -25,7 +25,7 @@
 - `scripts/create-dev-certificate.sh` — `--yes` 없이는 할 일만 출력하고 아무것도 만들지 않음
 - 모르는 인자는 사용법만 출력하고 종료 코드 64
 - `scripts/create-dev-certificate.sh --yes` — `/usr/bin/openssl`(시스템 LibreSSL, PATH 의 OpenSSL 3 는 `security import` 가 못 읽는 PKCS#12 를 만듦)로 `CN=zonepad-dev` 키·인증서(codeSigning, 10년) 생성 후 login keychain에 `security import ... -T /usr/bin/codesign`
-- 목록에 안 나오면 Keychain Access에서 `zonepad-dev` → 신뢰 → 코드 서명 「항상 신뢰」로 지정
+- 신뢰 설정 불필요: `security find-identity -p codesigning` 에 `CSSMERR_TP_NOT_TRUSTED` 로 나와도 `build-app.sh` 가 이 identity 로 서명 · 지정 요구사항은 `certificate leaf` hash 로 빌드마다 같음
 - 같은 identity와 같은 bundle ID(`dev.zonepad.Zonepad`)를 유지하면 재빌드 후에도 손쉬운 사용 승인이 유지된다는 보고가 있음 — 미검증(개발자 보고만, 설계 §7.3)
 - 인증서 생성 뒤 `scripts/build-app.sh`를 다시 실행해 서명 변경
 
