@@ -286,6 +286,7 @@ grid = ["123",
 | `zonepad doctor` | 권한 · 설정 · 단축키 충돌 · `prefix → overlay: N ms` · `wildcard: on\|off` |
 | `zonepad reload` · `zonepad quit` | 설정 다시 읽기 · 앱 종료 |
 
+- Mission Control 진단 (§20.2 spike): `zonepad debug mc-dump [--overlay] [--out <path>]` → Mission Control 을 잠시 열어 Dock AX tree · overlay 층을 기록하고 닫음 · 결과 `~/Library/Logs/Zonepad/mc-dump-*.json` · 같은 이름 `.txt` 요약 · 창 제목은 `--titles` 때만
 - 배치 진단 기록: `[debug] placement_trace = true` → 배치마다 시작 · 전체 화면 해제 확인 읽기 · 적용 frame · 0.2 · 0.5 · 1.0 초 뒤 frame · Space 전환 시각을 `~/Library/Logs/Zonepad/placement.log` 에 한 줄씩 · 창 제목은 기록 안 함 · 끄면 파일 안 만듦
 
 ## 17. menu bar

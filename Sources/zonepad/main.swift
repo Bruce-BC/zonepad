@@ -41,10 +41,16 @@ case .success(.version):
     exit(0)
 case .success(.runApp):
     runApp()
-case .success(.request(let request, let json)):
+case .success(.request(var request, let json)):
     let path = SocketTransport.defaultPath()
+    var timeout: Double = 5
+    if case .debugMissionControlDump(let options) = request {  // ZP-57 step 0: the app writes `--out`, so make it absolute
+        request = .debugMissionControlDump(options.resolvingOut(cwd: FileManager.default.currentDirectoryPath,
+                                                                home: NSHomeDirectory()))
+        timeout = CLIParser.lateReplyTimeout
+    }
     do {
-        let resp = try SocketTransport.send(request, path: path)
+        let resp = try SocketTransport.send(request, path: path, timeoutSeconds: timeout)
         print(json ? (resp.json ?? resp.message) : resp.message)
         exit(resp.ok ? 0 : 1)
     } catch {

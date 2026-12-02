@@ -32,6 +32,31 @@ final class CommandHandlerTests: XCTestCase {
                        "q  sixths  2 rows × 3 columns  zones 1 2 3 q w e")
     }
 
+    // ZP-57 step 0: `debug mc-dump` replies when the probe finishes; other requests reply at once
+    func testMissionControlDumpRepliesThroughTheProbe() {
+        let r = Rig()
+        var seen: MCDumpOptions?
+        var finish: ((ZonepadResponse) -> Void)?
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                               doctor: { ZonepadResponse(ok: true, message: "d") }, quit: {},
+                               missionControlDump: { o, done in seen = o; finish = done })
+        var replies: [ZonepadResponse] = []
+        h.handle(.debugMissionControlDump(MCDumpOptions(overlay: true)), reply: { replies.append($0) })
+        XCTAssertEqual(seen, MCDumpOptions(overlay: true))
+        XCTAssertTrue(replies.isEmpty, "no reply until the probe is done")
+        finish?(ZonepadResponse(ok: true, message: "summary"))
+        XCTAssertEqual(replies.map(\.message), ["summary"])
+
+        h.handle(.list(.presets), reply: { replies.append($0) })
+        XCTAssertEqual(replies.count, 2, "ordinary requests reply synchronously")
+
+        r.ax.trusted = false
+        h.handle(.debugMissionControlDump(MCDumpOptions()), reply: { replies.append($0) })
+        XCTAssertFalse(replies.last!.ok)
+        XCTAssertTrue(replies.last!.message.contains("Accessibility"))
+        XCTAssertFalse(r.handler().handle(.debugMissionControlDump(MCDumpOptions())).ok, "no probe wired → error, not a hang")
+    }
+
     func testHandlerBadAddress() {
         let r = Rig()
         let res = r.handler().handle(.place(address: "x", app: nil))

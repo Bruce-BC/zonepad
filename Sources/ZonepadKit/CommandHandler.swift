@@ -22,11 +22,30 @@ public final class CommandHandler {
     let quit: () -> Void
     /// Injected so tests never read `Bundle.main`; nil → `build: unknown`.
     let buildCommit: String?
+    /// ZP-57 step 0: runs `debug mc-dump` and calls back (on main) when done; nil = not wired.
+    let missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
-                doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil) {
+                doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
+                missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)? = nil) {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
         self.buildCommit = buildCommit
+        self.missionControlDump = missionControlDump
+    }
+
+    /// Requests that reply later (the probe waits for Mission Control); the socket answers them via `handle(_:reply:)`.
+    public static func repliesLater(_ request: ZonepadRequest) -> Bool {
+        if case .debugMissionControlDump = request { return true }
+        return false
+    }
+
+    /// Like `handle(_:)`, but `debug mc-dump` replies when its probe finishes instead of blocking main.
+    public func handle(_ request: ZonepadRequest, reply: @escaping (ZonepadResponse) -> Void) {
+        guard case .debugMissionControlDump(let options) = request, let probe = missionControlDump else {
+            reply(handle(request)); return
+        }
+        guard service.accessibility.isTrusted() else { reply(Self.notTrusted); return }
+        probe(options, reply)
     }
 
     /// §16.2 doctor line: the last prefix's event → first overlay frame committed. `delayedMs` > 0: the overlay
@@ -94,6 +113,8 @@ public final class CommandHandler {
         case .list(let kind):
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return list(kind)
+        case .debugMissionControlDump:  // answered by `handle(_:reply:)`; here only when no probe is wired
+            return ZonepadResponse(ok: false, message: "debug mc-dump is not available in this build")
         }
     }
 

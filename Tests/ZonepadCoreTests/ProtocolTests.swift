@@ -34,7 +34,8 @@ final class ProtocolTests: XCTestCase {
 
     func testRequestRoundTripsThroughJSON() throws {
         let all: [ZonepadRequest] = [.place(address: "1.3.12", app: nil), .place(address: "0.q.1", app: "Ghostty"),
-            .focusDirection(.north), .focusMonitor(3), .list(.monitors), .list(.presets), .list(.windows), .list(.favorites), .pin(.on), .pin(.off), .pin(.status), .pin(.clear), .reload, .doctor, .quit]
+            .focusDirection(.north), .focusMonitor(3), .list(.monitors), .list(.presets), .list(.windows), .list(.favorites), .pin(.on), .pin(.off), .pin(.status), .pin(.clear), .reload, .doctor, .quit,
+            .debugMissionControlDump(MCDumpOptions()), .debugMissionControlDump(MCDumpOptions(out: "/tmp/x.json", overlay: true, titles: true))]
         for r in all {
             let data = try JSONEncoder().encode(r)
             XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), r)
@@ -42,6 +43,28 @@ final class ProtocolTests: XCTestCase {
         let resp = ZonepadResponse(ok: false, message: "m", json: "{}")
         XCTAssertEqual(try JSONDecoder().decode(ZonepadResponse.self, from: JSONEncoder().encode(resp)), resp)
     }
+    // ZP-57 step 0: `zonepad debug mc-dump [--out <path>] [--overlay] [--titles]`
+    func testParsesDebugMCDump() throws {
+        XCTAssertEqual(try CLIParser.parse(["debug", "mc-dump"]).get(),
+                       .request(.debugMissionControlDump(MCDumpOptions(out: nil, overlay: false, titles: false)), json: false))
+        XCTAssertEqual(try CLIParser.parse(["debug", "mc-dump", "--overlay", "--out", "a.json", "--titles", "--json"]).get(),
+                       .request(.debugMissionControlDump(MCDumpOptions(out: "a.json", overlay: true, titles: true)), json: true))
+        for bad in [["debug"], ["debug", "nope"], ["debug", "mc-dump", "--out"], ["debug", "mc-dump", "--bogus"],
+                    ["debug", "mc-dump", "extra"], ["debug", "mc-dump", "--out", "--overlay"]] {
+            XCTAssertThrowsError(try CLIParser.parse(bad).get(), "\(bad)")
+        }
+        XCTAssertTrue(CLIParser.helpText.contains("debug mc-dump"))
+    }
+
+    func testDebugOutPathResolvesAgainstCLIDirectory() {
+        let o = MCDumpOptions(out: "dump.json")
+        XCTAssertEqual(o.resolvingOut(cwd: "/Users/u/work", home: "/Users/u").out, "/Users/u/work/dump.json")
+        XCTAssertEqual(MCDumpOptions(out: "~/x/d.json").resolvingOut(cwd: "/w", home: "/Users/u").out, "/Users/u/x/d.json")
+        XCTAssertEqual(MCDumpOptions(out: "/abs/d.json").resolvingOut(cwd: "/w", home: "/Users/u").out, "/abs/d.json")
+        XCTAssertEqual(MCDumpOptions(out: "../d.json").resolvingOut(cwd: "/w/sub", home: "/h").out, "/w/d.json")
+        XCTAssertNil(MCDumpOptions().resolvingOut(cwd: "/w", home: "/h").out)
+    }
+
     func testLaunchServicesArgumentsMeanAppMode() {
         XCTAssertTrue(CLIParser.isAppLaunch([]))
         XCTAssertTrue(CLIParser.isAppLaunch(["-psn_0_123456"]))

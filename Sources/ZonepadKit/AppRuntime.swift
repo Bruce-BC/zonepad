@@ -25,6 +25,24 @@ public enum AppRuntime {
 }
 
 /// Lets the socket thread reach the controller without keeping it alive.
+/// One reply handed from main to a waiting socket thread.
+private final class ReplyBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private let ready = DispatchSemaphore(value: 0)
+    private var value: ZonepadResponse?
+
+    func put(_ r: ZonepadResponse) {
+        lock.lock(); let first = value == nil; if first { value = r }; lock.unlock()
+        if first { ready.signal() }
+    }
+
+    func wait(seconds: TimeInterval) -> ZonepadResponse? {
+        guard ready.wait(timeout: .now() + seconds) == .success else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return value
+    }
+}
+
 private final class WeakBox<T: AnyObject>: @unchecked Sendable {
     weak var value: T?
     init(_ value: T) { self.value = value }
@@ -218,7 +236,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         let box = WeakBox(self)
         let path = SocketTransport.defaultPath()
         let l = SocketListener(path: path) { request in
-            DispatchQueue.main.sync { box.value?.commands?.handle(request) ?? Self.gone }
+            guard CommandHandler.repliesLater(request) else {
+                return DispatchQueue.main.sync { box.value?.commands?.handle(request) ?? Self.gone }
+            }
+            // ZP-57 step 0: the probe runs on main in steps; this socket thread waits for its reply
+            let result = ReplyBox()
+            DispatchQueue.main.async {
+                guard let commands = box.value?.commands else { result.put(Self.gone); return }
+                commands.handle(request) { result.put($0) }
+            }
+            return result.wait(seconds: Self.lateReplyTimeout)
+                ?? ZonepadResponse(ok: false, message: "timed out waiting for the app; see ~/Library/Logs/Zonepad/")
         }
         do {
             try l.start()
@@ -237,10 +265,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func makeCommandHandler() -> CommandHandler {
         CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
                        doctor: { [weak self] in self?.doctorResponse() ?? Self.gone },
-                       quit: { DispatchQueue.main.async { NSApp.terminate(nil) } }, buildCommit: BuildInfo.current)
+                       quit: { DispatchQueue.main.async { NSApp.terminate(nil) } }, buildCommit: BuildInfo.current,
+                       missionControlDump: { options, reply in
+                           MissionControlProbe.run(options: options, buildCommit: BuildInfo.current, completion: reply)
+                       })
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")
+    /// Under the CLI's own wait for `debug` requests (`CLIParser.lateReplyTimeout`).
+    private static let lateReplyTimeout: TimeInterval = 25
 
     private func reloadResponse() -> ZonepadResponse {
         switch store.reload() {

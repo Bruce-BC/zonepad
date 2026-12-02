@@ -4,6 +4,29 @@ public enum ListKind: String, Codable, Sendable { case monitors, presets, window
 
 public enum PinCommand: String, Codable, Sendable { case on, off, status, clear }
 
+/// ZP-57 step 0: options for `zonepad debug mc-dump`. `out` nil = the app's default log path.
+public struct MCDumpOptions: Codable, Equatable, Sendable {
+    public var out: String?
+    public var overlay: Bool
+    public var titles: Bool
+    public init(out: String? = nil, overlay: Bool = false, titles: Bool = false) {
+        self.out = out; self.overlay = overlay; self.titles = titles
+    }
+
+    /// The app runs with its own working directory, so the CLI makes `out` absolute first (`~` = home).
+    public func resolvingOut(cwd: String, home: String) -> MCDumpOptions {
+        guard let p = out else { return self }
+        var r = self
+        let full: String
+        if p == "~" { full = home }
+        else if p.hasPrefix("~/") { full = (home as NSString).appendingPathComponent(String(p.dropFirst(2))) }
+        else if p.hasPrefix("/") { full = p }
+        else { full = (cwd as NSString).appendingPathComponent(p) }
+        r.out = (full as NSString).standardizingPath
+        return r
+    }
+}
+
 public enum ZonepadRequest: Codable, Equatable, Sendable {
     case place(address: String, app: String?)
     case focusDirection(Direction)
@@ -13,6 +36,7 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case reload
     case doctor
     case quit
+    case debugMissionControlDump(MCDumpOptions)
 }
 
 public struct ZonepadResponse: Codable, Equatable, Sendable {
@@ -35,6 +59,8 @@ public struct CLIUsageError: Error, Equatable {
 }
 
 public enum CLIParser {
+    /// How long the CLI waits for a `debug` reply (the app opens and closes Mission Control first).
+    public static let lateReplyTimeout: Double = 30
     public static let helpText = """
     usage: zonepad <command> [options]
 
@@ -49,6 +75,9 @@ public enum CLIParser {
       quit                                          quit the running zonepad app
       app                                           run the menu bar app
       --help, --version
+
+    debug:
+      debug mc-dump [--out <path>] [--overlay] [--titles]   probe Mission Control's Dock AX tree and overlay level
     """
 
     /// Arguments that mean "run the menu bar app" when the binary runs inside a `.app` bundle: none, or only
@@ -108,6 +137,21 @@ public enum CLIParser {
         case "pin":
             guard a.count == 1, let c = PinCommand(rawValue: a[0]) else { return fail("pin needs one of: on off status clear") }
             return req(.pin(c))
+        case "debug":
+            guard a.first == "mc-dump" else { return fail("debug needs a subcommand: mc-dump") }
+            var options = MCDumpOptions()
+            var tail = Array(a.dropFirst())[...]
+            while let flag = tail.popFirst() {
+                switch flag {
+                case "--overlay": options.overlay = true
+                case "--titles": options.titles = true
+                case "--out":
+                    guard let path = tail.popFirst(), !path.hasPrefix("--") else { return fail("--out needs a path") }
+                    options.out = path
+                default: return fail("unexpected argument: \(flag)")
+                }
+            }
+            return req(.debugMissionControlDump(options))
         default:
             return fail("unknown command '\(cmd)'")
         }
