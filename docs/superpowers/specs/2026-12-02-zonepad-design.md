@@ -1001,6 +1001,30 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 - zonepad 는 settable 여부와 무관하게 위치 쓰기를 시도함 (`SystemAccessibility.swift` setFrame) → 실제로 쓰기가 무시되는지는 ego lite 배치 trace 1건으로 판정 (설치본 `ac28d19` 은 `setFrame` · `reread` · `gave-up reason=` 을 남김)
 - C5 가 맞을 때 고침 후보 [제안 — trace 판정 뒤 채택]: 위치 쓰기 전 `AXZoomed` · 전체 화면 여부 확인 → 확대 상태면 먼저 해제 (`AXZoomButton` AXPress 또는 크기를 줄인 뒤 위치) · 그래도 위치가 안 바뀌면 `gave-up reason=position-locked` + ZE302 로 남김
 
+### 16.22 ZP-59 전체 화면 앱이 떠 있는 모니터로 매핑 — 창이 뒤로 넘어가지 않게 (2026-12-03 사용자 버그 보고)
+
+- 상태: 정책 기록 · 구현 전 (설치본에 없음) · 「튕겨져 나온다」 의 해석은 사용자 확인 전 (DIRECTIVES §5)
+- 증상: 다른 모니터에 전체 화면 앱이 떠 있을 때 그 모니터로 창 (패널) 을 매핑하면 창이 전체 화면 뒤로 넘어가 보이지 않음 [사용자]
+- 원인 [추정 — trace 미확인]
+  - macOS 전체 화면 = 모니터마다 별도 Space · 그 모니터에서 보이는 것은 전체 화면 Space 하나
+  - AX 로 frame 만 옮긴 창은 그 모니터의 데스크톱 Space 에 놓임 → 전체 화면 Space 가 앞에 있는 동안 안 보임 (사라진 것처럼 「뒤로 넘어감」)
+  - zonepad 는 옮기는 창 자신의 전체 화면만 확인 (§16.15 ZP-45, `PlacementService.place` 의 `window.isFullScreen`) · 대상 모니터가 전체 화면 Space 를 보여 주는지는 확인 안 함 [코드 확인 `PlacementService.swift`]
+- 원칙: 배치한 창은 반드시 보이는 자리에 놓임 · 보이지 않는 Space 로는 절대 보내지 않음 — 보이게 할 수 없으면 창을 옮기지 않음 (경고음)
+- 동작 [사용자 지시 · 해석 A]
+  1. 배치 직전 대상 모니터 판정: 그 모니터에서 지금 보이는 창 목록 (`CGWindowListCopyWindowInfo` on-screen only = 활성 Space 만) 에 모니터 전체 bounds 를 덮는 layer 0 창이 있고, 같은 앱의 같은 frame AX 창이 `AXFullScreen = true` → 전체 화면 모니터
+  2. 전체 화면 모니터면 그 전체 화면 창에 `AXFullScreen = false` 요청 → 전체 화면 앱이 튕겨져 나옴 (데스크톱 Space 로 돌아옴) · 그 창은 macOS 가 놓는 자리 그대로 (zonepad 가 다시 배치하지 않음)
+  3. 끝남 확인 = §16.15 와 같은 경로: 0.35 초 뒤부터 0.1 초 간격 · 전체 화면 아님 + 그 모니터 on-screen 목록에 전체 bounds 창 없음 3번 연속 → 원래 규칙으로 배치 → 배치한 창 raise + focus
+  4. 3 초 안에 안 끝남 = 창을 옮기지 않음 · 경고음 · ZE307 「대상 모니터 전체 화면 해제 실패」
+  5. 판정이 애매함 (전체 bounds 창은 있으나 AX 로 전체 화면 확인 불가 · AX 창 못 찾음) = 옮기지 않음 · 경고음 · ZE307 (뒤로 넘기는 것보다 안 옮기는 쪽)
+- 적용 범위: 키보드 흐름 · 즐겨찾기 순환 · 와일드카드 · 다중 매핑 (§17.8, 머리 창마다 · 같은 모니터의 두 번째 창부터는 이미 해제된 상태) · CLI `place` (`leaving full screen on monitor N, then placing <주소>` 성공 응답 뒤 비동기) · `0` (현재 모니터)
+- 와일드카드 (§16.12 ZP-42): 전체 화면 앱이 떠 있는 모니터는 「빈 모니터」 아님
+- 옮기는 창 자신도 전체 화면 (§16.15) + 대상 모니터도 전체 화면 = 둘 다 해제를 기다린 뒤 배치
+- 같은 모니터 안 이동 (옮기는 창이 그 전체 화면 창 자신) = §16.15 그대로
+- 진단 (`[debug] placement_trace`): `target-fullscreen` 줄 — 모니터 번호 · display id · 앱 pid · 결과 (`exited` · `timeout` · `ambiguous` · `none`) · 창 제목 없음
+- 시험 (fake): 대상 모니터 전체 화면 → 그 창에 해제 요청 · 끝난 뒤 배치 + focus · 늦게 끝나도 기다림 · 3 초 초과 = 미이동 + 경고음 + ZE307 · 판정 애매 = 미이동 · 와일드카드가 그 모니터를 건너뜀 · 다중 매핑에서 해제 1회 · CLI 문구 · 옮기는 창 · 대상 모니터 둘 다 전체 화면
+- 실기: 모니터 2대 · 모니터 2 에 Safari 전체 화면 · 모니터 1 의 Ghostty → `2.3.12` → Safari 가 튕겨 나오고 Ghostty 가 모니터 2 위 절반에 보임 · 3회 · 브라우저 동영상 전체 화면 (§16.19 ZP-48 과 같은 Chromium 경로) · Split View 전체 화면 (두 앱이 한 Space) 은 실기 미확인 — 한 창 해제로 Split View 전체가 풀리는지 확인 뒤 정함
+- 해석 B (사용자가 B 로 답하면 2–3 대체): 대상 모니터가 전체 화면이면 배치 거절 · 창은 제자리 + 「튕겨 돌아오는」 짧은 animation + 경고음 · 전체 화면 앱은 그대로
+
 ## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
 
 - 상태: 방식 확정 (2026-12-02 「추천으로 진행」) · v1.1 Task 4 뒤 Task 5 로 구현
@@ -1721,7 +1745,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 |---|---|---|
 | 권한 · AX | ZE1xx | ZE101 손쉬운 사용 권한 없음 · ZE102 AX 호출 시간 초과 · ZE103 대상 창 잡기 실패 (§16.21 C4) |
 | 입력 · event tap | ZE2xx | ZE201 event tap 이 시간 초과로 꺼짐 (자동 재개) · ZE202 tap 생성 실패 · ZE203 secure input 으로 키 못 받음 |
-| 배치 | ZE3xx | ZE301 배치 뒤 frame 이 목표와 다름 (재시도 3회 뒤) · ZE302 창 크기 변경 거부 · ZE303 전체 화면 해제 시간 초과 (§16.15) · ZE304 Space 변경 감지 |
+| 배치 | ZE3xx | ZE301 배치 뒤 frame 이 목표와 다름 (재시도 3회 뒤) · ZE302 창 크기 변경 거부 · ZE303 전체 화면 해제 시간 초과 (§16.15) · ZE304 Space 변경 감지 · ZE307 대상 모니터 전체 화면 해제 실패 · 판정 애매 (§16.22) |
 | 설정 | ZE4xx | ZE401 TOML 문법 · ZE402 값 범위 · ZE403 키 충돌 (prefix · focus-control · 다중) |
 | overlay · 모니터 | ZE5xx | ZE501 모니터 구성 변경 중 세션 취소 · ZE502 Mission Control AX tree 안정 시간 초과 (§20.2 → 단계 C) |
 | 라이선스 | ZE6xx | ZE601 키 형식 · ZE602 서명 불일치 · ZE603 기기 수 초과 · ZE604 체험 종료 (§18) |
