@@ -10,6 +10,9 @@ final class FakeWindow: WindowPort {
     var setFrameCalls: [Rect] = []
     var setOriginCalls: [(Double, Double)] = []
     var focusCalls = 0
+    var exitFullScreenCalls = 0
+    /// Runs inside `exitFullScreen` (e.g. to leave full screen and jump to the windowed frame).
+    var onExitFullScreen: (() -> Void)?
     /// Runs inside `setFrame` (e.g. to advance a fake clock as a slow AX call would).
     var onSetFrame: ((Rect) -> Void)?
     init(frame: Rect?, pid: Int32 = 100) { self.frame = frame; self.pid = pid }
@@ -19,6 +22,7 @@ final class FakeWindow: WindowPort {
         if var f = frame { f.x = x; f.y = y; frame = f }
     }
     func focus() { focusCalls += 1 }
+    func exitFullScreen() { exitFullScreenCalls += 1; onExitFullScreen?() }
     var touched: Bool { !setFrameCalls.isEmpty || !setOriginCalls.isEmpty || focusCalls > 0 }
 }
 
@@ -56,6 +60,16 @@ final class FakeDisplays: DisplayPort {
     func displays() -> [DisplayInfo] { list }
 }
 
+/// Collects delayed work; `runAll()` drains it in order, including work scheduled while draining.
+final class ManualScheduler {
+    var pending: [(delay: Double, work: () -> Void)] = []
+    func schedule(_ delay: Double, _ work: @escaping () -> Void) { pending.append((delay, work)) }
+    func runAll(limit: Int = 1000) {
+        var n = 0
+        while !pending.isEmpty, n < limit { let next = pending.removeFirst(); next.work(); n += 1 }
+    }
+}
+
 final class FakeFeedback: FeedbackPort {
     var beeps = 0
     func beep() { beeps += 1 }
@@ -65,10 +79,13 @@ struct Rig {
     let ax = FakeAccessibility()
     let disp = FakeDisplays()
     let fb = FakeFeedback()
+    let sched = ManualScheduler()
     let service: PlacementService
     init(config: ZonepadConfiguration = .defaults) {
         service = PlacementService(accessibility: ax, displays: disp, feedback: fb,
                                    mover: ImmediateMover(), configuration: config)
+        let s = sched
+        service.schedule = { delay, work in s.schedule(delay, work) }
     }
     func handler() -> CommandHandler {
         CommandHandler(service: service, reload: { ZonepadResponse(ok: true, message: "reloaded") },

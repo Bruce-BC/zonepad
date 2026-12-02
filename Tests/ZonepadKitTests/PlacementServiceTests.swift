@@ -108,11 +108,47 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: order).last, .e)
     }
 
-    func testFullScreenRefusedWithBeepAndNoMutation() {
+    // ZP-45 (2026-12-02 user bug): a native full-screen window leaves full screen, then is placed
+    func testFullScreenExitsThenPlaces() {
         let r = Rig(); let w = win(100, 100); w.isFullScreen = true
-        XCTAssertEqual(r.service.place(.parse("2.3.1")!, window: w), .refusedFullScreen)
-        XCTAssertFalse(w.touched)
+        w.onExitFullScreen = { w.isFullScreen = false; w.frame = Rect(x: 200, y: 200, width: 800, height: 600) }
+        XCTAssertEqual(r.service.place(.parse("2.3.12")!, window: w), .exitingFullScreen)
+        XCTAssertEqual(w.exitFullScreenCalls, 1)
+        XCTAssertTrue(w.setFrameCalls.isEmpty, "nothing moves before full screen has ended")
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls.last, r.expected("2.3.12"))
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testFullScreenWaitsUntilTheWindowLeavesFullScreen() {
+        let r = Rig(); let w = win(100, 100); w.isFullScreen = true
+        var polls = 0
+        r.service.schedule = { _, work in polls += 1; if polls == 4 { w.isFullScreen = false }; r.sched.schedule(0, work) }
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        r.sched.runAll()
+        XCTAssertGreaterThanOrEqual(polls, 4)
+        XCTAssertEqual(w.setFrameCalls.last, r.expected("2.3.1"))
+    }
+
+    func testFullScreenCurrentMonitorIsTheOneBeforeLeaving() {
+        let r = Rig()
+        let ordered = MonitorOrdering.ordered(r.disp.list, order: r.service.configuration.monitorOrder)
+        let m3 = ordered[2].frame
+        let w = FakeWindow(frame: m3); w.isFullScreen = true
+        // leaving full screen drops the window back on monitor 1
+        w.onExitFullScreen = { w.isFullScreen = false; w.frame = Rect(x: ordered[0].frame.x + 10, y: ordered[0].frame.y + 40, width: 500, height: 400) }
+        _ = r.service.place(.parse("0.3.12")!, window: w)
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls.last, r.expected("3.3.12"))
+    }
+
+    func testFullScreenThatNeverEndsBeepsWithoutMoving() {
+        let r = Rig(); let w = win(100, 100); w.isFullScreen = true
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        r.sched.runAll()
+        XCTAssertTrue(w.setFrameCalls.isEmpty)
         XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertTrue(r.sched.pending.isEmpty, "polling stops at the limit")
     }
 
     func testNonResizableMovesOriginOnly() {

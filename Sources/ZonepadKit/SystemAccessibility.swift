@@ -36,6 +36,10 @@ final class AXWindow: WindowPort {
 
     func setOrigin(x: Double, y: Double) { AXSupport.setPoint(element, CGPoint(x: x, y: y)) }
 
+    func exitFullScreen() {
+        AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, kCFBooleanFalse)
+    }
+
     func focus() {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)

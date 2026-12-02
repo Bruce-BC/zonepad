@@ -12,6 +12,8 @@ public protocol WindowPort: AnyObject {
     func setFrame(_: Rect)
     func setOrigin(x: Double, y: Double)
     func focus()
+    /// Asks the window to leave native full screen (AXFullScreen = false); takes effect asynchronously.
+    func exitFullScreen()
 }
 
 public protocol AccessibilityPort: AnyObject {

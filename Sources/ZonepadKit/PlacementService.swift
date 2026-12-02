@@ -2,7 +2,8 @@ import Foundation
 import ZonepadCore
 
 public enum PlacementOutcome: Equatable {
-    case placed(Rect), movedOnly(Rect), refusedFullScreen, noWindow, failed(String)
+    /// `exitingFullScreen`: the window was asked to leave native full screen; it is placed once that ends (ZP-45).
+    case placed(Rect), movedOnly(Rect), exitingFullScreen, noWindow, failed(String)
 }
 
 public final class PlacementService {
@@ -19,6 +20,13 @@ public final class PlacementService {
     public let recent = RecentPresets()
     /// §16.6: frames of windows zonepad placed, while they stay there.
     public let pins = PinStore()
+    /// Runs `work` after `delay` seconds on the main thread; tests replace it with a manual scheduler.
+    public var schedule: (Double, @escaping () -> Void) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+    /// ZP-45 full-screen exit: wait before the first check (the Space transition), poll interval, poll limit,
+    /// and how many equal frames in a row count as settled.
+    static let fullScreenFirstCheck = 0.35, fullScreenPoll = 0.1, fullScreenMaxPolls = 30, fullScreenStableReads = 3
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
@@ -57,14 +65,43 @@ public final class PlacementService {
     public func place(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
         mover.settleAll()  // a window still animating has a stale frame (CLI place, incl. --app)
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
-        if window.isFullScreen { feedback.beep(); return .refusedFullScreen }
+        let ordered = orderedDisplays()
+        let currentIndex = MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered)
+        if window.isFullScreen {
+            // ZP-45: leave full screen first; `0` (current monitor) stays the monitor the full-screen window was on
+            window.exitFullScreen()
+            awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex, polls: 0, lastFrame: nil, stable: 0)
+            return .exitingFullScreen
+        }
+        return place(address, window: window, current: current, currentIndex: currentIndex, visualFrom: visualFrom)
+    }
+
+    private func awaitWindowedThenPlace(_ address: ZoneAddress, window: WindowPort, currentIndex: Int?,
+                                        polls: Int, lastFrame: Rect?, stable: Int) {
+        schedule(polls == 0 ? Self.fullScreenFirstCheck : Self.fullScreenPoll) { [weak self] in
+            guard let self else { return }
+            let frame = window.frame
+            let settled = !window.isFullScreen && frame != nil && frame == lastFrame
+            let count = settled ? stable + 1 : 0
+            if count + 1 >= Self.fullScreenStableReads, let frame {
+                self.mover.settleAll()
+                _ = self.place(address, window: window, current: frame, currentIndex: currentIndex, visualFrom: nil)
+            } else if polls + 1 >= Self.fullScreenMaxPolls {
+                self.feedback.beep()  // still full screen (or never settled): leave it where it is
+            } else {
+                self.awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex,
+                                            polls: polls + 1, lastFrame: frame, stable: count)
+            }
+        }
+    }
+
+    private func place(_ address: ZoneAddress, window: WindowPort, current: Rect, currentIndex: Int?,
+                       visualFrom: Rect?) -> PlacementOutcome {
         let ordered = orderedDisplays()
         let target: Rect, monitorIndex: Int
         do {
             (monitorIndex, target) = try PlacementPlanner.target(
-                for: address, displays: ordered,
-                currentIndex: MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered),
-                configuration: configuration)
+                for: address, displays: ordered, currentIndex: currentIndex, configuration: configuration)
         } catch {
             feedback.beep()
             return .failed(Self.message(for: error))

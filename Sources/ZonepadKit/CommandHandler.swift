@@ -33,7 +33,7 @@ public final class CommandHandler {
             switch service.place(address, window: window) {
             case .placed: return ZonepadResponse(ok: true, message: "placed \(address.text)")
             case .movedOnly: return ZonepadResponse(ok: true, message: "window is not resizable; moved only")
-            case .refusedFullScreen: return ZonepadResponse(ok: false, message: "window is full screen; not moved")
+            case .exitingFullScreen: return ZonepadResponse(ok: true, message: "leaving full screen, then placing \(address.text)")
             case .noWindow:
                 return ZonepadResponse(ok: false, message: app.map { "no window for app \($0)" } ?? "no focused window")
             case .failed(let m): return ZonepadResponse(ok: false, message: m)

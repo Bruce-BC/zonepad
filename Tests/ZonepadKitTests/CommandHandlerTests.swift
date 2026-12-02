@@ -111,4 +111,12 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(res.message, "favorites\n★1  1.3.12\n★2  2.q.1")
         XCTAssertNotNil(res.json)
     }
+
+    func testPlaceFullScreenReportsLeavingFullScreen() {
+        let r = Rig(); let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300)); w.isFullScreen = true
+        r.ax.focused = w
+        let resp = r.handler().handle(.place(address: "2.3.12", app: nil))
+        XCTAssertTrue(resp.ok)
+        XCTAssertEqual(resp.message, "leaving full screen, then placing 2.3.12")
+    }
 }
