@@ -39,7 +39,7 @@ public final class PlacementService {
     static let verifyExtraRead = 0.4
     static let verifyTolerance = 2.0
     static let maxCorrections = 3
-    /// Final frames on their way (applied, not yet verified), oldest first.
+    /// Placements whose final frame is on its way (moving, or applied and not yet verified), oldest first.
     private var landings: [Landing] = []
     /// §16.21 fix 1: apps whose `AXEnhancedUserInterface` zonepad turned off, and how many landings still need it off
     /// (windows of one app placed together, e.g. a §17.8 batch, share one bypass).
@@ -178,6 +178,14 @@ public final class PlacementService {
         let landing = Landing(window: window, final: final, resizable: resizable,
                               order: currentIndex == monitorIndex ? .sizeFirst : .positionFirst,
                               traceID: traceID, mover: activeMover)
+        // An earlier landing of this window stops now, before the mover starts: a `live` move writes in-between
+        // frames that its verify reads would take for drift and pull back to its old target. Its enhanced-UI
+        // bypass passes to this placement, so enhanced UI never comes back on in between.
+        for old in landings where old.window.isSameWindow(as: window) {
+            if old.bypass, !landing.bypass { old.bypass = false; landing.bypass = true }
+            end(old, event: "superseded", frame: nil, updatePin: false)
+        }
+        landings.append(landing)
         // every mover ends with `applyFinal` (ghost / live at the animation's end): it lands through `land`
         activeMover.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: target, from: current,
                          visualFrom: visualFrom)
@@ -211,6 +219,9 @@ public final class PlacementService {
         /// What `place` recorded in `PinStore`; replaced by the frame the landing ends on.
         var pinned: Rect?
         var corrections = 0
+        /// The off-target frame read just before the last correction (fix round 1: a correction that changes
+        /// nothing ends the landing).
+        var lastOffRead: Rect?
         var bypass = false
         var active = true
         init(window: WindowPort, final: Rect, resizable: Bool, order: FrameOrder, traceID: Int?, mover: WindowMover) {
@@ -219,13 +230,12 @@ public final class PlacementService {
         }
     }
 
-    /// The final frame arrives (from the mover): an earlier landing of the same window stops, enhanced UI is turned
-    /// off when on, the frame is applied in order, and the first verify read is scheduled.
+    /// The final frame arrives (from the mover): enhanced UI is turned off when on (unless the bypass came over
+    /// from a superseded landing), the frame is applied in order, and the first verify read is scheduled. A landing
+    /// superseded before its final frame arrived applies nothing: the newer placement wins.
     private func land(_ l: Landing) {
-        let superseded = landings.filter { $0.window.isSameWindow(as: l.window) }
-        landings.append(l)
-        acquireBypass(l)  // before the superseded release theirs: a shared bypass never flips on in between
-        for old in superseded { end(old, event: "superseded", frame: nil, updatePin: false) }
+        guard l.active else { return }
+        if !l.bypass { acquireBypass(l) }
         apply(l)
         scheduleVerify(l, index: 0)
     }
@@ -271,15 +281,21 @@ public final class PlacementService {
                              + "off=\(reached == false ? "yes" : "no")")
         }
         guard let frame, let reached else { end(l, event: "gone", frame: nil, updatePin: false); return }
+        // no beep on giving up: the window stays where it is
         if reached {
+            l.lastOffRead = nil
             if index + 1 < Self.verifyReads.count { scheduleVerify(l, index: index + 1) }
             else { end(l, event: "settled", frame: frame, updatePin: true) }
+        } else if let previous = l.lastOffRead, Self.reached(frame, previous, resizable: true) {
+            // the last correction changed nothing (cell snapping, minimum size, an app ignoring the request)
+            end(l, event: "gave-up", frame: frame, updatePin: true, reason: "no-effect")
         } else if l.corrections < Self.maxCorrections {
+            l.lastOffRead = frame
             l.corrections += 1
             apply(l)
             scheduleVerify(l, index: index + 1)
         } else {
-            end(l, event: "gave-up", frame: frame, updatePin: true)  // no beep: the window stays where it is
+            end(l, event: "gave-up", frame: frame, updatePin: true, reason: "max-corrections")
         }
     }
 
@@ -292,7 +308,7 @@ public final class PlacementService {
 
     /// Ends a landing (once): enhanced UI back on when it was the last to need it off, the pin moved to the frame
     /// it ended on, the trace closed.
-    private func end(_ l: Landing, event: String, frame: Rect?, updatePin: Bool) {
+    private func end(_ l: Landing, event: String, frame: Rect?, updatePin: Bool, reason: String? = nil) {
         guard l.active else { return }
         l.active = false
         landings.removeAll { $0 === l }
@@ -301,7 +317,8 @@ public final class PlacementService {
             pins.replace(pid: l.window.pid, old: pinned, with: frame)
         }
         if let id = l.traceID {
-            traceEnd(id, window: l.window, event: event, frame: frame, detail: "corrections=\(l.corrections)")
+            traceEnd(id, window: l.window, event: event, frame: frame,
+                     detail: "corrections=\(l.corrections)" + (reason.map { " reason=\($0)" } ?? ""))
         }
     }
 

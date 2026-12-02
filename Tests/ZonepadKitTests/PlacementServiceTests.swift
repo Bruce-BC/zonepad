@@ -571,7 +571,10 @@ final class LandingTests: XCTestCase {
     /// enhanced UI back on, and the pin holds the frame it ended on (§16.19 fix 4), not the planned one.
     func testGiveUpAfterThreeCorrections() {
         let r = Rig(); let rec = traced(r)
-        let w = win(); w.ignoreSizeCalls = 100; w.app = FakeAppState(enhancedUI: true)
+        let w = win(); w.app = FakeAppState(enhancedUI: true)
+        // each application lands somewhere new but never on the target (a correction always has an effect)
+        var applied = 0
+        w.onSetFrame = { [unowned w] r in applied += 1; w.frame = Rect(x: r.x, y: r.y, width: 400 + Double(applied) * 20, height: 300) }
         let t = r.expected("1.3.1")
         _ = r.service.place(.parse("1.3.1")!, window: w)
         r.sched.runAll()
@@ -579,12 +582,13 @@ final class LandingTests: XCTestCase {
         XCTAssertEqual(PlacementService.maxCorrections, 3)
         XCTAssertEqual(events(rec).filter { $0 == "correct" }.count, 3)
         XCTAssertEqual(events(rec).suffix(2), ["enhancedUI", "gave-up"])
-        XCTAssertTrue(rec.lines.last!.contains("corrections=3"), rec.lines.last!)
+        XCTAssertTrue(rec.lines.last!.contains("corrections=3") && rec.lines.last!.contains("reason=max-corrections"),
+                      rec.lines.last!)
         XCTAssertTrue(rec.lines.contains { $0.contains("event=reread") && $0.contains("after=1.20") }, "one read after the last correction")
         XCTAssertEqual(r.fb.beeps, 0)
         XCTAssertTrue(r.sched.pending.isEmpty)
         XCTAssertEqual(w.app.enhancedUISets, [false, true])
-        let ended = Rect(x: t.x, y: t.y, width: 400, height: 300)
+        let ended = Rect(x: t.x, y: t.y, width: 480, height: 300)
         XCTAssertEqual(w.frame, ended)
         r.ax.add(id: 1, w)
         XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [ended])
@@ -608,5 +612,55 @@ final class LandingTests: XCTestCase {
         r.sched.runAll()
         XCTAssertEqual(fixed.setOriginCalls.count, 1)
         XCTAssertTrue(fixed.setFrameCalls.isEmpty)
+    }
+
+    // MARK: - fix round 1
+
+    /// A window re-placed while its previous landing still verifies: the old landing ends when the new placement
+    /// starts — before a `live` move writes in-between frames — so it never pulls the moving window back to the old
+    /// target; the enhanced-UI bypass passes to the new placement and never flips on in between.
+    func testLiveMoveSupersedesVerifyingLanding() {
+        let r = Rig(); let w = win(); w.app = FakeAppState(enhancedUI: true)
+        var now: TimeInterval = 0
+        let frames = FakeFrames()
+        let live = LiveWindowAnimator(durationMs: 250, clock: { now }, frames: frames, after: { _, _ in })
+        r.service.mover = AnimationCoordinator(mode: .live, motion: FakeMotion().settings, immediate: ImmediateMover(),
+                                               ghost: FakeAnimator(), live: live)
+        let first = r.expected("1.3.1"), second = r.expected("3.3.1")
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        r.service.mover.settleAll()  // the first move lands: its verify reads are pending
+        XCTAssertEqual(w.frame, first)
+        XCTAssertFalse(r.sched.pending.isEmpty)
+        _ = r.service.place(.parse("3.3.1")!, window: w)  // re-placed within the first landing's verify window
+        XCTAssertTrue(r.service.mover.isMoving)
+        now = 0.05; frames.fire()  // `live` writes an in-between frame to the real window
+        let mid = w.frame!
+        XCTAssertNotEqual(mid, first); XCTAssertNotEqual(mid, second)
+        let calls = w.setFrameCalls.count
+        r.sched.runAll()  // the first landing's reads come due mid-animation
+        XCTAssertEqual(w.setFrameCalls.count, calls, "the old landing does not re-apply its target")
+        XCTAssertEqual(w.frame, mid)
+        XCTAssertEqual(w.app.enhancedUISets, [false], "the bypass carries over: never back on in between")
+        r.service.mover.settleAll()  // the second move lands
+        r.sched.runAll()
+        XCTAssertEqual(w.frame, second)
+        XCTAssertEqual(w.app.enhancedUISets, [false, true])
+    }
+
+    /// A correction that changes nothing (cell-snapping terminal, minimum-size window, an app ignoring the size):
+    /// the next read sees the same frame → `gave-up reason=no-effect` instead of spending the other corrections.
+    func testCorrectionWithoutEffectStops() {
+        let r = Rig(); let rec = traced(r)
+        let w = win(); w.ignoreSizeCalls = 100; w.app = FakeAppState(enhancedUI: true)
+        let t = r.expected("1.3.1")
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls.count, 2, "the first application and one correction")
+        XCTAssertEqual(events(rec).last, "gave-up")
+        XCTAssertTrue(rec.lines.last!.contains("reason=no-effect") && rec.lines.last!.contains("corrections=1"), rec.lines.last!)
+        XCTAssertEqual(w.frame, Rect(x: t.x, y: t.y, width: 400, height: 300))
+        XCTAssertEqual(w.app.enhancedUISets, [false, true])
+        XCTAssertEqual(r.fb.beeps, 0)
+        XCTAssertTrue(r.sched.pending.isEmpty)
     }
 }
