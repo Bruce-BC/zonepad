@@ -6,12 +6,13 @@ import ZonepadCore
 /// One AX window. Frames are AX global coordinates (top-left origin, y down). No private API.
 final class AXWindow: WindowPort {
     let element: AXUIElement
-    init(_ element: AXUIElement) { self.element = element }
-
-    var pid: Int32 {
+    /// Read once: the enhanced-UI restore must reach the app even after this window has closed.
+    let pid: Int32
+    init(_ element: AXUIElement) {
+        self.element = element
         var p: pid_t = 0
         AXUIElementGetPid(element, &p)
-        return p
+        pid = p
     }
 
     var frame: Rect? {
@@ -28,10 +29,31 @@ final class AXWindow: WindowPort {
     }
 
     /// size → position → size: the first size lets a big window fit the target monitor, the last fixes clamping.
-    func setFrame(_ r: Rect) {
-        AXSupport.setSize(element, CGSize(width: r.width, height: r.height))
-        AXSupport.setPoint(element, CGPoint(x: r.x, y: r.y))
-        AXSupport.setSize(element, CGSize(width: r.width, height: r.height))
+    func setFrame(_ r: Rect) { setFrame(r, order: .sizeFirst, afterStep: nil) }
+
+    func setFrame(_ r: Rect, order: FrameOrder, afterStep: ((FrameStep) -> Void)?) {
+        for step in order.steps {
+            switch step {
+            case .size: AXSupport.setSize(element, CGSize(width: r.width, height: r.height))
+            case .position: AXSupport.setPoint(element, CGPoint(x: r.x, y: r.y))
+            }
+            afterStep?(step)
+        }
+    }
+
+    private var appElement: AXUIElement { AXUIElementCreateApplication(pid) }
+
+    var appEnhancedUserInterface: Bool? { AXSupport.bool(appElement, AXSupport.enhancedUserInterface) }
+
+    func setAppEnhancedUserInterface(_ on: Bool) {
+        AXUIElementSetAttributeValue(appElement, AXSupport.enhancedUserInterface as CFString,
+                                     on ? kCFBooleanTrue : kCFBooleanFalse)
+    }
+
+    func isSameWindow(as other: WindowPort) -> Bool {
+        if other === self { return true }
+        guard let o = other as? AXWindow else { return false }
+        return CFEqual(element, o.element)
     }
 
     func setOrigin(x: Double, y: Double) { AXSupport.setPoint(element, CGPoint(x: x, y: y)) }
@@ -52,11 +74,64 @@ final class AXWindow: WindowPort {
     }
 }
 
+/// An app's AX application element (§16.21 capture fallback).
+final class AXApp: AppPort {
+    let element: AXUIElement
+    init(_ element: AXUIElement) { self.element = element }
+
+    var pid: Int32 {
+        var p: pid_t = 0
+        AXUIElementGetPid(element, &p)
+        return p
+    }
+
+    func focusedWindow() -> WindowLookup { lookup(kAXFocusedWindowAttribute) }
+    func mainWindow() -> WindowLookup { lookup(kAXMainWindowAttribute) }
+
+    func frontmostStandardWindow() -> WindowLookup {
+        var value: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value)
+        if err == .cannotComplete { return .timedOut }
+        guard err == .success, let list = value as? [AnyObject] else { return .absent }
+        for item in list where CFGetTypeID(item) == AXUIElementGetTypeID() {
+            let w = item as! AXUIElement
+            guard (AXSupport.copy(w, kAXSubroleAttribute) as? String) == (kAXStandardWindowSubrole as String),
+                  AXSupport.bool(w, kAXMinimizedAttribute) != true else { continue }
+            return .found(AXWindow(w))
+        }
+        return .absent
+    }
+
+    /// AX lists windows front to back; counted for `debug window`.
+    var standardWindowCount: Int {
+        AXSupport.elements(element, kAXWindowsAttribute).filter {
+            (AXSupport.copy($0, kAXSubroleAttribute) as? String) == (kAXStandardWindowSubrole as String)
+        }.count
+    }
+
+    private func lookup(_ attribute: String) -> WindowLookup {
+        var value: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        if err == .cannotComplete { return .timedOut }  // the 0.5 s messaging timeout
+        guard err == .success, let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() else { return .absent }
+        return .found(AXWindow(v as! AXUIElement))
+    }
+}
+
 enum AXSupport {
+    /// §16.21 C2: set by assistive tools; Chromium then animates / defers AX frame changes.
+    static let enhancedUserInterface = "AXEnhancedUserInterface"
+
     static func copy(_ e: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(e, attribute as CFString, &value) == .success else { return nil }
         return value
+    }
+
+    static func isSettable(_ e: AXUIElement, _ attribute: String) -> Bool? {
+        var settable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(e, attribute as CFString, &settable) == .success else { return nil }
+        return settable.boolValue
     }
 
     static func element(_ e: AXUIElement, _ attribute: String) -> AXUIElement? {
@@ -107,13 +182,51 @@ public final class SystemAccessibility: AccessibilityPort {
 
     public func isSecureInputActive() -> Bool { IsSecureEventInputEnabled() }
 
-    public func focusedWindow() -> WindowPort? {
-        if let app = AXSupport.element(systemWide, kAXFocusedApplicationAttribute),
-           let w = AXSupport.element(app, kAXFocusedWindowAttribute) {
-            return AXWindow(w)
+    public func focusedWindow() -> WindowPort? { focusedWindowCapture().window }
+
+    /// §16.21 C4: the focused app (else the frontmost app) through AXFocusedWindow → AXMainWindow → its front-most
+    /// standard window; when the AX focused app has none, the frontmost app (if another) is asked the same way.
+    public func focusedWindowCapture() -> WindowCapture {
+        let focusedApp = AXSupport.element(systemWide, kAXFocusedApplicationAttribute).map(AXApp.init)
+        let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard let first = focusedApp ?? frontPid.map({ AXApp(AXUIElementCreateApplication($0)) }) else {
+            return .failed(pid: nil, reason: .noApp)
         }
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        return AXSupport.element(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute).map(AXWindow.init)
+        let result = WindowCapture.resolve(first)
+        if result.window == nil, focusedApp != nil, let frontPid, frontPid != first.pid {
+            let second = WindowCapture.resolve(AXApp(AXUIElementCreateApplication(frontPid)))
+            if second.window != nil { return second }
+        }
+        return result
+    }
+
+    public func debugWindowInfo() -> WindowDebugInfo? {
+        let app: AXApp
+        if let a = AXSupport.element(systemWide, kAXFocusedApplicationAttribute) {
+            app = AXApp(a)
+        } else if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            app = AXApp(AXUIElementCreateApplication(pid))
+        } else {
+            return nil
+        }
+        func state(_ l: WindowLookup) -> WindowDebugInfo.Lookup {
+            switch l { case .found: return .yes; case .absent: return .no; case .timedOut: return .timeout }
+        }
+        let capture = WindowCapture.resolve(app)
+        let window = capture.window as? AXWindow
+        let captureText: String
+        switch capture {
+        case .captured(_, let source): captureText = source.rawValue
+        case .failed(_, let reason): captureText = "failed (\(reason.rawValue))"
+        }
+        return WindowDebugInfo(
+            appName: PlacementTrace.runningAppName(app.pid), pid: app.pid,
+            focusedWindow: state(app.focusedWindow()), mainWindow: state(app.mainWindow()),
+            standardWindows: app.standardWindowCount,
+            sizeSettable: window.flatMap { AXSupport.isSettable($0.element, kAXSizeAttribute) },
+            positionSettable: window.flatMap { AXSupport.isSettable($0.element, kAXPositionAttribute) },
+            enhancedUserInterface: AXSupport.bool(app.element, AXSupport.enhancedUserInterface),
+            frame: window?.frame, capture: captureText)
     }
 
     /// Matches the localized app name (case-insensitive) or the bundle identifier.

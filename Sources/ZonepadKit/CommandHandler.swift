@@ -86,7 +86,7 @@ public final class CommandHandler {
             guard let address = ZoneAddress.parse(text) else {
                 return ZonepadResponse(ok: false, message: "invalid address: \(text)")
             }
-            let window = app.map { service.accessibility.frontWindow(ofApp: $0) } ?? service.accessibility.focusedWindow()
+            let window = app.map { service.accessibility.frontWindow(ofApp: $0) } ?? service.captureFocusedWindow()
             // §16.20 / §16.11: the reply names every zone the window covers, in the grid's letters (`2.q.1w` → `2.q.12qw`)
             let grid = service.configuration.presets[address.preset]
             var covered = address
@@ -115,6 +115,12 @@ public final class CommandHandler {
             return list(kind)
         case .debugMissionControlDump:  // answered by `handle(_:reply:)`; here only when no probe is wired
             return ZonepadResponse(ok: false, message: "debug mc-dump is not available in this build")
+        case .debugWindow:  // §16.21 step 0: never a window title
+            guard service.accessibility.isTrusted() else { return Self.notTrusted }
+            guard let info = service.accessibility.debugWindowInfo() else {
+                return ZonepadResponse(ok: false, message: "no focused app")
+            }
+            return ZonepadResponse(ok: true, message: info.text)
         }
     }
 

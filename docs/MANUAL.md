@@ -316,6 +316,15 @@ grid = ["123",
 
 ## 20. 다음 버전 (예정, 설치본에 없음)
 
+- Chromium 계열 (ego lite · Brave · Chrome) 배치 수정 (§16.21 ZP-58, 구현 Task 3g · 설치 전) — 모든 앱 같은 경로
+  - `AXEnhancedUserInterface` 가 켜진 앱 = 배치 · 확인 동안만 끄고 끝나면 (실패 · 종료 포함) 다시 켬 · 꺼져 있거나 없는 앱은 안 건드림
+  - 다른 모니터로 가는 배치 = 위치 → 크기 → 위치 순서 · 같은 모니터 = 크기 → 위치 → 크기 (지금 그대로)
+  - 배치 0.15 · 0.4 · 0.8 초 뒤 frame 확인 → 2 px 넘게 어긋나면 다시 적용 · 최대 3회 · 끝까지 어긋나면 그대로 둠 (경고음 없음) · ghost · live animation 끝의 적용도 같은 경로
+  - 대상 창 포착: AXFocusedWindow 없음 → AXMainWindow → 앱의 맨 앞 표준 창 순서로 대체
+  - 구역 고정 기록 = 확인 · 보정이 끝난 실제 frame
+  - 배치 진단 기록 (`placement_trace`) 의 0.2 · 0.5 · 1.0 초 읽기 → 위 확인 읽기로 대체 · `capture` / `capture-failed` (포착 결과 · 실패 이유) · `enhancedUI` · 요청 단계마다 읽은 frame (`step`) · `correct` · `settled` / `gave-up` 줄 추가
+  - `zonepad debug window` = focus 된 창의 앱 이름 · pid · AXFocusedWindow / AXMainWindow 유무 · 표준 창 수 · 크기 · 위치 settable · `AXEnhancedUserInterface` · frame · 포착 경로 출력 · 창 제목 없음
+
 - 커스텀 분할: 프리셋 화면 `=` → 키보드로 격자 크기 · 구역을 그려 `z x c` 칸에 저장 (지금은 설정 파일 `[presets.<키>]` 로만)
 - 모니터 순서: 모니터 화면 `o` → 원하는 순서대로 번호 누르기 · menu · CLI (지금은 `[monitors] order` 로만)
 - 왼손 키 (§20.1 ZP-56, 구현 Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음

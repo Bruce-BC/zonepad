@@ -327,7 +327,7 @@ final class PlacementServiceTests: XCTestCase {
     }
 }
 
-// MARK: - §16.19 ZP-48 step 0: placement trace (reads only, no correction)
+// MARK: - §16.19 ZP-48 step 0 / §16.21 ZP-58: placement trace
 
 final class PlacementTraceServiceTests: XCTestCase {
     final class Recorder { var lines: [String] = [] }
@@ -344,33 +344,45 @@ final class PlacementTraceServiceTests: XCTestCase {
         rec.lines.compactMap { l in l.split(separator: " ").first { $0.hasPrefix("event=") }.map { String($0.dropFirst(6)) } }
     }
 
-    func testTraceSchedulesRereadsWhenOnOnly() {
+    /// §16.21: the trace logs the landing — the order, the frame after each AX request, the verify reads, the end.
+    /// The verify reads (0.15 / 0.4 / 0.8 s) replace step 0's trace-only re-reads and run with the trace off too.
+    func testTraceLogsLandingStepsAndVerifyReads() {
         let (r, rec) = rig(on: true)
         let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
         let target = r.expected("2.3.1")
         XCTAssertEqual(r.service.place(.parse("2.3.1")!, window: w), .placed(target))
-        XCTAssertEqual(r.sched.pending.map(\.delay), [0.2, 0.5, 1.0], "re-reads after the setFrame")
-        // the app reverts the window between the reads: the trace records it and nothing corrects it
-        let reverted = Rect(x: 100, y: 100, width: 400, height: 300)
+        XCTAssertEqual(r.sched.pending.map(\.delay), [0.15], "the first verify read")
+        // the app reverts the window after the first read: the second read sees it and corrects once
         r.sched.pending.removeFirst().work()
-        w.frame = reverted
+        w.frame = Rect(x: 100, y: 100, width: 400, height: 300)
         r.sched.runAll()
-        XCTAssertEqual(w.setFrameCalls, [target], "reads only — no correction in step 0")
-        XCTAssertEqual(events(rec), ["start", "setFrame", "reread", "reread", "reread"])
+        XCTAssertEqual(w.setFrameCalls, [target, target], "one correction")
+        XCTAssertEqual(w.frame, target)
+        XCTAssertEqual(events(rec), ["start", "setFrame", "step", "step", "step", "reread", "reread",
+                                     "correct", "step", "step", "step", "reread", "settled"])
         XCTAssertTrue(rec.lines[0].contains("target=2.3.1"), rec.lines[0])
         XCTAssertTrue(rec.lines[0].contains("fullscreen=no"), rec.lines[0])
         XCTAssertTrue(rec.lines[0].contains("targetFrame="), rec.lines[0])
-        XCTAssertTrue(rec.lines[2].contains("after=0.2"), rec.lines[2])
-        XCTAssertTrue(rec.lines[2].contains("frame=\(PlacementTrace.text(target))"), rec.lines[2])
-        XCTAssertTrue(rec.lines[3].contains("after=0.5") && rec.lines[3].contains("frame=100,100,400x300"), rec.lines[3])
-        XCTAssertTrue(rec.lines[4].contains("after=1.0"), rec.lines[4])
-        // space changes after the last re-read are not part of any placement
+        XCTAssertTrue(rec.lines[0].contains("enhancedUI=n/a"), rec.lines[0])
+        XCTAssertTrue(rec.lines[1].contains("order=size-position-size"), rec.lines[1])
+        XCTAssertTrue(rec.lines[2].contains("request=1:size") && rec.lines[2].contains("frame=100,100,\(Int(target.width))x\(Int(target.height))"),
+                      rec.lines[2])
+        XCTAssertTrue(rec.lines[5].contains("after=0.15") && rec.lines[5].contains("off=no") && rec.lines[5].contains("moving=no"),
+                      rec.lines[5])
+        XCTAssertTrue(rec.lines[6].contains("after=0.40") && rec.lines[6].contains("off=yes")
+                      && rec.lines[6].contains("frame=100,100,400x300"), rec.lines[6])
+        XCTAssertTrue(rec.lines[11].contains("after=0.80"), rec.lines[11])
+        XCTAssertTrue(rec.lines[12].contains("corrections=1"), rec.lines[12])
+        // space changes after the landing ended are not part of any placement
         r.service.spaceDidChange()
-        XCTAssertEqual(rec.lines.count, 5)
+        XCTAssertEqual(rec.lines.count, 13)
 
         let (off, offRec) = rig(on: false)
-        _ = off.service.place(.parse("2.3.1")!, window: FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300)))
-        XCTAssertTrue(off.sched.pending.isEmpty, "off: nothing scheduled")
+        let ow = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        _ = off.service.place(.parse("2.3.1")!, window: ow)
+        XCTAssertEqual(off.sched.pending.map(\.delay), [0.15], "off: the verify reads still run")
+        off.sched.runAll()
+        XCTAssertEqual(ow.setFrameCalls.count, 1)
         off.service.spaceDidChange()
         XCTAssertTrue(offRec.lines.isEmpty)
     }
@@ -384,7 +396,7 @@ final class PlacementTraceServiceTests: XCTestCase {
         r.sched.runAll()
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.12")])
         XCTAssertEqual(events(rec), ["start", "space-change", "fullscreen-poll", "fullscreen-poll", "fullscreen-poll",
-                                     "setFrame", "reread", "reread", "reread"])
+                                     "setFrame", "step", "step", "step", "reread", "reread", "reread", "settled"])
         XCTAssertTrue(rec.lines[0].contains("fullscreen=yes"), rec.lines[0])
         XCTAssertTrue(rec.lines[2].contains("fullscreen=no") && rec.lines[2].contains("frame=200,200,800x600"), rec.lines[2])
     }
@@ -412,5 +424,189 @@ final class PlacementTraceServiceTests: XCTestCase {
         XCTAssertEqual(r.service.emptyMonitorIndex(pid: head.pid, frame: head.frame, displays: ordered, currentIndex: 2,
                                                    excluding: snaps.filter { $0.id == 3 }), 3,
                        "excluding the pinned window frees builtin, left stays occupied by window 2")
+    }
+}
+
+// MARK: - §16.21 ZP-58: Chromium placement — enhanced-UI bypass, order, verify and correct
+
+final class LandingTests: XCTestCase {
+    func win(_ x: Double = 100, _ y: Double = 100) -> FakeWindow { FakeWindow(frame: Rect(x: x, y: y, width: 400, height: 300)) }
+    final class Recorder { var lines: [String] = [] }
+    func traced(_ r: Rig) -> Recorder {
+        r.service.configuration.placementTrace = true
+        let rec = Recorder()
+        r.service.trace = PlacementTrace(write: { rec.lines.append($0) }, appName: { _ in "Brave Browser" })
+        return rec
+    }
+    func events(_ rec: Recorder) -> [String] {
+        rec.lines.compactMap { l in l.split(separator: " ").first { $0.hasPrefix("event=") }.map { String($0.dropFirst(6)) } }
+    }
+
+    /// Brave `1.3.1`: the size request is dropped, the position applied → the verify read corrects it.
+    func testIgnoredSizeCorrected() {
+        let r = Rig(); let w = win(); w.ignoreSizeCalls = 1
+        let t = r.expected("1.3.1")
+        XCTAssertEqual(r.service.place(.parse("1.3.1")!, window: w), .placed(t))
+        XCTAssertEqual(w.frame, Rect(x: t.x, y: t.y, width: 400, height: 300), "size ignored, position applied")
+        r.sched.runAll()
+        XCTAssertEqual(w.frame, t)
+        XCTAssertEqual(w.setFrameCalls, [t, t], "one correction")
+        XCTAssertEqual(r.fb.beeps, 0)
+        XCTAssertTrue(r.sched.pending.isEmpty)
+    }
+
+    /// Brave `1.3.2`: the size applied, the position dropped → corrected.
+    func testIgnoredPositionCorrected() {
+        let r = Rig(); let w = win(); w.ignorePositionCalls = 1
+        let t = r.expected("1.3.2")
+        _ = r.service.place(.parse("1.3.2")!, window: w)
+        XCTAssertEqual(w.frame, Rect(x: 100, y: 100, width: t.width, height: t.height), "position ignored, size applied")
+        r.sched.runAll()
+        XCTAssertEqual(w.frame, t)
+        XCTAssertEqual(w.setFrameCalls.count, 2)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    /// C1: size and position take effect 0.3 s after the requests → the window ends on the target.
+    func testDelayedApplyCorrected() {
+        let r = Rig(); let w = win(); w.applyDelay = 0.3; w.scheduler = r.sched
+        let t = r.expected("1.3.1")
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        XCTAssertEqual(w.frame, Rect(x: 100, y: 100, width: 400, height: 300), "nothing applied yet")
+        r.sched.runAll()
+        XCTAssertEqual(w.frame, t)
+        XCTAssertEqual(w.setFrameCalls.count, 2, "re-applied once at 0.15 s; on target at 0.4 and 0.8 s")
+        XCTAssertTrue(r.sched.pending.isEmpty)
+    }
+
+    /// C2: enhanced UI on → off while the frame is applied and verified → back on at the end; never touched
+    /// when off or absent; windows of one app placed together share one bypass.
+    func testEnhancedUIToggledAndRestored() {
+        let r = Rig(); let w = win(); w.app = FakeAppState(enhancedUI: true)
+        var duringSetFrame: [Bool?] = []
+        w.onSetFrame = { [unowned w] _ in duringSetFrame.append(w.app.enhancedUI) }
+        w.ignoreSizeCalls = 1
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        XCTAssertEqual(w.app.enhancedUI, false, "still off while the verify reads run")
+        r.sched.runAll()
+        XCTAssertEqual(duringSetFrame, [false, false], "off for the first application and the correction")
+        XCTAssertEqual(w.app.enhancedUISets, [false, true])
+        XCTAssertEqual(w.app.enhancedUI, true)
+
+        for value in [false, nil] as [Bool?] {
+            let r2 = Rig(); let w2 = win(); w2.app = FakeAppState(enhancedUI: value)
+            _ = r2.service.place(.parse("1.3.1")!, window: w2)
+            r2.sched.runAll()
+            XCTAssertEqual(w2.app.enhancedUISets, [], "\(String(describing: value)): never changed")
+            XCTAssertEqual(w2.app.enhancedUI, value)
+        }
+
+        // two windows of one app (a batch): one bypass, restored after the last landing ends
+        let r3 = Rig(); let shared = FakeAppState(enhancedUI: true)
+        let a = win(), b = win(150, 150); a.app = shared; b.app = shared
+        _ = r3.service.place(.parse("1.3.1")!, window: a)
+        _ = r3.service.place(.parse("3.3.1")!, window: b)
+        r3.sched.runAll()
+        XCTAssertEqual(shared.enhancedUISets, [false, true])
+        XCTAssertEqual(a.frame, r3.expected("1.3.1")); XCTAssertEqual(b.frame, r3.expected("3.3.1"))
+    }
+
+    /// Enhanced UI comes back on however the landing ends: the window closes mid-verify, zonepad quits, a new
+    /// placement of the same window takes over, or the corrections give up (see `testGiveUpAfterThreeCorrections`).
+    func testEnhancedUIRestoredOnFailure() {
+        let r = Rig(); let w = win(); w.app = FakeAppState(enhancedUI: true)
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        w.frame = nil  // closed before the first verify read
+        r.sched.runAll()
+        XCTAssertEqual(w.app.enhancedUISets, [false, true])
+        XCTAssertEqual(w.setFrameCalls.count, 1, "nothing to correct")
+
+        let q = Rig(); let w2 = win(); w2.app = FakeAppState(enhancedUI: true)
+        _ = q.service.place(.parse("1.3.1")!, window: w2)
+        q.service.endLandings()
+        XCTAssertEqual(w2.app.enhancedUISets, [false, true], "quit: restored at once")
+        q.sched.runAll()
+        XCTAssertEqual(w2.setFrameCalls.count, 1, "no correction after the landing stopped")
+
+        let s = Rig(); let w3 = win(); w3.app = FakeAppState(enhancedUI: true)
+        _ = s.service.place(.parse("1.3.1")!, window: w3)
+        _ = s.service.place(.parse("3.3.2")!, window: w3)  // re-placed before the first landing ended
+        XCTAssertEqual(w3.app.enhancedUISets, [false], "the bypass carries over to the new landing")
+        s.sched.runAll()
+        XCTAssertEqual(w3.app.enhancedUISets, [false, true])
+        XCTAssertEqual(w3.frame, s.expected("3.3.2"), "the superseded landing never pulls the window back")
+    }
+
+    /// C3: to another monitor the position goes first (position → size → position) — also when a ghost
+    /// animation ends (the coordinator's final frame lands through the same path).
+    func testCrossMonitorOrderPositionFirst() {
+        let r = Rig(); let w = win()  // on monitor 2
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        XCTAssertEqual(w.setFrameOrders, [.positionFirst])
+        XCTAssertEqual(w.requests, [.position, .size, .position])
+
+        let g = Rig(); let gw = win(); let ghost = FakeAnimator()
+        g.service.mover = AnimationCoordinator(mode: .ghost, motion: FakeMotion().settings, immediate: ImmediateMover(),
+                                               ghost: ghost, live: FakeAnimator())
+        gw.ignoreSizeCalls = 1
+        _ = g.service.place(.parse("3.3.1")!, window: gw)
+        XCTAssertTrue(gw.setFrameCalls.isEmpty, "nothing applied while the ghost travels")
+        ghost.complete()
+        XCTAssertEqual(gw.setFrameOrders, [.positionFirst])
+        g.sched.runAll()
+        XCTAssertEqual(gw.frame, g.expected("3.3.1"), "the ghost's final frame is verified and corrected too")
+        XCTAssertEqual(gw.setFrameOrders, [.positionFirst, .positionFirst])
+    }
+
+    /// Within the monitor the window is on: size → position → size (as before).
+    func testSameMonitorOrderSizeFirst() {
+        let r = Rig(); let w = win()
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        _ = r.service.place(.parse("0.3.4")!, window: w)
+        XCTAssertEqual(w.setFrameOrders, [.sizeFirst, .sizeFirst])
+        XCTAssertEqual(w.requests, [.size, .position, .size, .size, .position, .size])
+    }
+
+    /// A window that never takes the size: 3 corrections, then it stays where it is — `gave-up`, no beep,
+    /// enhanced UI back on, and the pin holds the frame it ended on (§16.19 fix 4), not the planned one.
+    func testGiveUpAfterThreeCorrections() {
+        let r = Rig(); let rec = traced(r)
+        let w = win(); w.ignoreSizeCalls = 100; w.app = FakeAppState(enhancedUI: true)
+        let t = r.expected("1.3.1")
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls.count, 1 + PlacementService.maxCorrections)
+        XCTAssertEqual(PlacementService.maxCorrections, 3)
+        XCTAssertEqual(events(rec).filter { $0 == "correct" }.count, 3)
+        XCTAssertEqual(events(rec).suffix(2), ["enhancedUI", "gave-up"])
+        XCTAssertTrue(rec.lines.last!.contains("corrections=3"), rec.lines.last!)
+        XCTAssertTrue(rec.lines.contains { $0.contains("event=reread") && $0.contains("after=1.20") }, "one read after the last correction")
+        XCTAssertEqual(r.fb.beeps, 0)
+        XCTAssertTrue(r.sched.pending.isEmpty)
+        XCTAssertEqual(w.app.enhancedUISets, [false, true])
+        let ended = Rect(x: t.x, y: t.y, width: 400, height: 300)
+        XCTAssertEqual(w.frame, ended)
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [ended])
+    }
+
+    /// Ghostty: applied at once → one `setFrame`, three reads, no correction, enhanced UI untouched.
+    func testImmediateWindowNoCorrection() {
+        let r = Rig(); let rec = traced(r); let w = win()
+        let t = r.expected("1.3.1")
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls, [t])
+        XCTAssertEqual(w.frame, t)
+        XCTAssertEqual(events(rec).filter { $0 == "reread" }.count, 3)
+        XCTAssertEqual(events(rec).last, "settled")
+        XCTAssertFalse(events(rec).contains("correct"))
+        XCTAssertEqual(w.app.enhancedUISets, [])
+        // a window that cannot be resized is judged by its origin: no correction for its own size
+        let fixed = win(); fixed.isResizable = false
+        _ = r.service.place(.parse("1.3.1")!, window: fixed)
+        r.sched.runAll()
+        XCTAssertEqual(fixed.setOriginCalls.count, 1)
+        XCTAssertTrue(fixed.setFrameCalls.isEmpty)
     }
 }

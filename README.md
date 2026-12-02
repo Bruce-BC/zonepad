@@ -100,6 +100,11 @@
   - 와일드카드 빈 모니터 판정 = 아직 놓지 않은 묶음 창 전부와 그 고정 기록 제외
 
 
+### 8.0 다음 판 — Chromium 배치 수정 (§16.21 ZP-58, Task 3g · 설치 전)
+
+- ego lite · Brave 등 Chromium 계열 창이 구역에 정확히 놓이도록: `AXEnhancedUserInterface` 임시 끄기 · 다른 모니터는 위치 먼저 · 0.15 / 0.4 / 0.8 초 확인 후 최대 3회 보정 · 대상 창 포착 AXFocusedWindow → AXMainWindow → 맨 앞 표준 창
+- 진단: `zonepad debug window` (focus 된 창의 AX 상태 · 창 제목 없음) · `[debug] placement_trace = true` → `~/Library/Logs/Zonepad/placement.log` 에 `capture` · `enhancedUI` · `step` · `correct` · `settled` / `gave-up` 줄
+
 ### 8.1 다음 판 — 왼손 키 (§20.1 ZP-56, Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음)
 
 - 원칙: 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키 (`return` · 화살표 · `delete` · `h j k l` · `o` · `=`) 는 같은 동작의 별칭으로 남음

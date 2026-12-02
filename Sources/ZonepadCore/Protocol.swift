@@ -37,6 +37,8 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case doctor
     case quit
     case debugMissionControlDump(MCDumpOptions)
+    /// §16.21 ZP-58 step 0: what AX says about the focused window (no title).
+    case debugWindow
 }
 
 public struct ZonepadResponse: Codable, Equatable, Sendable {
@@ -78,6 +80,7 @@ public enum CLIParser {
 
     debug:
       debug mc-dump [--out <path>] [--overlay] [--titles]   probe Mission Control's Dock AX tree and overlay level
+      debug window                                  focused window: AX focus / main window, settable, enhanced UI
     """
 
     /// Arguments that mean "run the menu bar app" when the binary runs inside a `.app` bundle: none, or only
@@ -138,7 +141,11 @@ public enum CLIParser {
             guard a.count == 1, let c = PinCommand(rawValue: a[0]) else { return fail("pin needs one of: on off status clear") }
             return req(.pin(c))
         case "debug":
-            guard a.first == "mc-dump" else { return fail("debug needs a subcommand: mc-dump") }
+            if a.first == "window" {
+                guard a.count == 1 else { return fail("unexpected arguments: \(a.dropFirst().joined(separator: " "))") }
+                return req(.debugWindow)
+            }
+            guard a.first == "mc-dump" else { return fail("debug needs a subcommand: mc-dump | window") }
             var options = MCDumpOptions()
             var tail = Array(a.dropFirst())[...]
             while let flag = tail.popFirst() {

@@ -2,12 +2,22 @@ import Foundation
 import ZonepadCore
 @testable import ZonepadKit
 
+/// The app a fake window belongs to: its `AXEnhancedUserInterface` (nil = absent) and every value set on it.
+final class FakeAppState {
+    var enhancedUI: Bool?
+    var enhancedUISets: [Bool] = []
+    init(enhancedUI: Bool? = nil) { self.enhancedUI = enhancedUI }
+}
+
 final class FakeWindow: WindowPort {
     var frame: Rect?
     var isFullScreen = false
     var isResizable = true
     var pid: Int32
     var setFrameCalls: [Rect] = []
+    /// §16.21: the order of each `setFrame`, and every AX request in sequence.
+    var setFrameOrders: [FrameOrder] = []
+    var requests: [FrameStep] = []
     var setOriginCalls: [(Double, Double)] = []
     var focusCalls = 0
     var exitFullScreenCalls = 0
@@ -15,15 +25,57 @@ final class FakeWindow: WindowPort {
     var onExitFullScreen: (() -> Void)?
     /// Runs inside `setFrame` (e.g. to advance a fake clock as a slow AX call would).
     var onSetFrame: ((Rect) -> Void)?
+    /// §16.21 behaviours (Chromium): the next N `setFrame` calls drop their size / position requests; with
+    /// `applyDelay` + `scheduler` each request takes effect that many (scheduler) seconds later.
+    var ignoreSizeCalls = 0
+    var ignorePositionCalls = 0
+    var applyDelay: Double?
+    weak var scheduler: ManualScheduler?
+    var app = FakeAppState()
     init(frame: Rect?, pid: Int32 = 100) { self.frame = frame; self.pid = pid }
-    func setFrame(_ r: Rect) { setFrameCalls.append(r); frame = r; onSetFrame?(r) }
+    func setFrame(_ r: Rect) { setFrame(r, order: .sizeFirst, afterStep: nil) }
+    func setFrame(_ r: Rect, order: FrameOrder, afterStep: ((FrameStep) -> Void)?) {
+        setFrameCalls.append(r); setFrameOrders.append(order)
+        let dropSize = ignoreSizeCalls > 0, dropPosition = ignorePositionCalls > 0
+        if dropSize { ignoreSizeCalls -= 1 }
+        if dropPosition { ignorePositionCalls -= 1 }
+        for step in order.steps {
+            requests.append(step)
+            let dropped = step == .size ? dropSize : dropPosition
+            if !dropped {
+                let apply = { [weak self] in
+                    guard let self, var f = self.frame else { return }
+                    if step == .size { f.width = r.width; f.height = r.height } else { f.x = r.x; f.y = r.y }
+                    self.frame = f
+                }
+                if let d = applyDelay, let scheduler { scheduler.schedule(d, apply) } else { apply() }
+            }
+            afterStep?(step)
+        }
+        onSetFrame?(r)
+    }
     func setOrigin(x: Double, y: Double) {
         setOriginCalls.append((x, y))
         if var f = frame { f.x = x; f.y = y; frame = f }
     }
     func focus() { focusCalls += 1 }
     func exitFullScreen() { exitFullScreenCalls += 1; onExitFullScreen?() }
+    var appEnhancedUserInterface: Bool? { app.enhancedUI }
+    func setAppEnhancedUserInterface(_ on: Bool) { app.enhancedUISets.append(on); app.enhancedUI = on }
+    func isSameWindow(as other: WindowPort) -> Bool { other === self }
     var touched: Bool { !setFrameCalls.isEmpty || !setOriginCalls.isEmpty || focusCalls > 0 }
+}
+
+/// §16.21 C4: an app whose AXFocusedWindow / AXMainWindow / standard window can each be missing or time out.
+final class FakeApp: AppPort {
+    var pid: Int32
+    var focused: WindowLookup = .absent
+    var main: WindowLookup = .absent
+    var standard: WindowLookup = .absent
+    init(pid: Int32 = 100) { self.pid = pid }
+    func focusedWindow() -> WindowLookup { focused }
+    func mainWindow() -> WindowLookup { main }
+    func frontmostStandardWindow() -> WindowLookup { standard }
 }
 
 final class FakeAccessibility: AccessibilityPort {
@@ -37,7 +89,17 @@ final class FakeAccessibility: AccessibilityPort {
     var onVisibleWindows: (() -> Void)?
     func isTrusted() -> Bool { trusted }
     func isSecureInputActive() -> Bool { secureInput }
-    func focusedWindow() -> WindowPort? { onFocusedWindow?(); return focused }
+    /// §16.21: when set, the focused window is found through the capture fallback of this app instead of `focused`.
+    var focusedApp: FakeApp?
+    var debugInfo: WindowDebugInfo?
+    func focusedWindow() -> WindowPort? { focusedWindowCapture().window }
+    func focusedWindowCapture() -> WindowCapture {
+        onFocusedWindow?()
+        if let app = focusedApp { return WindowCapture.resolve(app) }
+        if let focused { return .captured(focused, source: .focused) }
+        return .failed(pid: nil, reason: .noApp)
+    }
+    func debugWindowInfo() -> WindowDebugInfo? { debugInfo }
     func frontWindow(ofApp name: String) -> WindowPort? { apps[name] }
     func window(for snapshot: WindowSnapshot) -> WindowPort? {
         windows.first { $0.snapshot.id == snapshot.id }?.window
@@ -69,13 +131,20 @@ final class FakeDisplays: DisplayPort {
     func displays() -> [DisplayInfo] { list }
 }
 
-/// Collects delayed work; `runAll()` drains it in order, including work scheduled while draining.
+/// Collects delayed work on a virtual clock: `runAll()` drains it by due time (`now` + delay; ties in the order
+/// scheduled), including work scheduled while draining — work scheduled one after another runs in that order.
 final class ManualScheduler {
-    var pending: [(delay: Double, work: () -> Void)] = []
-    func schedule(_ delay: Double, _ work: @escaping () -> Void) { pending.append((delay, work)) }
+    var pending: [(delay: Double, due: Double, work: () -> Void)] = []
+    /// The due time of the work running (or last run).
+    private(set) var now = 0.0
+    func schedule(_ delay: Double, _ work: @escaping () -> Void) { pending.append((delay, now + delay, work)) }
     func runAll(limit: Int = 1000) {
         var n = 0
-        while !pending.isEmpty, n < limit { let next = pending.removeFirst(); next.work(); n += 1 }
+        while n < limit, let i = pending.indices.min(by: { pending[$0].due < pending[$1].due }) {
+            let next = pending.remove(at: i)
+            now = max(now, next.due)
+            next.work(); n += 1
+        }
     }
 }
 

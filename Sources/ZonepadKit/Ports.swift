@@ -15,12 +15,135 @@ public protocol WindowPort: AnyObject {
     func focus()
     /// Asks the window to leave native full screen (AXFullScreen = false); takes effect asynchronously.
     func exitFullScreen()
+    /// §16.21 ZP-58 fix 2: one frame application as separate AX size / position requests in `order`;
+    /// `afterStep` (nil = nothing) runs right after each request (the trace reads the frame there).
+    func setFrame(_: Rect, order: FrameOrder, afterStep: ((FrameStep) -> Void)?)
+    /// The final frame of a placement (the size rule: resizable → frame, otherwise origin only). Movers call it
+    /// once, at the end of a move; `PlacementService` hands movers a window whose version lands through its
+    /// verified path (§16.21: enhanced-UI bypass, order, verify and correct).
+    func applyFinal(_: Rect)
+    /// §16.21 fix 1: the owning app's `AXEnhancedUserInterface`; nil = absent or unreadable.
+    var appEnhancedUserInterface: Bool? { get }
+    func setAppEnhancedUserInterface(_ on: Bool)
+    /// The same on-screen window (another port object for it included).
+    func isSameWindow(as other: WindowPort) -> Bool
+}
+
+extension WindowPort {
+    public func applyFinal(_ target: Rect) {
+        if isResizable { setFrame(target) } else { setOrigin(x: target.x, y: target.y) }
+    }
+}
+
+/// §16.21 ZP-58: the AX requests of one frame application.
+public enum FrameStep: String, Sendable { case size, position }
+
+/// §16.21 ZP-58 fix 2 (C3): the order of a frame application's requests.
+public enum FrameOrder: String, Sendable {
+    /// size → position → size (same monitor): the first size lets a big window fit, the last fixes clamping.
+    case sizeFirst = "size-position-size"
+    /// position → size → position (another monitor): the window reaches the target monitor before it is resized,
+    /// so neither request is clamped to the monitor it leaves.
+    case positionFirst = "position-size-position"
+
+    public var steps: [FrameStep] { self == .sizeFirst ? [.size, .position, .size] : [.position, .size, .position] }
+}
+
+/// §16.21 ZP-58 fix 4 (C4): how the session's target window was found, or why none was.
+public enum CaptureSource: String, Sendable { case focused, main, frontmost }
+public enum CaptureFailure: String, Sendable {
+    case noApp = "no-app", noWindow = "no-window", timeout, noFrame = "no-frame"
+}
+
+public enum WindowCapture {
+    case captured(WindowPort, source: CaptureSource)
+    /// `pid` nil = no app to ask.
+    case failed(pid: Int32?, reason: CaptureFailure)
+
+    public var window: WindowPort? {
+        if case .captured(let w, _) = self { return w }
+        return nil
+    }
+}
+
+/// One AX attribute read that yields a window: found, not there, or the app did not answer in time.
+public enum WindowLookup {
+    case found(WindowPort), absent, timedOut
+}
+
+/// The app that owns the keyboard focus, through its AX application element.
+public protocol AppPort: AnyObject {
+    var pid: Int32 { get }
+    func focusedWindow() -> WindowLookup
+    func mainWindow() -> WindowLookup
+    /// The front-most `AXStandardWindow` (not minimized) of `AXWindows`.
+    func frontmostStandardWindow() -> WindowLookup
+}
+
+extension WindowCapture {
+    /// AXFocusedWindow → AXMainWindow → the front-most standard window; a window counts only with a readable frame.
+    public static func resolve(_ app: AppPort) -> WindowCapture {
+        var sawTimeout = false, sawFrameless = false
+        for (source, lookup) in [(CaptureSource.focused, app.focusedWindow), (.main, app.mainWindow),
+                                 (.frontmost, app.frontmostStandardWindow)] {
+            switch lookup() {
+            case .found(let w):
+                if w.frame != nil { return .captured(w, source: source) }
+                sawFrameless = true
+            case .timedOut: sawTimeout = true
+            case .absent: break
+            }
+        }
+        return .failed(pid: app.pid, reason: sawTimeout ? .timeout : sawFrameless ? .noFrame : .noWindow)
+    }
+}
+
+/// `zonepad debug window` (§16.21 step 0): what AX says about the focused app and its window. Never a title.
+public struct WindowDebugInfo: Equatable, Sendable {
+    public enum Lookup: String, Sendable { case yes, no, timeout }
+    public var appName: String
+    public var pid: Int32
+    public var focusedWindow: Lookup
+    public var mainWindow: Lookup
+    public var standardWindows: Int
+    public var sizeSettable: Bool?
+    public var positionSettable: Bool?
+    public var enhancedUserInterface: Bool?
+    public var frame: Rect?
+    /// How a session would capture the target now (`focused` / `main` / `frontmost`, or `failed (<reason>)`).
+    public var capture: String
+    public init(appName: String, pid: Int32, focusedWindow: Lookup, mainWindow: Lookup, standardWindows: Int,
+                sizeSettable: Bool?, positionSettable: Bool?, enhancedUserInterface: Bool?, frame: Rect?, capture: String) {
+        self.appName = appName; self.pid = pid; self.focusedWindow = focusedWindow; self.mainWindow = mainWindow
+        self.standardWindows = standardWindows; self.sizeSettable = sizeSettable; self.positionSettable = positionSettable
+        self.enhancedUserInterface = enhancedUserInterface; self.frame = frame; self.capture = capture
+    }
+
+    public var text: String {
+        func yn(_ b: Bool?) -> String { b.map { $0 ? "yes" : "no" } ?? "unknown" }
+        return [
+            "app: \(appName) (pid \(pid))",
+            "AXFocusedWindow: \(focusedWindow.rawValue)",
+            "AXMainWindow: \(mainWindow.rawValue)",
+            "standard windows: \(standardWindows)",
+            "size settable: \(yn(sizeSettable))",
+            "position settable: \(yn(positionSettable))",
+            "AXEnhancedUserInterface: \(enhancedUserInterface.map { $0 ? "true" : "false" } ?? "absent")",
+            "frame: \(frame.map(PlacementTrace.text) ?? "none")",
+            "capture: \(capture)",
+        ].joined(separator: "\n")
+    }
 }
 
 public protocol AccessibilityPort: AnyObject {
     func isTrusted() -> Bool
     func isSecureInputActive() -> Bool
+    /// The focused window, with the §16.21 fallback (AXFocusedWindow → AXMainWindow → front-most standard window).
     func focusedWindow() -> WindowPort?
+    /// Like `focusedWindow()`, saying how the window was found or why none was (§16.21 C4).
+    func focusedWindowCapture() -> WindowCapture
+    /// `zonepad debug window`; nil = no focused app.
+    func debugWindowInfo() -> WindowDebugInfo?
     func frontWindow(ofApp name: String) -> WindowPort?
     func window(for: WindowSnapshot) -> WindowPort?
     /// Visible windows, front-to-back.
@@ -54,15 +177,11 @@ extension WindowMover {
     }
 }
 
-/// Applies the size rule at once: resizable → one `setFrame`; non-resizable → origin only.
+/// Applies the final frame at once (`applyFinal`: resizable → one `setFrame`; non-resizable → origin only).
 public final class ImmediateMover: WindowMover {
     public init() {}
     public func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?) {
-        if window.isResizable {
-            window.setFrame(target)
-        } else {
-            window.setOrigin(x: target.x, y: target.y)
-        }
+        window.applyFinal(target)
     }
 
     public func settleAll() {}  // nothing ever runs

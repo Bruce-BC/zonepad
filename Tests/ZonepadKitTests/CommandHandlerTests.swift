@@ -57,6 +57,44 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertFalse(r.handler().handle(.debugMissionControlDump(MCDumpOptions())).ok, "no probe wired → error, not a hang")
     }
 
+    // §16.21 step 0: `zonepad debug window` — AX facts about the focused window, never its title
+    func testDebugWindowOutputHasNoTitle() {
+        let r = Rig()
+        let w = FakeWindow(frame: Rect(x: 859, y: -1049, width: 958, height: 1048), pid: 7699)
+        r.ax.add(id: 1, app: "ego lite", w)  // the window list knows a title ("t1"); `debug window` must not print it
+        r.ax.focused = w
+        r.ax.debugInfo = WindowDebugInfo(appName: "ego lite", pid: 7699, focusedWindow: .no, mainWindow: .yes,
+                                         standardWindows: 1, sizeSettable: true, positionSettable: false,
+                                         enhancedUserInterface: true, frame: w.frame, capture: "main")
+        let res = r.handler().handle(.debugWindow)
+        XCTAssertTrue(res.ok, res.message)
+        XCTAssertEqual(res.message.split(separator: "\n").map(String.init), [
+            "app: ego lite (pid 7699)",
+            "AXFocusedWindow: no",
+            "AXMainWindow: yes",
+            "standard windows: 1",
+            "size settable: yes",
+            "position settable: no",
+            "AXEnhancedUserInterface: true",
+            "frame: 859,-1049,958x1048",
+            "capture: main",
+        ])
+        XCTAssertFalse(res.message.contains("t1"))
+        XCTAssertFalse(res.message.lowercased().contains("title"))
+        r.ax.debugInfo?.enhancedUserInterface = nil
+        r.ax.debugInfo?.frame = nil
+        r.ax.debugInfo?.sizeSettable = nil
+        let absent = r.handler().handle(.debugWindow).message
+        XCTAssertTrue(absent.contains("AXEnhancedUserInterface: absent") && absent.contains("frame: none")
+                      && absent.contains("size settable: unknown"), absent)
+        r.ax.debugInfo = nil
+        XCTAssertEqual(r.handler().handle(.debugWindow), ZonepadResponse(ok: false, message: "no focused app"))
+        r.ax.trusted = false
+        let untrusted = r.handler().handle(.debugWindow)
+        XCTAssertFalse(untrusted.ok)
+        XCTAssertTrue(untrusted.message.contains("Accessibility"))
+    }
+
     func testHandlerBadAddress() {
         let r = Rig()
         let res = r.handler().handle(.place(address: "x", app: nil))

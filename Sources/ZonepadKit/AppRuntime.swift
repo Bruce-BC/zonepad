@@ -156,6 +156,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         service?.mover.settleAll()  // a placement in flight still lands (`zonepad quit` / menu Quit mid-animation)
+        service?.endLandings()  // §16.21: no correction after quit; enhanced UI turned back on where zonepad turned it off
         plate.hidePlate(fade: 0)
         tap?.stop()
         listener?.stop()

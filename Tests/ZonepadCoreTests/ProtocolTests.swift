@@ -35,7 +35,8 @@ final class ProtocolTests: XCTestCase {
     func testRequestRoundTripsThroughJSON() throws {
         let all: [ZonepadRequest] = [.place(address: "1.3.12", app: nil), .place(address: "0.q.1", app: "Ghostty"),
             .focusDirection(.north), .focusMonitor(3), .list(.monitors), .list(.presets), .list(.windows), .list(.favorites), .pin(.on), .pin(.off), .pin(.status), .pin(.clear), .reload, .doctor, .quit,
-            .debugMissionControlDump(MCDumpOptions()), .debugMissionControlDump(MCDumpOptions(out: "/tmp/x.json", overlay: true, titles: true))]
+            .debugMissionControlDump(MCDumpOptions()), .debugMissionControlDump(MCDumpOptions(out: "/tmp/x.json", overlay: true, titles: true)),
+            .debugWindow]
         for r in all {
             let data = try JSONEncoder().encode(r)
             XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), r)
@@ -54,6 +55,13 @@ final class ProtocolTests: XCTestCase {
             XCTAssertThrowsError(try CLIParser.parse(bad).get(), "\(bad)")
         }
         XCTAssertTrue(CLIParser.helpText.contains("debug mc-dump"))
+    }
+
+    // §16.21 step 0: `zonepad debug window`
+    func testParsesDebugWindow() throws {
+        XCTAssertEqual(try CLIParser.parse(["debug", "window"]).get(), .request(.debugWindow, json: false))
+        XCTAssertThrowsError(try CLIParser.parse(["debug", "window", "extra"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("debug window"))
     }
 
     func testDebugOutPathResolvesAgainstCLIDirectory() {

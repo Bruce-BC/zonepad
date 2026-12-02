@@ -27,12 +27,23 @@ public final class PlacementService {
     /// ZP-45 full-screen exit: wait before the first check (the Space transition), poll interval, poll limit,
     /// and how many equal frames in a row count as settled.
     static let fullScreenFirstCheck = 0.35, fullScreenPoll = 0.1, fullScreenMaxPolls = 30, fullScreenStableReads = 3
-    /// §16.19 ZP-48 step 0: `[debug] placement_trace` sink, and when the frame is read again after a placement.
+    /// §16.19 ZP-48 step 0: `[debug] placement_trace` sink.
     public var trace = PlacementTrace()
-    static let traceRereads: [Double] = [0.2, 0.5, 1.0]
     private var traceSerial = 0
-    /// Traced placements from their start until their last re-read (or until they give up), by serial.
+    /// Traced placements from their start until their landing ends (or until they give up), by serial.
     private var tracedInFlight: [Int: WindowPort] = [:]
+    /// §16.21 ZP-58 fix 3 (absorbs §16.19 fix 2): the final frame is read again 0.15 / 0.4 / 0.8 s after it was
+    /// applied and re-applied when an edge is more than `verifyTolerance` px off, at most `maxCorrections` times.
+    /// A correction at the last of those reads gets one more read `verifyExtraRead` s later (and so on).
+    static let verifyReads: [Double] = [0.15, 0.4, 0.8]
+    static let verifyExtraRead = 0.4
+    static let verifyTolerance = 2.0
+    static let maxCorrections = 3
+    /// Final frames on their way (applied, not yet verified), oldest first.
+    private var landings: [Landing] = []
+    /// §16.21 fix 1: apps whose `AXEnhancedUserInterface` zonepad turned off, and how many landings still need it off
+    /// (windows of one app placed together, e.g. a §17.8 batch, share one bypass).
+    private var enhancedUIBypass: [Int32: (count: Int, window: WindowPort)] = [:]
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
@@ -162,28 +173,191 @@ public final class PlacementService {
         }
         let resizable = window.isResizable
         let activeMover: WindowMover = plateReservedBySession ? immediate : mover
-        activeMover.move(window, to: target, from: current, visualFrom: visualFrom)
-        if let traceID {
-            let applied = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
-            trace.record(pid: window.pid, placement: traceID, event: resizable ? "setFrame" : "setOrigin", frame: applied,
-                         detail: "moving=\(activeMover.isMoving ? "yes" : "no")")
-            traceRereads(traceID, window: window)
-        }
+        let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
+        // §16.21 fix 2 (C3): to another monitor (or from none) the position goes first
+        let landing = Landing(window: window, final: final, resizable: resizable,
+                              order: currentIndex == monitorIndex ? .sizeFirst : .positionFirst,
+                              traceID: traceID, mover: activeMover)
+        // every mover ends with `applyFinal` (ghost / live at the animation's end): it lands through `land`
+        activeMover.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: target, from: current,
+                         visualFrom: visualFrom)
         recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
         // Pin the frame the window actually reached only when it is final: the mover is idle and the window is
         // where it was sent (within the pin tolerance). Otherwise (an animation in flight, or an app still
         // resizing / clamping to its minimum size) store the planned frame unsettled and let `PinStore` adopt
-        // the real one at the first liveness check after the move has landed.
-        let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
+        // the real one at the first liveness check after the move has landed. The verify loop replaces the
+        // record with the frame it ends on (§16.19 fix 4).
         if !activeMover.isMoving, let reached = window.frame, PinStore.near(reached, final) {
             pins.record(pid: window.pid, frame: reached, settled: true)
+            landing.pinned = reached
         } else {
             pins.record(pid: window.pid, frame: final, settled: false)
+            landing.pinned = final
         }
         return resizable ? .placed(target) : .movedOnly(final)
     }
 
-    // MARK: - placement trace (§16.19 ZP-48 step 0: reads only, never a correction)
+    // MARK: - landing: enhanced-UI bypass, order, verify and correct (§16.21 ZP-58)
+
+    /// One placement's final frame: applied, re-read, corrected. Main thread only.
+    final class Landing {
+        let window: WindowPort
+        let final: Rect
+        let resizable: Bool
+        let order: FrameOrder
+        let traceID: Int?
+        /// The mover that moved it (`moving=` in the trace).
+        let mover: WindowMover
+        /// What `place` recorded in `PinStore`; replaced by the frame the landing ends on.
+        var pinned: Rect?
+        var corrections = 0
+        var bypass = false
+        var active = true
+        init(window: WindowPort, final: Rect, resizable: Bool, order: FrameOrder, traceID: Int?, mover: WindowMover) {
+            self.window = window; self.final = final; self.resizable = resizable; self.order = order
+            self.traceID = traceID; self.mover = mover
+        }
+    }
+
+    /// The final frame arrives (from the mover): an earlier landing of the same window stops, enhanced UI is turned
+    /// off when on, the frame is applied in order, and the first verify read is scheduled.
+    private func land(_ l: Landing) {
+        let superseded = landings.filter { $0.window.isSameWindow(as: l.window) }
+        landings.append(l)
+        acquireBypass(l)  // before the superseded release theirs: a shared bypass never flips on in between
+        for old in superseded { end(old, event: "superseded", frame: nil, updatePin: false) }
+        apply(l)
+        scheduleVerify(l, index: 0)
+    }
+
+    private func apply(_ l: Landing) {
+        let pid = l.window.pid
+        if let id = l.traceID {
+            let event = l.corrections == 0 ? (l.resizable ? "setFrame" : "setOrigin") : "correct"
+            trace.record(pid: pid, placement: id, event: event, frame: l.final,
+                         detail: "n=\(l.corrections)" + (l.resizable ? " order=\(l.order.rawValue)" : ""))
+        }
+        guard l.resizable else { l.window.setOrigin(x: l.final.x, y: l.final.y); return }
+        var observe: ((FrameStep) -> Void)?
+        if let id = l.traceID {
+            var n = 0
+            observe = { [weak self] step in
+                n += 1
+                self?.trace.record(pid: pid, placement: id, event: "step", frame: l.window.frame,
+                                   detail: "n=\(l.corrections) request=\(n):\(step.rawValue)")
+            }
+        }
+        l.window.setFrame(l.final, order: l.order, afterStep: observe)
+    }
+
+    /// Seconds from the landing of verify read `index` (0.15, 0.4, 0.8, then every 0.4 s after a correction).
+    static func verifyTime(_ index: Int) -> Double {
+        index < verifyReads.count ? verifyReads[index]
+            : verifyReads[verifyReads.count - 1] + Double(index - verifyReads.count + 1) * verifyExtraRead
+    }
+
+    private func scheduleVerify(_ l: Landing, index: Int) {
+        let delay = Self.verifyTime(index) - (index == 0 ? 0 : Self.verifyTime(index - 1))
+        schedule(delay) { [weak self] in self?.verify(l, index: index) }
+    }
+
+    private func verify(_ l: Landing, index: Int) {
+        guard l.active else { return }
+        let frame = l.window.frame
+        let reached = frame.map { Self.reached($0, l.final, resizable: l.resizable) }
+        if let id = l.traceID {
+            trace.record(pid: l.window.pid, placement: id, event: "reread", frame: frame,
+                         detail: "after=\(String(format: "%.2f", Self.verifyTime(index))) moving=\(l.mover.isMoving ? "yes" : "no") "
+                             + "off=\(reached == false ? "yes" : "no")")
+        }
+        guard let frame, let reached else { end(l, event: "gone", frame: nil, updatePin: false); return }
+        if reached {
+            if index + 1 < Self.verifyReads.count { scheduleVerify(l, index: index + 1) }
+            else { end(l, event: "settled", frame: frame, updatePin: true) }
+        } else if l.corrections < Self.maxCorrections {
+            l.corrections += 1
+            apply(l)
+            scheduleVerify(l, index: index + 1)
+        } else {
+            end(l, event: "gave-up", frame: frame, updatePin: true)  // no beep: the window stays where it is
+        }
+    }
+
+    /// Within `verifyTolerance` on every edge; a window that cannot be resized is judged by its origin only.
+    static func reached(_ f: Rect, _ target: Rect, resizable: Bool) -> Bool {
+        let t = verifyTolerance
+        guard abs(f.x - target.x) <= t, abs(f.y - target.y) <= t else { return false }
+        return !resizable || (abs(f.width - target.width) <= t && abs(f.height - target.height) <= t)
+    }
+
+    /// Ends a landing (once): enhanced UI back on when it was the last to need it off, the pin moved to the frame
+    /// it ended on, the trace closed.
+    private func end(_ l: Landing, event: String, frame: Rect?, updatePin: Bool) {
+        guard l.active else { return }
+        l.active = false
+        landings.removeAll { $0 === l }
+        releaseBypass(l)
+        if updatePin, let frame, let pinned = l.pinned {
+            pins.replace(pid: l.window.pid, old: pinned, with: frame)
+        }
+        if let id = l.traceID {
+            traceEnd(id, window: l.window, event: event, frame: frame, detail: "corrections=\(l.corrections)")
+        }
+    }
+
+    private func acquireBypass(_ l: Landing) {
+        let pid = l.window.pid
+        if var entry = enhancedUIBypass[pid] {
+            entry.count += 1
+            enhancedUIBypass[pid] = entry
+            l.bypass = true
+            return
+        }
+        guard l.window.appEnhancedUserInterface == true else { return }  // false or absent: never touched
+        l.window.setAppEnhancedUserInterface(false)
+        enhancedUIBypass[pid] = (1, l.window)
+        l.bypass = true
+        if let id = l.traceID { trace.record(pid: pid, placement: id, event: "enhancedUI", frame: nil, detail: "off") }
+    }
+
+    private func releaseBypass(_ l: Landing) {
+        guard l.bypass else { return }
+        l.bypass = false
+        let pid = l.window.pid
+        guard var entry = enhancedUIBypass[pid] else { return }
+        entry.count -= 1
+        guard entry.count == 0 else { enhancedUIBypass[pid] = entry; return }
+        enhancedUIBypass[pid] = nil
+        entry.window.setAppEnhancedUserInterface(true)
+        if let id = l.traceID { trace.record(pid: pid, placement: id, event: "enhancedUI", frame: nil, detail: "restored") }
+    }
+
+    /// Stops every landing now (no more corrections) and turns enhanced UI back on — before quitting.
+    public func endLandings() {
+        for l in landings { end(l, event: "stopped", frame: nil, updatePin: false) }
+    }
+
+    /// §16.21 C4: the focused window for a session or `zonepad place`, through the capture fallback (AXFocusedWindow
+    /// → AXMainWindow → front-most standard window); traced as `capture` / `capture-failed` when the trace is on. A
+    /// failure does not beep here: the one beep comes where the missing target is used (`place` → `.noWindow`,
+    /// monitor `0` → the session ends), as before.
+    public func captureFocusedWindow() -> WindowPort? {
+        let capture = accessibility.focusedWindowCapture()
+        guard configuration.placementTrace else { return capture.window }
+        switch capture {
+        case .captured(let w, let source):
+            trace.record(pid: w.pid, placement: nil, event: "capture", frame: w.frame,
+                         detail: "source=\(source.rawValue) resizable=\(w.isResizable ? "yes" : "no") "
+                             + "enhancedUI=\(Self.yesNo(w.appEnhancedUserInterface))")
+        case .failed(let pid, let reason):
+            trace.record(pid: pid ?? 0, placement: nil, event: "capture-failed", frame: nil, detail: "reason=\(reason.rawValue)")
+        }
+        return capture.window
+    }
+
+    static func yesNo(_ b: Bool?) -> String { b.map { $0 ? "yes" : "no" } ?? "n/a" }
+
+    // MARK: - placement trace (§16.19 ZP-48 step 0)
 
     /// Logs the start of a placement and returns its serial; nil (nothing logged, nothing scheduled) when off.
     private func traceStart(_ address: ZoneAddress, window: WindowPort, current: Rect, displays: [DisplayInfo],
@@ -194,25 +368,12 @@ public final class PlacementService {
         tracedInFlight[id] = window
         let target = try? PlacementPlanner.target(for: address, displays: displays, currentIndex: currentIndex,
                                                   configuration: configuration).frame
+        // an app whose enhanced UI a landing in flight turned off still counts as on
+        let enhanced = enhancedUIBypass[window.pid] != nil ? true : window.appEnhancedUserInterface
         trace.record(pid: window.pid, placement: id, event: "start", frame: current,
                      detail: "target=\(address.text(using: configuration.presets[address.preset])) targetFrame=\(target.map(PlacementTrace.text) ?? "none") "
-                         + "fullscreen=\(window.isFullScreen ? "yes" : "no")")
+                         + "fullscreen=\(window.isFullScreen ? "yes" : "no") enhancedUI=\(Self.yesNo(enhanced))")
         return id
-    }
-
-    /// Re-reads the frame at 0.2 / 0.5 / 1.0 s after the move (all delays from now); the last ends the placement.
-    private func traceRereads(_ id: Int, window: WindowPort) {
-        for (i, delay) in Self.traceRereads.enumerated() {
-            schedule(delay) { [weak self] in
-                guard let self else { return }
-                let detail = "after=\(String(format: "%.1f", delay)) moving=\(self.mover.isMoving ? "yes" : "no")"
-                if i == Self.traceRereads.count - 1 {
-                    self.traceEnd(id, window: window, event: "reread", frame: window.frame, detail: detail)
-                } else {
-                    self.trace.record(pid: window.pid, placement: id, event: "reread", frame: window.frame, detail: detail)
-                }
-            }
-        }
     }
 
     private func traceEnd(_ id: Int, window: WindowPort, event: String, frame: Rect?, detail: String? = nil) {
@@ -365,5 +526,34 @@ public final class PlacementService {
             data = try encoder.encode(accessibility.visibleWindows())
         }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// The window a mover gets for one placement: everything passes through to `base`, except the final frame
+/// (`applyFinal`), which lands through `PlacementService` (§16.21) the first time; later calls apply plainly.
+final class LandingWindow: WindowPort {
+    let base: WindowPort
+    private var onLand: (() -> Void)?
+    init(_ base: WindowPort, onLand: @escaping () -> Void) { self.base = base; self.onLand = onLand }
+
+    var frame: Rect? { base.frame }
+    var isFullScreen: Bool { base.isFullScreen }
+    var isResizable: Bool { base.isResizable }
+    var pid: Int32 { base.pid }
+    func setFrame(_ r: Rect) { base.setFrame(r) }
+    func setFrame(_ r: Rect, order: FrameOrder, afterStep: ((FrameStep) -> Void)?) {
+        base.setFrame(r, order: order, afterStep: afterStep)
+    }
+    func setOrigin(x: Double, y: Double) { base.setOrigin(x: x, y: y) }
+    func focus() { base.focus() }
+    func exitFullScreen() { base.exitFullScreen() }
+    var appEnhancedUserInterface: Bool? { base.appEnhancedUserInterface }
+    func setAppEnhancedUserInterface(_ on: Bool) { base.setAppEnhancedUserInterface(on) }
+    func isSameWindow(as other: WindowPort) -> Bool { base.isSameWindow(as: (other as? LandingWindow)?.base ?? other) }
+
+    func applyFinal(_ target: Rect) {
+        guard let land = onLand else { base.applyFinal(target); return }
+        onLand = nil
+        land()
     }
 }

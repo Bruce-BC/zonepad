@@ -385,7 +385,7 @@ public final class SessionController {
     private func captureTarget(_ configuration: ZonepadConfiguration) {
         // a running window animation ends at its final state before the new target is read (§5.10)
         service.mover.settleAll()
-        retarget(service.accessibility.focusedWindow(), configuration: configuration)
+        retarget(service.captureFocusedWindow(), configuration: configuration)  // §16.21 C4: fallback + trace
         refreshRecentPresets()
     }
 

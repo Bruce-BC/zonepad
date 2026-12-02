@@ -29,6 +29,13 @@ public final class PinStore: @unchecked Sendable {
         records.append(Record(pid: pid, frame: frame, settled: settled))
     }
 
+    /// §16.19 fix 4: the frame a placement's verify loop ended on replaces the record `place` made (`old`).
+    public func replace(pid: Int32, old: Rect, with frame: Rect) {
+        lock.lock(); defer { lock.unlock() }
+        records.removeAll { $0.pid == pid && (Self.near($0.frame, old) || Self.near($0.frame, frame)) }
+        records.append(Record(pid: pid, frame: frame, settled: true))
+    }
+
     public func clear() { lock.lock(); defer { lock.unlock() }; records.removeAll() }
 
     /// Frames of records whose window of that pid is still within the tolerance on every edge, minus the
