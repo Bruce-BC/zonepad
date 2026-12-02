@@ -1,0 +1,81 @@
+import XCTest
+@testable import ZonepadCore
+
+private let specExample = """
+prefix = "alt+tab"
+modal_timeout_ms = 3000
+merge_release_grace_ms = 80  # 손가락을 한꺼번에 뗄 때의 순서 차이 보정
+overlay_delay_ms = 0
+gap = 1
+cursor_follows_focus = false
+reserved = ["ctrl+a", "ctrl+space", "ctrl+alt+space", "cmd+space", "alt+space"]  # doctor가 prefix · [focus] 키와 대조
+
+[focus]                      # 지우면 전역 점유 키는 prefix 하나
+west = "alt+h"
+south = "alt+j"
+north = "alt+k"
+east = "alt+l"
+
+[monitors]
+order = "left-to-right"      # 또는 display UUID 배열로 고정
+
+[overlay]
+dim = 0.25                   # 나머지 부분을 어둡게 하는 정도
+label_white = 0.92           # 번호의 흰색 정도
+
+[animation]
+mode = "ghost"               # ghost · live · none
+duration_ms = 250
+
+[presets.q]
+name = "sixths"
+grid = ["1 2 5",
+        "3 4 6"]
+
+[presets.w]
+name = "main-left"
+grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구역
+        "1 1 3"]
+"""
+
+final class ConfigurationTests: XCTestCase {
+    func testEmptyFileGivesDefaults() throws { XCTAssertEqual(try ConfigurationLoader.parse("").0.prefix, ZonepadConfiguration.defaults.prefix) }
+    func testDefaultsMatchSpec() {
+        let d = ZonepadConfiguration.defaults
+        XCTAssertEqual(d.prefix.text, "alt+tab"); XCTAssertEqual(d.modalTimeoutMs, 3000); XCTAssertEqual(d.mergeReleaseGraceMs, 80)
+        XCTAssertEqual(d.gap, 1); XCTAssertEqual(d.overlayDim, 0.25); XCTAssertEqual(d.labelWhite, 0.92)
+        XCTAssertEqual(d.animationMode, .ghost); XCTAssertEqual(d.animationDurationMs, 250); XCTAssertEqual(d.focus[.west]?.text, "alt+h")
+        XCTAssertEqual(d.reserved.count, 5)
+    }
+    func testFullSpecExampleParses() throws {
+        let (c, w) = try ConfigurationLoader.parse(specExample)
+        XCTAssertEqual(w, []); XCTAssertEqual(c.presets[.w]!.cells(of: 1)?.width, 2)
+        XCTAssertEqual(c.focus, ZonepadConfiguration.defaults.focus)
+        XCTAssertEqual(c.reserved, ZonepadConfiguration.defaults.reserved)
+        XCTAssertEqual(c.monitorOrder, .leftToRight)
+        XCTAssertEqual(c.mergeReleaseGraceMs, 80)
+    }
+    func testFileWithoutFocusTableDisablesFocusChords() throws { XCTAssertEqual(try ConfigurationLoader.parse("prefix = \"ctrl+;\"\n").0.focus, [:]) }
+    func testPartialFocusTable() throws {
+        let c = try ConfigurationLoader.parse("[focus]\nwest = \"alt+a\"\n").0
+        XCTAssertEqual(Set(c.focus.keys), [.west])
+    }
+    func testMonitorOrderArray() throws { XCTAssertEqual(try ConfigurationLoader.parse("[monitors]\norder = [\"A\",\"B\"]\n").0.monitorOrder, .uuids(["A","B"])) }
+    func testInvalidPresetRemovesOnlyThatKey() throws {
+        let (c, w) = try ConfigurationLoader.parse("[presets.q]\ngrid = [\"1 2\", \"2 1\"]\n")
+        XCTAssertNil(c.presets[.q]); XCTAssertNotNil(c.presets[.w]); XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].contains("q"))
+    }
+    func testUnknownPresetKeyIsWarning() throws { XCTAssertEqual(try ConfigurationLoader.parse("[presets.z]\ngrid = [\"1\"]\n").1.count, 1) }
+    func testPresetWeights() throws {
+        let c = try ConfigurationLoader.parse("[presets.a]\ngrid = [\"1 2\"]\ncols = [2, 1]\n").0
+        XCTAssertEqual(c.presets[.a]?.columnWeights, [2, 1]); XCTAssertEqual(c.presets[.a]?.name, "thirds")
+    }
+    func testSyntaxErrorReportsLine() { XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\nprefix = = 2\n")) { XCTAssertEqual(($0 as? ConfigError)?.line, 2) } }
+    func testTypeErrorReportsLine() { XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\nmodal_timeout_ms = \"x\"\n")) { XCTAssertEqual(($0 as? ConfigError)?.line, 2) } }
+    func testBadPrefixIsError() { XCTAssertThrowsError(try ConfigurationLoader.parse("prefix = \"tab\"\n")) }
+    func testOutOfRangeValues() { XCTAssertThrowsError(try ConfigurationLoader.parse("[overlay]\ndim = 1.5\n")); XCTAssertThrowsError(try ConfigurationLoader.parse("gap = -1\n")) }
+    func testMissingFileGivesDefaults() throws {
+        let (c, w) = try ConfigurationLoader.load(url: URL(fileURLWithPath: "/nonexistent/zonepad.toml"))
+        XCTAssertEqual(c, .defaults); XCTAssertEqual(w, [])
+    }
+}
