@@ -606,3 +606,61 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 - 실행 경로: `ctrl+↑` → label 표시 → label 키 → 그 Space로 전환 → 모니터 번호 표시 → 번호 · 프리셋 · 구역으로 창 배치까지 한 번에 통과
 - 내장 모니터 Space 3개 + 외장 2대 구성에서 label 5개 확인
 - 판정: 사용자가 직접 해 본 뒤에만 완료
+
+## 16. v1.1 — 2026-12-02 사용자 지시 6건
+
+- 상태: v1 위에 추가 · 요구사항 ID ZP-30번대 · 같은 branch `v1`
+- 근거: 사용자 직접 지시 6건 (DIRECTIVES §4 2026-12-02 항목)
+- 바뀌는 전제: §5.2 「prefix 1회 = 아무것도 안 보이는 대기」 → prefix 1회에 모니터 번호 바로 표시 · prefix 2회째(tab)는 즐겨찾기 순환으로 재배정
+- 기존 키 흐름(번호 → 프리셋 → 구역 · 병합 누르기 · esc · delete · return)은 그대로
+
+### 16.1 ZP-30 yabai · skhd 제거
+
+- 이 Mac에서 executor가 수행: 서비스 등록 해제 · Homebrew 삭제 · 설정 파일 백업 후 삭제 (백업 `~/.config/zonepad/backup/yabai-skhd-20261202/`)
+- 사용자 수행 (root 비밀번호 · Recovery 필요): `sudo rm /private/etc/sudoers.d/yabai` · `sudo rm -rf /Library/ScriptingAdditions/yabai.osax` · `sudo nvram -d boot-args` · 시스템 설정 손쉬운 사용 목록에서 yabai · skhd 항목 삭제 · Recovery 에서 `csrutil enable`
+- §7.4 3 · 4단계의 「사용자만 삭제」 전제를 대체
+
+### 16.2 ZP-31 prefix 즉시 반응
+
+- prefix 1회 keyDown 에서 곧바로 관찰 화면(모니터 번호) 표시 · 설정 `[overlay] show_on_prefix = true` (false = 이전 동작)
+- 첫 frame 까지 막는 일 없음: 대상 창 AX 조회는 overlay 를 그린 뒤 · overlay panel 은 앱 시작과 화면 구성 변경 때 미리 생성
+- 등장 fade 150 ms → 60 ms · 단계 전환 animation 은 그대로
+- 측정: 앱이 마지막 prefix 의 「event timestamp → overlay 그리기 완료」 시간을 기록, `doctor` 에 `prefix → overlay: N ms` 출력
+- 목표: N ≤ 50 ms (대기 상태, 첫 세션 포함)
+
+### 16.3 ZP-32 즐겨찾기 화면분할 tab 순환
+
+- 관찰 화면(prefix 직후)에서 tab → 즐겨찾기 1번 미리보기 · tab 반복 = 다음 · shift+tab = 이전 · 끝에서 처음으로 순환
+- 미리보기: 대상 모니터의 구역 화면 + 해당 구역 lit + 미리보기 판 + 이름표 `★n 1.3.12`
+- 확정: return, 또는 prefix modifier(기본 alt)를 놓을 때 (cmd+tab 방식) · esc = 취소 · 숫자 키 = 순환을 버리고 기존 흐름
+- 목록 = 설정 `[favorites] list = ["1.3.12", …]` (순서 유지) + 자동 목록 (자주 쓴 주소, 횟수 내림차순 · 같으면 최근 순) · 중복 제거 · 최대 9개
+- 자동 목록: `[favorites] auto = true` · `auto_count = 5` · 배치마다(키보드 · CLI) 주소별 횟수와 시각을 `~/Library/Application Support/Zonepad/usage.json` 에 기록
+- 현재 모니터 수 · 프리셋으로 풀 수 없는 주소는 목록에서 제외 · 목록이 비면 tab 은 beep
+- 확인: `zonepad list favorites`
+
+### 16.4 ZP-33 focus 이동 system
+
+- 기존 유지: 직접 chord `alt+h/j/k/l` 방향 focus · 번호 + return = 모니터 focus
+- 세션 안 방향 focus: 관찰 화면에서 `h j k l` 과 화살표 = 그 방향 창으로 focus, 세션 유지 · 대상 창이 새 focus 창으로 바뀜 → 이어서 번호 · 프리셋 · 구역으로 그 창 배치 가능
+- 창 hint: 관찰 화면에서 `f` → 보이는 창마다 중앙에 label `1–9`, 이어서 `a–z` (front-to-back 순) · label 키 = 그 창 focus 후 세션 종료 · 없는 label = beep · esc = 관찰 화면으로
+- 다른 앱 창 focus 는 기존 `FocusEngine` · AX 경로 사용 (`kAXFrontmostAttribute` + raise)
+
+### 16.5 ZP-34 tab 으로 창(판) 이동
+
+- 구역 화면에서 tab = 미리보기 판을 다음 구역으로 이동 (구역 번호 순, 고정 구역 건너뜀, 순환) · shift+tab = 이전 · return = 그 구역에 배치
+- 구역 숫자 키를 누르면 tab 위치를 버리고 기존 병합 누르기로
+- 프리셋 화면에서 tab = 다음 모니터의 프리셋 화면 (순환) · shift+tab = 이전 모니터
+
+### 16.6 ZP-35 배치 구역 고정 (켜고 끄기)
+
+- 켜짐이면 zonepad 로 배치한 창이 그 자리에 있는 동안 그 영역을 고정 · 이후 구역 화면에서 고정 영역과 겹치는 구역은 번호 대신 잠금 표시 · 그 구역 키 = beep · tab 순환 · 즐겨찾기 순환에서 제외 · 고정 구역을 포함한 병합 = 거부
+- 고정 해제 조건: 그 창이 닫힘 · 창 frame 이 배치 frame 과 4 px 넘게 달라짐 · 그 창을 다시 배치 (지금 옮기는 창 자신의 고정은 계산에서 뺌)
+- 겹침 기준: 두 frame 교집합 면적 > 구역 면적의 10 %
+- 켜고 끄기: 설정 `[pinning] enabled = true` (기본 켜짐) · menu bar 「배치 구역 고정」 toggle · CLI `zonepad pin on|off|status|clear` (`clear` = 기록 전부 삭제) · toggle 값은 설정 파일보다 우선하고 앱 재시작 시 설정값으로 복귀
+- 기록 범위: 앱 실행 중 메모리만 (재시작 시 비움)
+
+### 16.7 완료 기준
+
+- 자동: 각 ZP-30번대 항목의 Core · fake port 시험 통과 · 기존 시험 전부 통과
+- 실기: `doctor` 의 `prefix → overlay` ≤ 50 ms · CLI `list favorites` · `pin` 동작
+- 판정: 키 입력 · 화면 체감은 사용자가 직접 해 본 뒤에만 완료
