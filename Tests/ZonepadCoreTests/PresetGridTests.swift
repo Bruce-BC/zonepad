@@ -34,4 +34,16 @@ final class PresetGridTests: XCTestCase {
         XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1 2", "2 1"])) { XCTAssertEqual($0 as? GridError, .labelNotRectangle(1)) }
         XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1 2"], columnWeights: [1])) { XCTAssertEqual($0 as? GridError, .weightCount(expected: 2, got: 1)) }
     }
+    func testZoneLabelsAreOneToNine() {
+        XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1 10"])) { XCTAssertEqual($0 as? GridError, .invalidCell("10")) }
+        XCTAssertNoThrow(try PresetGrid(name: "x", rows: ["1 2 3 4 5 6 7 8 9"]))
+    }
+    func testWeightsMustBeFinite() {
+        XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1 2"], columnWeights: [1, .infinity])) {
+            XCTAssertEqual($0 as? GridError, .nonFiniteWeight)
+        }
+        XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1", "2"], rowWeights: [.nan, 1])) {
+            XCTAssertEqual($0 as? GridError, .nonFiniteWeight)
+        }
+    }
 }

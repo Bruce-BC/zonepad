@@ -33,4 +33,14 @@ final class ProtocolTests: XCTestCase {
         let resp = ZonepadResponse(ok: false, message: "m", json: "{}")
         XCTAssertEqual(try JSONDecoder().decode(ZonepadResponse.self, from: JSONEncoder().encode(resp)), resp)
     }
+    func testLaunchServicesArgumentsMeanAppMode() {
+        XCTAssertTrue(CLIParser.isAppLaunch([]))
+        XCTAssertTrue(CLIParser.isAppLaunch(["-psn_0_123456"]))
+        XCTAssertTrue(CLIParser.isAppLaunch(["-NSDocumentRevisionsDebugMode", "YES"]))
+        XCTAssertTrue(CLIParser.isAppLaunch(["-psn_0_1", "-NSQuitAlwaysKeepsWindows", "NO"]))
+        XCTAssertFalse(CLIParser.isAppLaunch(["-NSDocumentRevisionsDebugMode"]), "an AppKit default needs a value")
+        XCTAssertFalse(CLIParser.isAppLaunch(["list", "windows"]))
+        XCTAssertFalse(CLIParser.isAppLaunch(["--help"]))
+        XCTAssertFalse(CLIParser.isAppLaunch(["-NSFoo", "bar", "place", "1.3.1"]))
+    }
 }

@@ -47,6 +47,23 @@ public enum CLIParser {
       --help, --version
     """
 
+    /// Arguments that mean "run the menu bar app" when the binary runs inside a `.app` bundle: none, or only
+    /// what Launch Services / Xcode add — `-psn_*` and AppKit argument-domain defaults `-NS<Key> <value>`.
+    public static func isAppLaunch(_ args: [String]) -> Bool {
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            if a.hasPrefix("-psn_") {
+                i += 1
+            } else if a.hasPrefix("-NS"), a.count > 3, i + 1 < args.count {
+                i += 2
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+
     public static func parse(_ args: [String]) -> Result<CLICommand, CLIUsageError> {
         var rest = args
         var json = false

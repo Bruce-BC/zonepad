@@ -24,7 +24,7 @@ func localDoctor() -> Never {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args.isEmpty && Bundle.main.bundlePath.hasSuffix(".app") { runApp() }
+if Bundle.main.bundlePath.hasSuffix(".app") && CLIParser.isAppLaunch(args) { runApp() }
 
 switch CLIParser.parse(args) {
 case .failure(let e):

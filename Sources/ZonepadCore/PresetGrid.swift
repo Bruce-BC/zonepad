@@ -16,6 +16,7 @@ public enum GridError: Error, Equatable {
     case labelNotRectangle(Int)
     case weightCount(expected: Int, got: Int)
     case nonPositiveWeight
+    case nonFiniteWeight
 }
 
 public struct PresetGrid: Equatable, Sendable {
@@ -36,7 +37,8 @@ public struct PresetGrid: Equatable, Sendable {
             guard row.count == cols else { throw .raggedRows(row: r + 1) }
             var parsed: [Int] = []
             for t in row {
-                guard let n = Int(t), n >= 1, t.allSatisfy(\.isASCII) else { throw .invalidCell(t) }
+                // zone labels are the zone keys 1–9 (§5.2)
+                guard let n = Int(t), (1...9).contains(n), t.allSatisfy(\.isASCII) else { throw .invalidCell(t) }
                 parsed.append(n)
             }
             labels.append(parsed)
@@ -62,6 +64,7 @@ public struct PresetGrid: Equatable, Sendable {
         let rw = rowWeights ?? Array(repeating: 1, count: labels.count)
         guard cw.count == cols else { throw .weightCount(expected: cols, got: cw.count) }
         guard rw.count == labels.count else { throw .weightCount(expected: labels.count, got: rw.count) }
+        guard cw.allSatisfy(\.isFinite), rw.allSatisfy(\.isFinite) else { throw .nonFiniteWeight }  // TOML inf / nan
         guard cw.allSatisfy({ $0 > 0 }), rw.allSatisfy({ $0 > 0 }) else { throw .nonPositiveWeight }
         self.name = name
         self.columns = cols
