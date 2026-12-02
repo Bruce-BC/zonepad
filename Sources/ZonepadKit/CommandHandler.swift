@@ -54,7 +54,8 @@ public final class CommandHandler {
 
     private func list(_ kind: ListKind) -> ZonepadResponse {
         do {
-            return ZonepadResponse(ok: true, message: kind.rawValue, json: try service.listJSON(kind))
+            let json = try service.listJSON(kind)
+            return ZonepadResponse(ok: true, message: service.listText(kind), json: json)
         } catch {
             return ZonepadResponse(ok: false, message: "cannot encode \(kind.rawValue): \(error)")
         }

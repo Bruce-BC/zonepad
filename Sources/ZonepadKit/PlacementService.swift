@@ -104,6 +104,30 @@ public final class PlacementService {
     }
 
     /// Throws when the list cannot be encoded (e.g. a non-finite frame); never reports that as an empty list.
+    /// Human-readable `list` output for the CLI without --json: the kind on the first line, then one line per item.
+    public func listText(_ kind: ListKind) -> String {
+        func n(_ v: Double) -> String { v.isFinite ? String(Int(v.rounded())) : "?" }
+        func at(_ r: Rect) -> String { "\(n(r.width))x\(n(r.height)) at \(n(r.x)),\(n(r.y))" }
+        var lines = [kind.rawValue]
+        switch kind {
+        case .monitors:
+            for (i, d) in orderedDisplays().enumerated() {
+                lines.append("\(i + 1)  \(at(d.frame))  usable \(at(d.visibleFrame))")
+            }
+        case .presets:
+            for k in PresetKey.allCases {
+                guard let g = configuration.presets[k] else { continue }
+                lines.append("\(k.rawValue)  \(g.name)  \(g.rows) rows × \(g.columns) columns  zones \(g.zones.map(String.init).joined(separator: " "))")
+            }
+        case .windows:
+            mover.settleAll()
+            for w in accessibility.visibleWindows() {
+                lines.append("\(w.id)  \(w.app) — \(w.title)  \(at(w.frame))")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     public func listJSON(_ kind: ListKind) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

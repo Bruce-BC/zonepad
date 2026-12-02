@@ -37,6 +37,23 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(arr.map { $0["index"] as! Int }, [1, 2, 3])
     }
 
+    func testHandlerListTextHasOneLinePerItem() {
+        let r = Rig()
+        let mon = r.handler().handle(.list(.monitors))
+        let lines = mon.message.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.first, "monitors")
+        XCTAssertEqual(lines.count, 1 + 3, mon.message)
+        XCTAssertTrue(lines.dropFirst().first?.hasPrefix("1  ") ?? false, mon.message)
+        let pre = r.handler().handle(.list(.presets)).message.split(separator: "\n").map(String.init)
+        XCTAssertEqual(pre.first, "presets")
+        XCTAssertEqual(pre.count, 1 + 9, pre.joined(separator: "\n"))
+        XCTAssertTrue(pre.contains { $0.hasPrefix("q  ") && $0.contains("2 rows × 3 columns") }, pre.joined(separator: "\n"))
+        r.ax.windows = []
+        r.ax.add(id: 7, app: "Safari", FakeWindow(frame: Rect(x: 10, y: 20, width: 300, height: 200)))
+        let win = r.handler().handle(.list(.windows)).message.split(separator: "\n").map(String.init)
+        XCTAssertEqual(win, ["windows", "7  Safari — t7  300x200 at 10,20"])
+    }
+
     func testHandlerListEncodeErrorIsReportedNotEmpty() {
         let r = Rig()
         let bad = Rect(x: .nan, y: 0, width: 100, height: 100)  // JSONEncoder refuses non-finite numbers
