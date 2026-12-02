@@ -965,7 +965,7 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 
 ### 17.2 확정 방식 (2026-12-02 사용자 「추천으로 진행」)
 
-- Mission Control 을 쓰지 않음 — zonepad 가 직접 창 격자 화면(이하 「창 선택 화면」)을 그림 · macOS 내부 배치에 의존하지 않아 macOS 27 변경과 무관
+- ~~Mission Control 을 쓰지 않음 — zonepad 가 직접 창 격자 화면(이하 「창 선택 화면」)을 그림~~ → §20.2 ZP-57 (2026-12-02): 실제 Mission Control add-on 우선 · 자체 격자는 대체 경로 · macOS 내부 배치에 의존하지 않아 macOS 27 변경과 무관
 - Mission Control 경로(§17.4 구판 표)는 폐기 · §15 오버뷰와도 독립
 
 ```
@@ -1023,7 +1023,7 @@ alt+tab ─m─▶ 창 선택 화면 (다중) ─label 키로 고르기·풀기�
 
 #### 진입 [제안]
 
-- 모니터 번호 화면 (prefix 뒤) 에서 `m` = 다중 선택 화면 · 설정 `[multi] key = "m"` (물리 키 · 한영 무관) · `[multi] enabled = true`
+- 모니터 번호 화면 (prefix 뒤) 에서 ~~`m`~~ `g` (§20.1 왼손 키) = 다중 선택 화면 · 설정 `[multi] key = "g"` (물리 키 · 한영 무관) · `[multi] enabled = true`
 - 키 충돌 점검: 모니터 번호 화면이 이미 쓰는 키 (숫자 · tab · 화살표 · `` ` `` · `h j k l` · return · esc · §16.17 `=` · §16.18 `o`) 와 겹치면 ConfigError (줄 번호)
 - 「Mission Control 처럼」 = §17.2 확정대로 zonepad 자체 창 격자 화면 재사용 (실제 Mission Control 사용 안 함)
 
@@ -1561,3 +1561,88 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
   2. 출시 후 3개월: 결함 수정 집중
   3. 그 뒤: 다음 macOS 대응 1회 · 이후 판매 계속 여부 판단
   4. 그만둘 때: §18.9 중단 절차 (판매 중지 → 공지 → 확인 없는 마지막 판 → 사이트 12개월 유지)
+
+## 20. 키 배치 · 원본 모양 원칙 (2026-12-02 사용자 지시)
+
+### 20.1 ZP-56 왼손 키 원칙
+
+- 사용자 요구: 단축키는 숫자를 제외하고 전부 왼손 근처에서 사용 [사용자]
+- 왼손 구역 [정의]: 숫자 줄 `` ` `` `1`–`5` · `tab` `q w e r t` · `a s d f g` · `z x c v b` · `esc` · 왼쪽 `shift` · `ctrl` · `alt` · `cmd` · `space` (왼손 엄지) · 숫자 `6`–`0` 은 사용자 지시의 「숫자 제외」 로 허용
+- 규칙: 모든 동작은 왼손 키 하나 이상으로 끝까지 가능 · 오른손 키 (화살표 · `return` · `delete` · `h j k l` · `m` · `o` · `=` · `[` `]`) 는 같은 동작의 별칭으로만 남김 [판정 — 화살표 · return 은 사용자가 앞서 요청한 동작 (§16.13) 이라 지우지 않음 · 틀리면 별칭 삭제, 비용 작음]
+- `space` 사용 범위: 세션 안 (overlay 가 떠 있을 때) 확정 키로만 · 전역 단축키 · prefix 에는 쓰지 않음 (§4 「Space 는 건드리지 않음」 은 prefix 결정이라 유지) [판정]
+
+#### 키 표 (변경분 굵게)
+
+| 자리 | 동작 | 이전 | 왼손 키 (기본) | 별칭 |
+|---|---|---|---|---|
+| 전역 | prefix | `alt+tab` | `alt+tab` | — |
+| 전역 | focus-control | `` alt+` `` | `` alt+` `` | — |
+| 전역 | 방향 focus chord | `alt+h j k l` | **`alt+a s w d`** (서 · 남 · 북 · 동) | 사용자 설정 |
+| 모니터 번호 화면 | 모니터 확정 | 숫자 · return · alt 놓기 | 숫자 · alt 놓기 · **`space`** | return |
+| 모니터 번호 화면 | 커서 이동 | tab · 화살표 | tab · shift+tab | 화살표 |
+| 모니터 번호 화면 | 세션 안 방향 focus | `h j k l` | **`a s w d`** (서 · 남 · 북 · 동) | `h j k l` |
+| 모니터 번호 화면 | 즐겨찾기 순환 | `` ` `` | `` ` `` | — |
+| 모니터 번호 화면 | 창 hint | `f` | `f` | — |
+| 모니터 번호 화면 | 다중 매핑 (§17.8) | `m` | **`g`** | — |
+| 모니터 번호 화면 | 모니터 순서 편집 (§16.18) | `o` | **`r`** | `o` |
+| 프리셋 화면 | 프리셋 | `1 2 3 q w e a s d` · `z x c` | 그대로 | — |
+| 프리셋 화면 | 최근 분할 | tab | tab | — |
+| 프리셋 화면 | 커서 확정 | return | **`space`** | return |
+| 프리셋 화면 | 분할 편집기 (§16.17) | `=` | **`t`** | `=` |
+| 구역 화면 | 구역 | 격자 글자 | 그대로 | — |
+| 구역 화면 | 커서 | tab · 화살표 | tab · shift+tab | 화살표 |
+| 구역 화면 | 커서 자리 배치 | return | **`space`** | return |
+| 구역 화면 | 다중 매핑 건너뛰기 | `x` | `x` | — |
+| 창 선택 화면 | 창 고르기 | label `12345qwertasdfgzxcvb` | 그대로 | — |
+| 창 선택 화면 (다중) | 선택 끝 | return | **`space`** | return |
+| 모든 화면 | 한 단계 뒤로 | esc · delete | esc | delete |
+| 분할 편집기 | 칸 커서 · 선택 늘리기 | 화살표 · `h j k l` · shift+화살표 | **`w a s d`** · shift+`w a s d` | 화살표 · `h j k l` |
+| 분할 편집기 | 열 좁게 · 넓게 / 행 | `[` `]` / shift | **`q` `e`** / shift+`q` `e` | `[` `]` |
+| 분할 편집기 | 칸 비우기 | delete | **`x`** | delete |
+| 순서 편집기 | 마지막 되돌리기 · 기본값 | delete · `r` | **`z`** · **`c`** | delete |
+
+- 설정: `[keys]` 표에 위 왼손 키 이름 (`confirm = "space"`, `multi = "g"`, `order = "r"`, `split_editor = "t"`, `session_focus = ["a","s","w","d"]`) · 같은 화면 안 충돌 = ConfigError (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음
+- 전역 방향 chord 주의: `alt+a` · `alt+s` 등은 macOS 특수 문자 입력 (å · ß) 자리 → 기본 켜짐이면 그 문자 입력이 막힘 · README 에 명시 · `[focus]` 표에서 끌 수 있음 (이전 `alt+h j k l` 도 같은 성질)
+- 다른 키 배열 (Dvorak 등): 키는 물리 위치 (keycode) 기준이라 손 위치는 같음
+- 시험: 키 표 전 행 (기본 왼손 키로 각 동작 · 별칭도 동작) · `space` 는 세션 밖에서 삼키지 않음 · 충돌 ConfigError · 옛 이름 `[multi] key` 읽기 · `doctor conflicts` 에 전역 chord 의 특수 문자 경고 한 줄
+- 실기: 오른손을 키보드에서 뗀 채 `alt+tab` → `tab` → alt 놓기 → `tab` → `1` 과 다중 매핑 (`g` … `space` … 구역 키) 이 끝까지 되는지 사용자 확인
+
+### 20.2 ZP-57 Mission Control · Stage Manager 원본 모양
+
+- 사용자 요구: 앞서 말한 Mission Control (창 선택 화면 §17 · 다중 선택 §17.8) · Stage Manager (다중 매핑 카드 묶음 §17.8) 기능은 원본과 똑같이 보이도록 · 불가능하면 원래 기능에 얹는 (add-on) 방법으로 우회 [사용자]
+- ~~§17.2 「Mission Control 을 쓰지 않음 — zonepad 자체 창 격자」~~ → 이 절로 대체 · 설치본 `3d5039f` 의 자체 격자는 아래 단계 C 의 출발점
+
+#### 방식 우선순위
+
+| 단계 | 방식 | 모양 | 가능성 근거 · 위험 |
+|---|---|---|---|
+| A (1순위) | 실제 Mission Control 을 열고 그 위에 label 만 얹음 (add-on) | 원본 그대로 | VoiceOver 가 Mission Control 의 창 썸네일을 읽음 → Dock 프로세스 AX tree 에 썸네일 요소 · 위치 · 제목이 있을 가능성 [추정 — spike 로 확인] · 위험: macOS 판마다 AX 구조 변경 · label overlay 가 Mission Control 위에 그려지는지 (window level) |
+| B | 실제 Mission Control + AX 요소 없이 위치 추정 (CGWindowList 의 Dock 창 · 화면 분석) | 원본 그대로 | 화면 기록 권한 필요 · 정확도 낮음 — A 실패 시에만 |
+| C | 복제: 원본과 같은 모양을 zonepad 가 그림 | 근사 | 실제 창 그림이 필요 → 화면 기록 권한 필요 · 권한 없으면 아이콘 카드 (지금 모양) |
+
+- Stage Manager 는 add-on 불가 [판정 — 공개 API 없음 · 켜면 사용자의 창 관리 전체가 Stage Manager 로 바뀌어 tiling 과 충돌] → 카드 묶음은 단계 C 복제로만
+
+#### 단계 A — Mission Control add-on [제안]
+
+- 진입: focus-control 키 (`` alt+` ``) · 다중 매핑 키 (`g`) → 실제 Mission Control 실행 (공개 경로 `open -b com.apple.exposelauncher` 와 같은 효과의 `NSWorkspace` 호출 · 실패 시 Dock 알림 private 호출은 쓰지 않고 단계 C 로)
+- Mission Control 이 다 펼쳐진 뒤 (Dock AX tree 에서 썸네일 요소가 안정될 때까지, 최대 600 ms) 각 썸네일 위치에 label badge 를 투명 overlay 로 표시 (§16.6a 모양)
+- label 키 → 그 썸네일 요소에 AXPress (원본이 그 창을 앞으로 가져오며 닫힘) · 실패하면 Mission Control 닫고 zonepad 가 AX 로 raise · focus
+- 다중: label 키 = 선택 표시 (badge 옆 순서 번호, 썸네일 테두리) · `space` = 선택 끝 → Mission Control 닫고 모니터 번호 화면
+- esc = Mission Control 닫고 종료
+- 「원본과 똑같이」 = Mission Control 화면 자체는 macOS 가 그림 · zonepad 는 badge · 선택 표시만 더함
+- 권한: 손쉬운 사용 (이미 있음) 만 · 화면 기록 불필요
+
+#### 단계 C — 복제 규칙 (A 실패 · Stage Manager)
+
+- Mission Control 복제: 배경 = 바탕화면 흐림 + 어둡게 · 창 = 실제 창 그림 (ScreenCaptureKit) 을 Mission Control 과 같은 배치 규칙 (창 상대 위치 유지하며 겹치지 않게 축소) · 창 아래 앱 아이콘 · 제목 · 열고 닫는 animation = 창 자리에서 축소 · 확대 spring
+- Stage Manager 복제 (다중 매핑 카드 묶음): 원본처럼 화면 가장자리 세로 띠 · 창 그림을 원근 기울임 (Y축 회전 ≈ 15°) · 같은 앱 창은 겹친 묶음 · 맨 위 (지금 놓을) 창이 가장 앞 · 배치된 창은 띠에서 구역으로 날아감 · 위치는 사용자 지시대로 오른쪽 기본 (`[multi] deck_side = "right" | "left"`, 원본은 왼쪽)
+- 화면 기록 권한: 「원본과 똑같이」 에 실제 창 그림이 필요 → 이 모양을 켤 때 (`[look] native = true`, 기본 true) 한 번만 macOS 권한 요청 · 거절하면 아이콘 카드로 동작 · 이전 「권한 요청 안 함」 (§17.2) 대체 [판정 — 원본 모양 지시가 더 최근 · 틀리면 기본 false]
+
+#### 순서 · 완료 기준
+
+1. spike S-MC (반나절): Mission Control 을 열고 Dock AX tree 를 덤프 · 썸네일 요소 수 · 위치 · 제목 · AXPress 동작 · overlay window level 확인 · 결과를 이 절에 기록
+2. S-MC 성공 → Task 5c (단계 A) · 실패 → Task 5c (단계 C 복제) · 어느 쪽이든 Task 5d (Stage Manager 복제 카드 묶음)
+3. 완료 판정: 사용자가 원본 (Mission Control · Stage Manager) 화면과 나란히 보고 「같다」 고 확인한 뒤에만 · 화면 캡처 비교 첨부
+
+- 시험: (A) fake AX tree 로 썸네일 → label 배정 · AXPress 실패 대체 · 펼침 대기 시간 초과 → 단계 C · (C) 배치 규칙 (겹침 없음 · 상대 위치 순서 유지) · 원근 띠 geometry · 권한 거절 → 아이콘 카드
+- 실기: macOS 판 (설치 기기) 에서 S-MC 결과 · 3개 모니터에서 label 위치가 썸네일과 맞는지
