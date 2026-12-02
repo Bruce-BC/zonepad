@@ -18,17 +18,19 @@ struct OverlayStyle {
     }
 }
 
-/// Black outline around every overlay number and label (spec §16.6a ZP-36): 6 % of the font size, at least
-/// 2 pt, alpha 0.85. Drawn as a stroke-only pass under the fill, so the outline sits outside the glyph.
+/// Soft dark outline around every overlay number and label (spec §16.6a ZP-36): 3.5 % of the font size, at
+/// least 1.2 pt, gray 0.18 at alpha 0.75 (not pure black). Drawn as a stroke-only pass under the fill, so the
+/// outline sits outside the glyph.
 enum LabelOutline {
-    static let alpha = 0.85
-    static func width(fontSize: Double) -> Double { max(2, fontSize * 0.06) }
+    static let alpha = 0.75
+    static let gray = 0.18
+    static func width(fontSize: Double) -> Double { max(1.2, fontSize * 0.035) }
     /// Stroke-only attributes; `strokeWidth` is a percentage of the font size and the stroke is centred on the
     /// glyph edge, hence twice the outline width.
     static func strokeAttributes(fontSize: Double, alpha: Double) -> [NSAttributedString.Key: Any] {
         [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
-            .strokeColor: NSColor(deviceRed: 0, green: 0, blue: 0, alpha: Self.alpha * alpha),
+            .strokeColor: NSColor(deviceRed: gray, green: gray, blue: gray, alpha: Self.alpha * alpha),
             .strokeWidth: 2 * width(fontSize: fontSize) / fontSize * 100,
         ]
     }
