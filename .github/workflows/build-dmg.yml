@@ -53,6 +53,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # a tag with a suffix (v0.1.0-prototype) is published as a pre-release
+          PRE=(); case "$GITHUB_REF_NAME" in *-*) PRE=(--prerelease) ;; esac
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --title "Zonepad $GITHUB_REF_NAME" --generate-notes
+            || gh release create "$GITHUB_REF_NAME" --title "Zonepad $GITHUB_REF_NAME" --generate-notes \
+                 --notes-file docs/MANUAL.md "${PRE[@]}"
           gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" --clobber
