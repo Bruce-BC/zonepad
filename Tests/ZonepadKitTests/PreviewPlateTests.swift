@@ -90,6 +90,10 @@ final class PreviewPlateTests: XCTestCase {
         let x = make(); toZones(x)
         down(x.s, .digit1); down(x.s, .escape)
         XCTAssertEqual(x.plate.events.last, .hide(fade: 0.1))
+        XCTAssertFalse(x.s.isIdle, "the first esc only steps back")
+        for _ in 0..<6 where !x.s.isIdle { tap(x.s, .escape) }  // zones -> preset -> monitor -> observation -> end
+        XCTAssertTrue(x.s.isIdle, "esc keeps stepping back until the session ends")
+        XCTAssertEqual(x.plate.events.last, .hide(fade: 0.1))
         XCTAssertFalse(x.w.touched)
 
         let y = make(); toZones(y)

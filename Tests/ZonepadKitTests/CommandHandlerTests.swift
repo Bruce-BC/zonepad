@@ -87,4 +87,28 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertTrue(h.handle(.quit).ok); XCTAssertTrue(quit)
         XCTAssertFalse(h.handle(.focusDirection(.north)).ok)
     }
+
+    func testHandlerPinOnOffStatusClear() {
+        var c = ZonepadConfiguration.defaults; c.pinningEnabled = false
+        let r = Rig(config: c); let h = r.handler()
+        XCTAssertEqual(h.handle(.pin(.status)).message, "pinning: off (config)\npinned: 0")
+        XCTAssertEqual(h.handle(.pin(.on)).message, "pinning: on (menu/cli)\npinned: 0")
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.focused = w
+        XCTAssertTrue(h.handle(.place(address: "2.3.1", app: nil)).ok)
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(h.handle(.pin(.status)).message, "pinning: on (menu/cli)\npinned: 1")
+        XCTAssertTrue(h.handle(.pin(.off)).message.hasPrefix("pinning: off (menu/cli)"))
+        XCTAssertTrue(h.handle(.pin(.clear)).ok)
+        XCTAssertEqual(h.handle(.pin(.status)).message, "pinning: off (menu/cli)\npinned: 0")
+    }
+
+    func testHandlerListFavoritesText() {
+        var c = ZonepadConfiguration.defaults
+        c.favorites = ["1.3.12", "2.q.1"].map { ZoneAddress.parse($0)! }
+        let res = Rig(config: c).handler().handle(.list(.favorites))
+        XCTAssertTrue(res.ok)
+        XCTAssertEqual(res.message, "favorites\n★1  1.3.12\n★2  2.q.1")
+        XCTAssertNotNil(res.json)
+    }
 }

@@ -22,6 +22,8 @@ public final class CommandHandler {
         case .doctor: return doctor()
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
         case .list(.presets): return list(.presets)  // configuration only: no permission needed
+        case .list(.favorites): return list(.favorites)
+        case .pin(let c): return pin(c)
         case .place(let text, let app):
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let address = ZoneAddress.parse(text) else {
@@ -50,6 +52,32 @@ public final class CommandHandler {
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return list(kind)
         }
+    }
+
+    private func pin(_ command: PinCommand) -> ZonepadResponse {
+        let pins = service.pins
+        switch command {
+        case .on: pins.enabledOverride = true
+        case .off: pins.enabledOverride = false
+        case .clear: pins.clear()
+        case .status: break
+        }
+        let enabled = pins.isEnabled(service.configuration)
+        let source = pins.enabledOverride == nil ? "config" : "menu/cli"
+        let message: String
+        if command == .clear {
+            message = "cleared"
+        } else {
+            message = "pinning: \(enabled ? "on" : "off") (\(source))\npinned: \(livePinCount())"
+        }
+        return ZonepadResponse(ok: true, message: message)
+    }
+
+    /// Records whose window is still in place; without the Accessibility permission the stored count.
+    private func livePinCount() -> Int {
+        guard service.accessibility.isTrusted() else { return service.pins.count }
+        return service.pins.pinnedFrames(windows: service.accessibility.visibleWindows(),
+                                         excludingPid: nil, excludingFrame: nil).count
     }
 
     private func list(_ kind: ListKind) -> ZonepadResponse {

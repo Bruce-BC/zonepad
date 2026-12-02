@@ -17,11 +17,17 @@ public final class PlacementService {
     private let immediate = ImmediateMover()
     /// §16.9: preset of the latest placement per display; every successful `place` records into it.
     public let recent = RecentPresets()
+    /// §16.6: frames of windows zonepad placed, while they stay there.
+    public let pins = PinStore()
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
         self.accessibility = accessibility; self.displays = displays; self.feedback = feedback
         self.mover = mover; self.configuration = configuration
+    }
+
+    public func favorites() -> [ZoneAddress] {
+        FavoritesProvider.list(configuration: configuration, displayCount: displays.displays().count)
     }
 
     public func orderedDisplays() -> [DisplayInfo] {
@@ -52,9 +58,10 @@ public final class PlacementService {
         let resizable = window.isResizable
         (plateReservedBySession ? immediate : mover).move(window, to: target, from: current, visualFrom: visualFrom)
         recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
-        return resizable
-            ? .placed(target)
-            : .movedOnly(Rect(x: target.x, y: target.y, width: current.width, height: current.height))
+        // Planned frame: the move may still be animating. A window that cannot resize keeps its own size.
+        let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
+        pins.record(pid: window.pid, frame: final)
+        return resizable ? .placed(target) : .movedOnly(final)
     }
 
     static func message(for error: Error) -> String {
@@ -124,6 +131,8 @@ public final class PlacementService {
                 guard let g = configuration.presets[k] else { continue }
                 lines.append("\(k.rawValue)  \(g.name)  \(g.rows) rows × \(g.columns) columns  zones \(g.zones.map(String.init).joined(separator: " "))")
             }
+        case .favorites:
+            for (i, a) in favorites().enumerated() { lines.append("★\(i + 1)  \(a.text)") }
         case .windows:
             mover.settleAll()
             for w in accessibility.visibleWindows() {
@@ -152,6 +161,9 @@ public final class PlacementService {
                 }
             }
             data = try encoder.encode(items)
+        case .favorites:
+            struct Item: Encodable { let index: Int, address: String }
+            data = try encoder.encode(favorites().enumerated().map { Item(index: $0.offset + 1, address: $0.element.text) })
         case .windows:
             mover.settleAll()
             data = try encoder.encode(accessibility.visibleWindows())

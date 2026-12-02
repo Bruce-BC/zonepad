@@ -642,7 +642,7 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.stage, .hinting)
         XCTAssertEqual(fx(down(.delete, 50)), [.showObservation])
         XCTAssertEqual(m.stage, .observing)
-        // outside hinting esc still cancels
+        // esc in observation ends the session (step back from the first stage)
         XCTAssertEqual(fx(down(.escape, 60)), [.endSession(.cancelled)])
     }
 

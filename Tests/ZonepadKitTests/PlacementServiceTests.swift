@@ -15,6 +15,25 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertTrue(w.setOriginCalls.isEmpty)
     }
 
+    /// §16.6: a successful placement pins the planned frame under the window's pid.
+    func testPlaceRecordsPin() {
+        let r = Rig(); let w = win(100, 100)
+        let expected = r.expected("2.3.1")
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.pins.pinnedFrames(windows: r.ax.visibleWindows(), excludingPid: nil, excludingFrame: nil), [expected])
+        let fixed = win(100, 100); fixed.isResizable = false
+        let moved = r.service.place(.parse("3.e.2")!, window: fixed)
+        guard case .movedOnly(let m) = moved else { return XCTFail("\(moved)") }
+        XCTAssertEqual(r.service.pins.count, 2)
+        r.ax.windows = []; r.ax.add(id: 2, fixed)
+        XCTAssertEqual(r.service.pins.pinnedFrames(windows: r.ax.visibleWindows(), excludingPid: nil, excludingFrame: nil), [m])
+        // failures pin nothing
+        let before = r.service.pins.count
+        _ = r.service.place(.parse("7.d.1")!, window: w)
+        XCTAssertEqual(r.service.pins.count, before)
+    }
+
     /// §16.9: every successful placement records its preset for the display it landed on (by display id).
     func testPlaceRecordsRecentPreset() {
         let r = Rig(); let w = win(100, 100)  // on M (monitor 2 left to right)

@@ -19,13 +19,22 @@ final class ProtocolTests: XCTestCase {
         }
     }
 
+    func testParsesPinAndListFavorites() throws {
+        XCTAssertEqual(try CLIParser.parse(["pin", "on"]).get(), .request(.pin(.on), json: false))
+        XCTAssertEqual(try CLIParser.parse(["pin", "status"]).get(), .request(.pin(.status), json: false))
+        XCTAssertEqual(try CLIParser.parse(["list", "favorites", "--json"]).get(), .request(.list(.favorites), json: true))
+        XCTAssertThrowsError(try CLIParser.parse(["pin", "maybe"]).get())
+        XCTAssertThrowsError(try CLIParser.parse(["pin"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("pin <on|off|status|clear>"))
+    }
+
     func testHelpListsEveryCommand() {
         for w in ["place", "focus", "list", "reload", "doctor", "quit"] { XCTAssertTrue(CLIParser.helpText.contains(w)) }
     }
 
     func testRequestRoundTripsThroughJSON() throws {
         let all: [ZonepadRequest] = [.place(address: "1.3.12", app: nil), .place(address: "0.q.1", app: "Ghostty"),
-            .focusDirection(.north), .focusMonitor(3), .list(.monitors), .list(.presets), .list(.windows), .reload, .doctor, .quit]
+            .focusDirection(.north), .focusMonitor(3), .list(.monitors), .list(.presets), .list(.windows), .list(.favorites), .pin(.on), .pin(.off), .pin(.status), .pin(.clear), .reload, .doctor, .quit]
         for r in all {
             let data = try JSONEncoder().encode(r)
             XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), r)

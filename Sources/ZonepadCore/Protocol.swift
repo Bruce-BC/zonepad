@@ -1,12 +1,15 @@
 import Foundation
 
-public enum ListKind: String, Codable, Sendable { case monitors, presets, windows }
+public enum ListKind: String, Codable, Sendable { case monitors, presets, windows, favorites }
+
+public enum PinCommand: String, Codable, Sendable { case on, off, status, clear }
 
 public enum ZonepadRequest: Codable, Equatable, Sendable {
     case place(address: String, app: String?)
     case focusDirection(Direction)
     case focusMonitor(Int)
     case list(ListKind)
+    case pin(PinCommand)
     case reload
     case doctor
     case quit
@@ -39,7 +42,8 @@ public enum CLIParser {
       place <monitor.preset.zones> [--app <name>]   place the focused (or named app's) window, e.g. 1.3.12
       focus <west|south|north|east>                 move focus in a direction
       focus monitor <n>                             move focus to monitor n
-      list <monitors|presets|windows> [--json]      list state
+      list <monitors|presets|windows|favorites> [--json]   list state
+      pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission
       quit                                          quit the running zonepad app
@@ -99,8 +103,11 @@ public enum CLIParser {
             guard a.count == 1, let d = Direction(rawValue: first) else { return fail("unknown direction '\(first)' (west|south|north|east)") }
             return req(.focusDirection(d))
         case "list":
-            guard a.count == 1, let k = ListKind(rawValue: a[0]) else { return fail("list needs one of: monitors presets windows") }
+            guard a.count == 1, let k = ListKind(rawValue: a[0]) else { return fail("list needs one of: monitors presets windows favorites") }
             return req(.list(k))
+        case "pin":
+            guard a.count == 1, let c = PinCommand(rawValue: a[0]) else { return fail("pin needs one of: on off status clear") }
+            return req(.pin(c))
         default:
             return fail("unknown command '\(cmd)'")
         }
