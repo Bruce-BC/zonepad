@@ -1128,3 +1128,49 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
 - 네트워크 끊김 · 업체 API 404 · 폐업 가정 (DNS 실패) 에서 평생 키 동작 유지 · 「취소」 응답에서만 중지
 - `ZONEPAD_LICENSE_CHECK=off` 빌드가 키 없이 모든 기능 동작 · 체험 표시 없음
 - 구독 키: 만료일 + 14일 경계
+
+### 19.9 수익 구조 벤치마크 · 가격 · 판매 플랫폼 제안 (2026-12-02 subagent 조사)
+
+- 기준: 각 제품 공식 page (2026-12-02) · JavaScript 로만 가격이 보이는 page 는 제3자 목록 값 [미확인] 표기 · 원화 아님 USD
+
+#### 조사 결과 요약
+
+| 제품 | 모델 · 가격 | 체험 · 기기 · 업데이트 | 판매 경로 |
+|---|---|---|---|
+| Rectangle / Pro | 무료 오픈소스 / Pro 1회 약 $9.99 [미확인] | Pro 10일 체험 · 3대 | GitHub · brew / 자체 사이트 + Paddle |
+| Magnet | 1회 $4.99 | 체험 없음 | Mac App Store 만 |
+| Moom | 1회 $15 · 업그레이드 $8 | 「최소 1년 업데이트」 · 사용권 영구 | 자체 사이트 · MAS |
+| BetterTouchTool | Standard $15 (2년 업데이트 후 마지막 판 영구) · Lifetime $25 (제품이 있는 동안 업데이트) | 개인 Mac 전부 | 자체 사이트 + Paddle · Setapp |
+| Divvy | 1회 $13.99 | 체험 (기간 미표기) | 자체 사이트 + FastSpring · MAS |
+| Mosaic | £14.99 (1대) · £29.99 (5대) | 버그 수정 무료 · 큰 판 유료 선택 | 자체 사이트 · Setapp |
+| Lasso | 1회 [미확인] | 7일 체험 · 3대 · 14일 환불 | 자체 사이트 + Paddle · Setapp |
+| Homerow | 1회 $25 · 모든 Mac · 모든 업데이트 | 50회 사용마다 알림 (잠금 없음) | 자체 사이트 |
+| Contexts | 1회 $9.99 | 체험 | 자체 사이트 + FastSpring |
+| Raycast | 무료 + Pro $10/월 · $96/년 | 구독 | 자체 사이트 |
+| Wooshy | 구독만 $3.88/월 · $46.28/년 | 체험 · 평생 없음 | 자체 사이트 |
+| Loop · AeroSpace · yabai · AltTab | 무료 오픈소스 (AltTab Pro 유료) | — | GitHub · brew |
+
+- 가격대 (1회 구매): 낮음 $2–5 (MAS 소품) · 중간 $13–15 (Divvy · Moom · BTT Standard) · 높음 $25–30 (Homerow · BTT Lifetime · Mosaic Pro)
+- 구독: Wooshy $46/년 (낮은 쪽) · Raycast $96/년 (높은 쪽) · 작은 창 관리 도구의 구독은 드묾 · 구독 피로 불만 다수 (MacRumors · iMore · dev.to 의견글 — 판매 데이터 아님)
+- 흔한 조건: 체험 7–14일 · 기기 3대 또는 개인 Mac 전부 · 업데이트 「1–2년 + 마지막 판 영구」 또는 「제품이 있는 동안」
+- 결제: Paddle 가장 흔함 (Rectangle Pro · BTT · Lasso) · 다음 FastSpring
+- Mac App Store: Accessibility API 는 sandbox 에서 「지원 안 함」 (Apple 개발자 포럼 · DTS) · 기존 MAS 창 관리 앱은 예외로 보임 [근거 문서 미확인] · Developer Program 필요 → zonepad 는 불가
+- Setapp: 개발자 몫 약 70–75 % (page 표기 불일치) · Setapp SDK 필수 · 기술 심사 · notarization 요구 여부 [미확인]
+
+#### 제안 [제안 — 사용자 결정 전]
+
+| 항목 | 현재 결정 (§19.7) | 제안 | 이유 |
+|---|---|---|---|
+| 평생 라이선스 | $30 | **$29 「Lifetime」 유지** — 사용 영구 + 판매하는 동안 업데이트 (BTT Lifetime 방식) | 상단 가격대 ($25–30) 와 같음 · 「판매하는 동안」 문구는 §18.9 문구 규칙과 맞음 |
+| 기본 판 (추가) | 없음 | **$15 「Standard」** — 사용 영구 + 구매 후 1년 업데이트 · 그 뒤 마지막 판 계속 사용 | 중간 가격대 · 처음 사는 사람 진입 가격 · 중단 위험 가장 낮은 모델 |
+| 구독 $2.99/년 | 판매 | **출시 때 빼기** — 꼭 두려면 $9.99/년 | $2.99 는 수수료 · 분쟁 1건 ($30) 에 취약 · 10년 구독 = 평생 키 값이라 평생 판매를 깎음 · 같은 분야에서 구독 드묾 |
+| 기기 수 | 2대 | **3대** | Rectangle Pro · Lasso 기준 · 노트북 + 데스크톱 + 회사 Mac |
+| 체험 | 7일 | 7일 유지 | 분야 범위 (7–14일) 안 |
+| 출시 할인 | — | 첫 30일 20 % (Lifetime $23 · Standard $12) | 초기 후기 · 사용자 확보 |
+
+- 판매 플랫폼:
+  1. **주 경로: 자체 사이트 (GitHub Pages) + Dodo Payments** — 라이선스 키 내장 · 수수료 4 % + $0.40 · 한국 정산 (§19.7)
+  2. 예비: Paddle — 같은 분야에서 가장 흔하고 안정적이나 라이선스 키가 내장돼 있지 않아 키 도구 별도 필요 (Keygen 등) · Dodo 가입이 막히면 전환
+  3. 나중 확장: Setapp — v1 이 안정되고 사용자 후기가 쌓인 뒤 · SDK · 심사 · notarization 요구 여부 확인 후
+  4. 하지 않음: Mac App Store (sandbox + Developer Program) · Homebrew 공식 cask (Gatekeeper 정책)
+- 예상 순수익 (Dodo, 해외 카드 기준): Lifetime $29 → 약 $27.0 · Standard $15 → 약 $13.6 · ($9.99/년 구독을 둘 경우 → 약 $8.9)
