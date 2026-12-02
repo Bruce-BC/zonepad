@@ -1,0 +1,117 @@
+import XCTest
+import ZonepadCore
+@testable import ZonepadKit
+
+final class PlacementServiceTests: XCTestCase {
+    func win(_ x: Double, _ y: Double, _ w: Double = 400, _ h: Double = 300) -> FakeWindow {
+        FakeWindow(frame: Rect(x: x, y: y, width: w, height: h))
+    }
+
+    func testPlaceSetsFrameOnce() {
+        let r = Rig(); let w = win(100, 100)
+        let expected = r.expected("2.3.1")
+        XCTAssertEqual(r.service.place(.parse("2.3.1")!, window: w), .placed(expected))
+        XCTAssertEqual(w.setFrameCalls, [expected])
+        XCTAssertTrue(w.setOriginCalls.isEmpty)
+    }
+
+    func testFullScreenRefusedWithBeepAndNoMutation() {
+        let r = Rig(); let w = win(100, 100); w.isFullScreen = true
+        XCTAssertEqual(r.service.place(.parse("2.3.1")!, window: w), .refusedFullScreen)
+        XCTAssertFalse(w.touched)
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testNonResizableMovesOriginOnly() {
+        let r = Rig(); let w = win(100, 100, 400, 300); w.isResizable = false
+        let t = r.expected("2.3.4")
+        XCTAssertEqual(r.service.place(.parse("2.3.4")!, window: w),
+                       .movedOnly(Rect(x: t.x, y: t.y, width: 400, height: 300)))
+        XCTAssertTrue(w.setFrameCalls.isEmpty)
+        XCTAssertEqual(w.setOriginCalls.count, 1)
+        XCTAssertEqual(w.setOriginCalls[0].0, t.x); XCTAssertEqual(w.setOriginCalls[0].1, t.y)
+    }
+
+    func testOtherWindowsUntouched() {
+        let r = Rig(); let w = win(100, 100); let other = win(300, 300)
+        r.ax.add(id: 1, w); r.ax.add(id: 2, other)
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        XCTAssertFalse(other.touched)
+    }
+
+    func testCurrentMonitorFromWindowCenter() {
+        let r = Rig(); let w = win(2200, 300)   // center on B
+        XCTAssertEqual(r.service.currentMonitorIndex(of: w), 3)
+        let expected = r.service.place(.parse("0.1.1")!, window: w)
+        let b = FakeDisplays.builtin.visibleFrame
+        guard case .placed(let rect) = expected else { return XCTFail("\(expected)") }
+        XCTAssertTrue(rect.minX >= b.minX && rect.maxX <= b.maxX && rect.minY >= b.minY && rect.maxY <= b.maxY)
+    }
+
+    func testMonitorGoneAtPlacementIsRejected() {
+        let r = Rig(); let w = win(100, 100)
+        r.disp.list = [FakeDisplays.mid, FakeDisplays.left]
+        guard case .failed(let msg) = r.service.place(.parse("3.1.1")!, window: w) else { return XCTFail() }
+        XCTAssertTrue(msg.contains("monitor 3"), msg)
+        XCTAssertTrue(w.setFrameCalls.isEmpty)
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testNoWindowBeeps() {
+        let r = Rig()
+        XCTAssertEqual(r.service.place(.parse("1.1.1")!, window: nil), .noWindow)
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testFocusDirectionCrossesMonitorAndKeepsCursor() {
+        let r = Rig()
+        let m = win(800, 300), l = win(-1000, 300)
+        r.ax.add(id: 1, m); r.ax.add(id: 2, l); r.ax.focused = m
+        XCTAssertTrue(r.service.focus(.west))
+        XCTAssertEqual(l.focusCalls, 1); XCTAssertEqual(m.focusCalls, 0)
+        XCTAssertTrue(r.ax.cursorMoves.isEmpty)
+    }
+
+    func testCursorFollowsFocusWhenEnabled() {
+        var c = ZonepadConfiguration.defaults; c.cursorFollowsFocus = true
+        let r = Rig(config: c)
+        let m = win(800, 300), l = win(-1000, 300)
+        r.ax.add(id: 1, m); r.ax.add(id: 2, l); r.ax.focused = m
+        XCTAssertTrue(r.service.focus(.west))
+        XCTAssertEqual(r.ax.cursorMoves.count, 1)
+        XCTAssertEqual(r.ax.cursorMoves[0].0, -800); XCTAssertEqual(r.ax.cursorMoves[0].1, 450)
+    }
+
+    func testFocusWithNoCandidateBeeps() {
+        let r = Rig(); let m = win(800, 300)
+        r.ax.add(id: 1, m); r.ax.focused = m
+        XCTAssertFalse(r.service.focus(.east))
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testFocusMonitorPicksFrontmostOnThatMonitor() {
+        let r = Rig()
+        let l1 = win(-1000, 300), l2 = win(-1500, 300), m = win(800, 300)
+        r.ax.add(id: 1, m); r.ax.add(id: 2, l1); r.ax.add(id: 3, l2)
+        XCTAssertTrue(r.service.focusMonitor(.index(1), from: m))
+        XCTAssertEqual(l1.focusCalls, 1); XCTAssertEqual(l2.focusCalls, 0)
+    }
+
+    func testFocusMonitorWithoutWindowBeeps() {
+        let r = Rig(); let m = win(800, 300)
+        r.ax.add(id: 1, m)
+        XCTAssertFalse(r.service.focusMonitor(.index(3), from: m))
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testListJSON() throws {
+        let r = Rig()
+        let mon = try JSONSerialization.jsonObject(with: Data(r.service.listJSON(.monitors).utf8)) as! [[String: Any]]
+        XCTAssertEqual(mon.map { $0["index"] as! Int }, [1, 2, 3])
+        XCTAssertEqual(mon.map { $0["id"] as! String }, ["L", "M", "B"])
+        let pr = try JSONSerialization.jsonObject(with: Data(r.service.listJSON(.presets).utf8)) as! [[String: Any]]
+        XCTAssertEqual(pr.map { $0["key"] as! String }, ["1", "2", "3", "q", "w", "e", "a", "s", "d"])
+        XCTAssertEqual(pr[3]["name"] as? String, "sixths")
+        XCTAssertEqual(pr[3]["columns"] as? Int, 3)
+    }
+}

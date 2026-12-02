@@ -1,0 +1,122 @@
+import Foundation
+import ZonepadCore
+
+public enum PlacementOutcome: Equatable {
+    case placed(Rect), movedOnly(Rect), refusedFullScreen, noWindow, failed(String)
+}
+
+public final class PlacementService {
+    public let accessibility: AccessibilityPort
+    public let displays: DisplayPort
+    public let feedback: FeedbackPort
+    public var mover: WindowMover
+    public var configuration: ZonepadConfiguration
+
+    public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
+                mover: WindowMover, configuration: ZonepadConfiguration) {
+        self.accessibility = accessibility; self.displays = displays; self.feedback = feedback
+        self.mover = mover; self.configuration = configuration
+    }
+
+    public func orderedDisplays() -> [DisplayInfo] {
+        MonitorOrdering.ordered(displays.displays(), order: configuration.monitorOrder)
+    }
+
+    public func currentMonitorIndex(of window: WindowPort) -> Int? {
+        guard let f = window.frame else { return nil }
+        return MonitorOrdering.index(containing: (f.midX, f.midY), in: orderedDisplays())
+    }
+
+    public func place(_ address: ZoneAddress, window: WindowPort?) -> PlacementOutcome {
+        guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
+        if window.isFullScreen { feedback.beep(); return .refusedFullScreen }
+        let target: Rect
+        do {
+            target = try PlacementPlanner.target(
+                for: address, displays: orderedDisplays(),
+                currentIndex: currentMonitorIndex(of: window), configuration: configuration).frame
+        } catch {
+            feedback.beep()
+            return .failed(Self.message(for: error))
+        }
+        let resizable = window.isResizable
+        mover.move(window, to: target, from: current)
+        return resizable
+            ? .placed(target)
+            : .movedOnly(Rect(x: target.x, y: target.y, width: current.width, height: current.height))
+    }
+
+    static func message(for error: Error) -> String {
+        guard let e = error as? PlacementError else { return "\(error)" }
+        switch e {
+        case .monitorOutOfRange(let n): return "monitor \(n) is not connected"
+        case .presetUnavailable(let k): return "preset \(k.rawValue) is not available"
+        case .notRectangle(let z): return "zones \(z.sorted().map(String.init).joined()) do not form a rectangle"
+        case .noCurrentMonitor: return "cannot determine the current monitor"
+        }
+    }
+
+    @discardableResult
+    public func focus(_ direction: Direction) -> Bool {
+        guard let source = accessibility.focusedWindow(), let sf = source.frame else {
+            feedback.beep(); return false
+        }
+        let candidates = accessibility.visibleWindows().filter { !($0.frame == sf && $0.pid == source.pid) }
+        guard let chosen = FocusEngine.best(from: sf, direction: direction, candidates: candidates),
+              let target = accessibility.window(for: chosen) else {
+            feedback.beep(); return false
+        }
+        activate(target, at: chosen.frame)
+        return true
+    }
+
+    @discardableResult
+    public func focusMonitor(_ choice: MonitorChoice, from window: WindowPort?) -> Bool {
+        let ordered = orderedDisplays()
+        let index: Int
+        switch choice {
+        case .index(let i): index = i
+        case .current:
+            guard let w = window, let c = currentMonitorIndex(of: w) else { feedback.beep(); return false }
+            index = c
+        }
+        guard index >= 1, index <= ordered.count else { feedback.beep(); return false }
+        let frame = ordered[index - 1].frame
+        guard let chosen = accessibility.visibleWindows().first(where: { frame.contains(x: $0.frame.midX, y: $0.frame.midY) }),
+              let target = accessibility.window(for: chosen) else {
+            feedback.beep(); return false
+        }
+        activate(target, at: chosen.frame)
+        return true
+    }
+
+    private func activate(_ target: WindowPort, at frame: Rect) {
+        target.focus()
+        if configuration.cursorFollowsFocus { accessibility.moveCursor(toX: frame.midX, y: frame.midY) }
+    }
+
+    public func listJSON(_ kind: ListKind) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data: Data?
+        switch kind {
+        case .monitors:
+            struct Item: Encodable { let index: Int, id: String, frame: Rect, visibleFrame: Rect }
+            let items = orderedDisplays().enumerated().map {
+                Item(index: $0.offset + 1, id: $0.element.id, frame: $0.element.frame, visibleFrame: $0.element.visibleFrame)
+            }
+            data = try? encoder.encode(items)
+        case .presets:
+            struct Item: Encodable { let key: String, name: String, rows: Int, columns: Int, zones: [Int] }
+            let items = PresetKey.allCases.compactMap { k in
+                configuration.presets[k].map {
+                    Item(key: k.rawValue, name: $0.name, rows: $0.rows, columns: $0.columns, zones: $0.zones)
+                }
+            }
+            data = try? encoder.encode(items)
+        case .windows:
+            data = try? encoder.encode(accessibility.visibleWindows())
+        }
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+}

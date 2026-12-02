@@ -1,0 +1,78 @@
+import Foundation
+import ZonepadCore
+@testable import ZonepadKit
+
+final class FakeWindow: WindowPort {
+    var frame: Rect?
+    var isFullScreen = false
+    var isResizable = true
+    var pid: Int32
+    var setFrameCalls: [Rect] = []
+    var setOriginCalls: [(Double, Double)] = []
+    var focusCalls = 0
+    init(frame: Rect?, pid: Int32 = 100) { self.frame = frame; self.pid = pid }
+    func setFrame(_ r: Rect) { setFrameCalls.append(r); frame = r }
+    func setOrigin(x: Double, y: Double) {
+        setOriginCalls.append((x, y))
+        if var f = frame { f.x = x; f.y = y; frame = f }
+    }
+    func focus() { focusCalls += 1 }
+    var touched: Bool { !setFrameCalls.isEmpty || !setOriginCalls.isEmpty || focusCalls > 0 }
+}
+
+final class FakeAccessibility: AccessibilityPort {
+    var trusted = true
+    var secureInput = false
+    var focused: FakeWindow?
+    var apps: [String: FakeWindow] = [:]
+    var windows: [(snapshot: WindowSnapshot, window: FakeWindow)] = []
+    var cursorMoves: [(Double, Double)] = []
+    func isTrusted() -> Bool { trusted }
+    func isSecureInputActive() -> Bool { secureInput }
+    func focusedWindow() -> WindowPort? { focused }
+    func frontWindow(ofApp name: String) -> WindowPort? { apps[name] }
+    func window(for snapshot: WindowSnapshot) -> WindowPort? {
+        windows.first { $0.snapshot.id == snapshot.id }?.window
+    }
+    func visibleWindows() -> [WindowSnapshot] { windows.map(\.snapshot) }
+    func moveCursor(toX x: Double, y: Double) { cursorMoves.append((x, y)) }
+    func add(id: Int, app: String = "App", pid: Int32? = nil, _ w: FakeWindow) {
+        windows.append((WindowSnapshot(id: id, pid: pid ?? w.pid, app: app, title: "t\(id)", frame: w.frame!), w))
+    }
+}
+
+final class FakeDisplays: DisplayPort {
+    static let builtin = DisplayInfo(id: "B", frame: Rect(x: 1920, y: 0, width: 1512, height: 982),
+                                     visibleFrame: Rect(x: 1920, y: 25, width: 1512, height: 957))
+    static let left = DisplayInfo(id: "L", frame: Rect(x: -1920, y: -200, width: 1920, height: 1080),
+                                  visibleFrame: Rect(x: -1920, y: -175, width: 1920, height: 1055))
+    static let mid = DisplayInfo(id: "M", frame: Rect(x: 0, y: 0, width: 1920, height: 1080),
+                                 visibleFrame: Rect(x: 0, y: 25, width: 1920, height: 1055))
+    var list: [DisplayInfo] = [builtin, mid, left]  // deliberately unordered
+    func displays() -> [DisplayInfo] { list }
+}
+
+final class FakeFeedback: FeedbackPort {
+    var beeps = 0
+    func beep() { beeps += 1 }
+}
+
+struct Rig {
+    let ax = FakeAccessibility()
+    let disp = FakeDisplays()
+    let fb = FakeFeedback()
+    let service: PlacementService
+    init(config: ZonepadConfiguration = .defaults) {
+        service = PlacementService(accessibility: ax, displays: disp, feedback: fb,
+                                   mover: ImmediateMover(), configuration: config)
+    }
+    func handler() -> CommandHandler {
+        CommandHandler(service: service, reload: { ZonepadResponse(ok: true, message: "reloaded") },
+                       doctor: { ZonepadResponse(ok: true, message: "doctor") }, quit: {})
+    }
+    func expected(_ addr: String) -> Rect {
+        let ordered = MonitorOrdering.ordered(disp.list, order: service.configuration.monitorOrder)
+        return try! PlacementPlanner.target(for: ZoneAddress.parse(addr)!, displays: ordered,
+                                            currentIndex: 2, configuration: service.configuration).frame
+    }
+}
