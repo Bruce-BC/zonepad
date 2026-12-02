@@ -3,6 +3,13 @@
 # Creates a self-signed code-signing identity "zonepad-dev" in the login keychain. User-run only.
 # Without --yes it only prints what it would do and exits 0 without touching anything.
 set -euo pipefail
+YES=0
+for arg in "$@"; do
+  case "$arg" in
+    --yes) YES=1 ;;
+    *) echo "unknown argument: $arg" >&2; echo "usage: scripts/create-dev-certificate.sh [--yes]" >&2; exit 64 ;;
+  esac
+done
 NAME="zonepad-dev"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 # The system LibreSSL writes a PKCS#12 that 'security import' reads. An OpenSSL 3 found first on PATH
@@ -27,7 +34,7 @@ Trust > Code Signing to "Always Trust" so that 'security find-identity -v -p cod
 Keeping this identity and the bundle ID dev.zonepad.Zonepad is what is reported to let the
 Accessibility grant survive rebuilds (unverified, developer reports only).
 TXT
-if [ "${1:-}" != "--yes" ]; then
+if [ "$YES" != 1 ]; then
   echo
   echo "dry run: nothing created. Re-run with --yes to proceed."
   exit 0

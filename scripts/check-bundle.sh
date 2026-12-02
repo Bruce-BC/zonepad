@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: scripts/check-bundle.sh [path/to/Zonepad.app]  (default dist/Zonepad.app)
-# Checks Info.plist keys, executable bit, signature and `--help`. Never launches the app (arguments are given).
+# Checks Info.plist keys, executable bit, signature, `--help`, and version keys == `--version`. Never launches the app (arguments are given).
 set -u
 APP="${1:-dist/Zonepad.app}"
 PLIST="$APP/Contents/Info.plist"
@@ -25,4 +25,11 @@ expect LSMinimumSystemVersion 14.0
 if [ -x "$EXE" ]; then ok "executable bit"; else bad "Contents/MacOS/zonepad is not executable"; fi
 if codesign --verify --strict "$APP" 2>/dev/null; then ok "codesign --verify"; else bad "codesign --verify failed"; fi
 if [ -x "$EXE" ] && "$EXE" --help >/dev/null 2>&1; then ok "zonepad --help exit 0"; else bad "zonepad --help failed"; fi
+# the bundle's version keys must match what the binary reports
+if [ -x "$EXE" ] && VERSION=$("$EXE" --version 2>/dev/null) && [ -n "$VERSION" ]; then
+  expect CFBundleShortVersionString "$VERSION"
+  expect CFBundleVersion "$VERSION"
+else
+  bad "zonepad --version failed"
+fi
 exit $fail

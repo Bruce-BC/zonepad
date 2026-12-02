@@ -15,6 +15,10 @@ DEST="$HOME/Applications/Zonepad.app"
 LINK="$HOME/.local/bin/zonepad"
 echo "copy:    $SRC -> $DEST"
 echo "symlink: $LINK -> $DEST/Contents/MacOS/zonepad"
+# never replace a real file (another zonepad build, a user script) with the symlink
+if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
+  echo "refusing: $LINK exists and is not a symlink; move it away first" >&2; exit 1
+fi
 if [ "$DRY_RUN" = 1 ]; then echo "dry-run: nothing written"; exit 0; fi
 [ -d "$SRC" ] || { echo "missing $SRC; run scripts/build-app.sh first" >&2; exit 1; }
 if pgrep -x zonepad >/dev/null 2>&1; then
