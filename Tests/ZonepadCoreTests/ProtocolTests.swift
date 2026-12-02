@@ -19,6 +19,25 @@ final class ProtocolTests: XCTestCase {
         }
     }
 
+    func testLicenseCommandsParse() throws {  // §18.3 · §18.10
+        XCTAssertEqual(try CLIParser.parse(["license", "activate", "ZP-1234"]).get(), .request(.license(.activate(key: "ZP-1234")), json: false))
+        XCTAssertEqual(try CLIParser.parse(["license", "status"]).get(), .request(.license(.status), json: false))
+        XCTAssertEqual(try CLIParser.parse(["license", "deactivate"]).get(), .request(.license(.deactivate), json: false))
+        for bad in [["license"], ["license", "activate"], ["license", "activate", "a", "b"], ["license", "status", "x"],
+                    ["license", "renew"]] {
+            XCTAssertThrowsError(try CLIParser.parse(bad).get(), "\(bad)")
+        }
+        XCTAssertTrue(CLIParser.helpText.contains("license <activate <key>|status|deactivate>"))
+        let data = try JSONEncoder().encode(ZonepadRequest.license(.activate(key: "k")))
+        XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), .license(.activate(key: "k")))
+        // exit 3 = license required (§18.8); responses from older apps (no exit code) keep 0 / 1
+        XCTAssertEqual(ZonepadResponse(ok: false, message: "license required", exitCode: 3).processExitCode, 3)
+        XCTAssertEqual(ZonepadResponse(ok: false, message: "x").processExitCode, 1)
+        XCTAssertEqual(ZonepadResponse(ok: true, message: "x").processExitCode, 0)
+        let old = try JSONDecoder().decode(ZonepadResponse.self, from: Data(#"{"ok":true,"message":"m"}"#.utf8))
+        XCTAssertNil(old.exitCode)
+    }
+
     func testParsesPinAndListFavorites() throws {
         XCTAssertEqual(try CLIParser.parse(["pin", "on"]).get(), .request(.pin(.on), json: false))
         XCTAssertEqual(try CLIParser.parse(["pin", "status"]).get(), .request(.pin(.status), json: false))

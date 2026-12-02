@@ -71,6 +71,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Main thread; nil until launch has wired the service (requests wait on main until then).
     private var commands: CommandHandler?
     private var menu: MenuBarController!
+    /// §18: trial and license records (Keychain), the tiling gate (main thread owns the dialogs).
+    private var license: LicenseService!
+    private var licenseTimer: Timer?
+    /// Main thread: a license dialog is open (no second one on top); when the last trial-ended notice was shown.
+    private var licenseDialogOpen = false
+    private var lastTrialNotice: Date?
     /// Mode and duration the current window mover was built with (main thread).
     private var animationSetting: (mode: AnimationMode, durationMs: Int)?
     // tap thread only
@@ -89,6 +95,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         store.reload()
         let config = store.current
+        let licenseService = LicenseService(provider: ZonepadLicenseConfig.provider(), store: KeychainStore(),
+                                            deviceID: { DeviceIdentity.current() })
+        licenseService.start()
+        license = licenseService
         service = PlacementService(accessibility: accessibility, displays: SystemDisplays(), feedback: SystemFeedback(),
                                    mover: ImmediateMover(), configuration: config)
         applyAnimation(config)
@@ -107,6 +117,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.overlay.configuration = c
         }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
+        // §18.8: after the trial without a key, zonepad chords pass through (the tap stays up for the notice)
+        session.tilingAllowed = { licenseService.allowsTiling }  // tap thread; lock-protected
+        session.onBlockedChord = { [weak self] in self?.showTrialEndedNotice() }
         tap = EventTapController { [weak self] event in  // tap thread
             guard let self else { return false }
             let swallow = self.session.handle(event)
@@ -131,7 +144,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                                      guard let service = self?.service else { return }
                                      MenuBarController.togglePins(service.pins, configuration: service.configuration)
                                  })
+        menu.license = licenseMenu()
         commands = makeCommandHandler()
+        startLicenseChecks()
         store.startWatching()
         // §16.19 ZP-48 step 0: Space changes are logged for placements in flight when `[debug] placement_trace` is on
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
@@ -155,11 +170,73 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - license (§18)
+
+    /// At launch and hourly: trial `lastSeen` forward, provider check every 24 h. None in the license-free build.
+    private func startLicenseChecks() {
+        guard LicenseState.isRequired else { return }
+        let service = license!
+        Task { await service.tick() }
+        let timer = Timer(timeInterval: 3_600, repeats: true) { _ in Task { await service.tick() } }
+        RunLoop.main.add(timer, forMode: .common)
+        licenseTimer = timer
+    }
+
+    private func licenseMenu() -> LicenseMenu? {
+        guard LicenseState.isRequired else { return nil }
+        let service = license!
+        return LicenseMenu(statusLine: { service.menuLine }, hasLicense: { service.license != nil },
+                           onEnterKey: { [weak self] in self?.enterLicenseKey() },
+                           onDeactivate: { [weak self] in self?.deactivateLicense() },
+                           onManageDevices: ZonepadLicenseConfig.portalURL.map { url in { NSWorkspace.shared.open(url) } })
+    }
+
+    /// Main thread.
+    private func enterLicenseKey() {
+        guard !licenseDialogOpen else { return }
+        licenseDialogOpen = true
+        guard let key = LicenseDialogs.askKey(statusLine: license.menuLine) else { licenseDialogOpen = false; return }
+        let service = license!, box = WeakBox(self)
+        Task {
+            let outcome = await service.activate(key: key)
+            DispatchQueue.main.async {
+                LicenseDialogs.show(outcome, portal: ZonepadLicenseConfig.portalURL)
+                box.value?.licenseDialogOpen = false
+            }
+        }
+    }
+
+    /// Main thread.
+    private func deactivateLicense() {
+        guard !licenseDialogOpen else { return }
+        licenseDialogOpen = true
+        let service = license!, box = WeakBox(self)
+        Task {
+            let outcome = await service.deactivate()
+            DispatchQueue.main.async {
+                LicenseDialogs.show(outcome, portal: nil)
+                box.value?.licenseDialogOpen = false
+            }
+        }
+    }
+
+    /// Main thread: a zonepad chord was let through after the trial — at most one notice an hour.
+    private func showTrialEndedNotice() {
+        guard !licenseDialogOpen else { return }
+        if let last = lastTrialNotice, Date().timeIntervalSince(last) < 3_600 { return }
+        lastTrialNotice = Date()
+        licenseDialogOpen = true
+        let wantsKey = LicenseDialogs.trialEnded()
+        licenseDialogOpen = false
+        if wantsKey { enterLicenseKey() }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         service?.mover.settleAll()  // a placement in flight still lands (`zonepad quit` / menu Quit mid-animation)
         service?.endLandings()  // §16.21: no correction after quit; enhanced UI turned back on where zonepad turned it off
         plate.hidePlate(fade: 0)
         tap?.stop()
+        licenseTimer?.invalidate()
         listener?.stop()
         store?.stopWatching()
     }
@@ -275,7 +352,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                return MCProbeWindowContext(windows: list, titles: SystemWindowPickerSource().titles(for: list),
                                                            displays: self.service.orderedDisplays())
                            }, completion: reply)
-                       })
+                       }, license: license)
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")

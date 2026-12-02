@@ -1753,4 +1753,49 @@ final class MissionControlSessionTests: XCTestCase {
         tap(s, .escape)
         XCTAssertFalse(open, "esc closed the real (fake) Mission Control")
     }
+
+}
+
+/// §18.8 license gate on the input thread.
+final class LicenseGateSessionTests: XCTestCase {
+    var now: Millis = 1_000
+
+    @discardableResult
+    func down(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) -> Bool {
+        now += 10
+        return s.handle(.keyDown(KeyStroke(key: key, modifiers: mods), at: now))
+    }
+
+    func up(_ s: SessionController, _ key: PhysicalKey) {
+        now += 10
+        s.handle(.keyUp(key, at: now))
+    }
+
+    // §18.8: trial over → the prefix, the picker and focus chords pass through to the app; the tap stays alive
+    func testExpiredGatePassesChordsThroughAndNotifies() {
+        let r = Rig(); let o = FakeOverlay()
+        r.ax.focused = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        let s = SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
+                                  configuration: .defaults)
+        var allowed = false
+        var notices = 0
+        s.tilingAllowed = { allowed }
+        s.onBlockedChord = { notices += 1 }
+        let c = ZonepadConfiguration.defaults
+        XCTAssertFalse(down(s, c.prefix.key, c.prefix.modifiers), "prefix not swallowed")
+        up(s, c.prefix.key)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertTrue(o.scenes.isEmpty, "no overlay")
+        XCTAssertFalse(down(s, c.focusControlPrefix.key, c.focusControlPrefix.modifiers))
+        let west = c.focus[.west]!
+        XCTAssertFalse(down(s, west.key, west.modifiers))
+        XCTAssertEqual(notices, 3)
+        XCTAssertFalse(down(s, .a), "ordinary keys untouched")
+        XCTAssertEqual(notices, 3, "only zonepad chords bring the notice")
+
+        allowed = true  // a key entered: works again at once
+        XCTAssertTrue(down(s, c.prefix.key, c.prefix.modifiers))
+        XCTAssertFalse(s.isIdle)
+        XCTAssertFalse(o.scenes.isEmpty)
+    }
 }

@@ -4,6 +4,13 @@ public enum ListKind: String, Codable, Sendable { case monitors, presets, window
 
 public enum PinCommand: String, Codable, Sendable { case on, off, status, clear }
 
+/// §18.3 · §18.10: `zonepad license activate <key> | status | deactivate`.
+public enum LicenseCommand: Codable, Equatable, Sendable {
+    case activate(key: String)
+    case status
+    case deactivate
+}
+
 /// ZP-57 step 0: options for `zonepad debug mc-dump`. `out` nil = the app's default log path.
 public struct MCDumpOptions: Codable, Equatable, Sendable {
     public var out: String?
@@ -39,15 +46,25 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case debugMissionControlDump(MCDumpOptions)
     /// §16.21 ZP-58 step 0: what AX says about the focused window (no title).
     case debugWindow
+    /// §18: license activation, status and this Mac's seat; works without a license.
+    case license(LicenseCommand)
 }
 
 public struct ZonepadResponse: Codable, Equatable, Sendable {
     public var ok: Bool
     public var message: String
     public var json: String?
-    public init(ok: Bool, message: String, json: String? = nil) {
-        self.ok = ok; self.message = message; self.json = json
+    /// The CLI's exit status when it is not 0 / 1 (3 = license required, §18.8); nil = from `ok`.
+    public var exitCode: Int32?
+    public init(ok: Bool, message: String, json: String? = nil, exitCode: Int32? = nil) {
+        self.ok = ok; self.message = message; self.json = json; self.exitCode = exitCode
     }
+
+    /// What the CLI process exits with.
+    public var processExitCode: Int32 { exitCode ?? (ok ? 0 : 1) }
+
+    /// Exit status of a tiling request refused because the trial is over and no key is active.
+    public static let licenseRequiredExitCode: Int32 = 3
 }
 
 public enum CLICommand: Equatable {
@@ -73,7 +90,8 @@ public enum CLIParser {
       list <monitors|presets|windows|favorites> [--json]   list state
       pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
       reload                                        reload config.toml
-      doctor                                        check config, shortcuts, permission
+      doctor                                        check config, shortcuts, permission, license
+      license <activate <key>|status|deactivate>    activate a key on this Mac, show the license, free this Mac
       quit                                          quit the running zonepad app
       app                                           run the menu bar app
       --help, --version
@@ -137,6 +155,14 @@ public enum CLIParser {
         case "list":
             guard a.count == 1, let k = ListKind(rawValue: a[0]) else { return fail("list needs one of: monitors presets windows favorites") }
             return req(.list(k))
+        case "license":
+            switch (a.first, a.count) {
+            case ("activate", 2): return req(.license(.activate(key: a[1])))
+            case ("status", 1): return req(.license(.status))
+            case ("deactivate", 1): return req(.license(.deactivate))
+            case ("activate", 1): return fail("license activate needs a key")
+            default: return fail("license needs one of: activate <key> | status | deactivate")
+            }
         case "pin":
             guard a.count == 1, let c = PinCommand(rawValue: a[0]) else { return fail("pin needs one of: on off status clear") }
             return req(.pin(c))

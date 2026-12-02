@@ -24,23 +24,41 @@ public final class CommandHandler {
     let buildCommit: String?
     /// ZP-57 step 0: runs `debug mc-dump` and calls back (on main) when done; nil = not wired.
     let missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)?
+    /// §18: the license gate and `zonepad license …`; nil = no gate (tests that do not look at it).
+    let license: LicenseService?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
                 doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
-                missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)? = nil) {
+                missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)? = nil,
+                license: LicenseService? = nil) {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
         self.buildCommit = buildCommit
         self.missionControlDump = missionControlDump
+        self.license = license
     }
 
-    /// Requests that reply later (the probe waits for Mission Control); the socket answers them via `handle(_:reply:)`.
+    /// Requests that reply later (the probe waits for Mission Control, license actions wait for the provider);
+    /// the socket answers them via `handle(_:reply:)`.
     public static func repliesLater(_ request: ZonepadRequest) -> Bool {
-        if case .debugMissionControlDump = request { return true }
-        return false
+        switch request {
+        case .debugMissionControlDump, .license(.activate), .license(.deactivate): return true
+        default: return false
+        }
     }
 
-    /// Like `handle(_:)`, but `debug mc-dump` replies when its probe finishes instead of blocking main.
+    /// Like `handle(_:)`, but `debug mc-dump` and `license activate | deactivate` reply when done (on main)
+    /// instead of blocking main.
     public func handle(_ request: ZonepadRequest, reply: @escaping (ZonepadResponse) -> Void) {
+        if case .license(let command) = request, command != .status, let license {
+            Task {
+                let outcome = command == .deactivate ? await license.deactivate() : await license.activate(key: Self.key(command))
+                var message = outcome.message
+                if outcome.limitReached, let portal = ZonepadLicenseConfig.portalURL { message += "\n기기 관리: \(portal.absoluteString)" }
+                let response = ZonepadResponse(ok: outcome.ok, message: message)
+                DispatchQueue.main.async { reply(response) }
+            }
+            return
+        }
         guard case .debugMissionControlDump(let options) = request, let probe = missionControlDump else {
             reply(handle(request)); return
         }
@@ -66,6 +84,18 @@ public final class CommandHandler {
             + chords.map { "\($0.binding) \($0.chord.text)" }.joined(separator: ", ") + " — change or remove them in config.toml"
     }
 
+    private static func key(_ c: LicenseCommand) -> String {
+        if case .activate(let k) = c { return k }
+        return ""
+    }
+
+    /// §18.8: tiling requests refused after the trial without a key (CLI exit 3).
+    static let licenseRequired = ZonepadResponse(
+        ok: false, message: "license required — trial over; zonepad license activate <key>",
+        exitCode: ZonepadResponse.licenseRequiredExitCode)
+
+    private var tilingAllowed: Bool { license?.allowsTiling ?? true }
+
     private static let notTrusted = ZonepadResponse(
         ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility")
 
@@ -76,12 +106,20 @@ public final class CommandHandler {
         case .doctor:  // §16.6b: `build: <commit>` always heads the output
             var r = doctor()
             r.message = BuildInfo.line(buildCommit) + "\n" + r.message
+            if let license { r.message += "\n" + license.doctorLine }
             return r
+        case .license(let command):  // activate / deactivate reply through `handle(_:reply:)`
+            guard let license else { return ZonepadResponse(ok: false, message: "license is not available in this process") }
+            guard command == .status else {
+                return ZonepadResponse(ok: false, message: "license \(command == .deactivate ? "deactivate" : "activate") replies later")
+            }
+            return ZonepadResponse(ok: true, message: license.doctorLine)
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
         case .list(.presets): return list(.presets)  // configuration only: no permission needed
         case .list(.favorites): return list(.favorites)
         case .pin(let c): return pin(c)
         case .place(let text, let app):
+            guard tilingAllowed else { return Self.licenseRequired }
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let address = ZoneAddress.parse(text) else {
                 return ZonepadResponse(ok: false, message: "invalid address: \(text)")
@@ -101,11 +139,13 @@ public final class CommandHandler {
             case .failed(let m): return ZonepadResponse(ok: false, message: m)
             }
         case .focusDirection(let d):
+            guard tilingAllowed else { return Self.licenseRequired }
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return service.focus(d)
                 ? ZonepadResponse(ok: true, message: "focused \(d.rawValue)")
                 : ZonepadResponse(ok: false, message: "no window to the \(d.rawValue)")
         case .focusMonitor(let n):
+            guard tilingAllowed else { return Self.licenseRequired }
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return service.focusMonitor(.index(n), from: service.accessibility.focusedWindow())
                 ? ZonepadResponse(ok: true, message: "focused monitor \(n)")

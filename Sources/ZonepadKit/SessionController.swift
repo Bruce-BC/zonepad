@@ -194,11 +194,21 @@ public final class SessionController {
     public var deadline: Millis? { machine.deadline }
     public var isIdle: Bool { machine.stage == .idle }
 
+    /// §18.8 license gate, read on the input thread for an idle zonepad chord only; false = the chord passes through
+    /// to the app and starts nothing. Must be thread-safe (`LicenseService.allowsTiling`).
+    public var tilingAllowed: () -> Bool = { true }
+    /// Effect side (through `schedule`): a zonepad chord was let through because of the gate (trial-expired notice).
+    public var onBlockedChord: (() -> Void)?
+
     /// Returns whether the key event must be swallowed.
     @discardableResult
     public func handle(_ event: InputEvent) -> Bool {
         // monitor count only matters inside modal stages; idle keystrokes stay cheap
         let idle = machine.stage == .idle
+        if idle, case .keyDown(let stroke, _) = event, !stroke.isRepeat, machine.isIdleChord(stroke), !tilingAllowed() {
+            if let notice = onBlockedChord { schedule(notice) }
+            return false
+        }
         let count = idle ? 0 : (displayCount.value ?? service.displays.displays().count)
         let result = machine.handle(event, context: idle ? InputContext(monitorCount: 0) : context.context(monitorCount: count))
         if result.effects.contains(.beginSession) { sessionSerial += 1 }

@@ -2,6 +2,7 @@
 # Usage: scripts/build-app.sh [--dry-run]
 # Builds the release product and assembles dist/Zonepad.app (writes only under dist/ and .build/).
 # Signing identity: $ZONEPAD_SIGN_IDENTITY, else "zonepad-dev" if present in the keychain, else ad-hoc "-".
+# ZONEPAD_LICENSE_CHECK=off builds the license-free final build (spec §18.9 1: no trial, no key, no license menu).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DRY=0
@@ -20,12 +21,19 @@ choose_identity() {
 IDENTITY="$(choose_identity)"
 APP="dist/Zonepad.app"
 SPM=(--scratch-path .build --cache-path .build/spm-cache)
+LICENSE_FLAGS=()
+case "${ZONEPAD_LICENSE_CHECK:-on}" in
+  off) LICENSE_FLAGS=(-Xswiftc -DZONEPAD_NO_LICENSE) ;;
+  on) ;;
+  *) echo "ZONEPAD_LICENSE_CHECK must be on or off (got '${ZONEPAD_LICENSE_CHECK}')" >&2; exit 64 ;;
+esac
 
 echo "identity: $IDENTITY$([ "$IDENTITY" = "-" ] && echo ' (ad-hoc: Accessibility grant must be redone after every rebuild)')"
 echo "bundle:   $PWD/$APP"
+echo "license:  ${ZONEPAD_LICENSE_CHECK:-on}$([ "${ZONEPAD_LICENSE_CHECK:-on}" = off ] && echo ' (license-free final build)')"
 if [ "$DRY" = 1 ]; then echo "dry-run: nothing built"; exit 0; fi
 
-swift build "${SPM[@]}" -c release
+swift build "${SPM[@]}" -c release ${LICENSE_FLAGS[@]+"${LICENSE_FLAGS[@]}"}
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/zonepad "$APP/Contents/MacOS/zonepad"

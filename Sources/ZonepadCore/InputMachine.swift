@@ -290,6 +290,14 @@ public struct InputMachine: Sendable {
 
     // MARK: - idle
 
+    /// Whether `s` is a chord the idle stage acts on (picker, prefix or a focus chord) — what the §18.8 license
+    /// gate lets through to the app instead of starting a session.
+    public func isIdleChord(_ s: KeyStroke) -> Bool {
+        let chord = KeyChord(modifiers: s.modifiers, key: s.key)
+        return chord == configuration.focusControlPrefix || chord == configuration.prefix
+            || Direction.allCases.contains { configuration.focus[$0] == chord }
+    }
+
     private mutating func idleKeyDown(_ s: KeyStroke, at t: Millis) -> InputResult {
         if s.isRepeat {
             // a held chord that started (or ended) a session keeps being swallowed, but never re-triggers

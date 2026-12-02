@@ -260,4 +260,84 @@ final class CommandHandlerTests: XCTestCase {
                        "warning: alt+letter chords block typing macOS special characters (alt+a = å, alt+s = ß): "
                        + "prefix alt+p, focus.east alt+shift+l — change or remove them in config.toml")
     }
+
+    // MARK: - license gate (§18.8)
+
+    private func licenseService(trialStartedDaysAgo days: Double) -> LicenseService {
+        let now = Date()
+        let store = InMemorySecretStore()
+        store.items[LicenseService.trialAccount] = try! JSONEncoder().encode(
+            TrialRecord(firstLaunch: now.addingTimeInterval(-days * 86_400), lastSeen: now))
+        let s = LicenseService(provider: nil, store: store, deviceID: { "dev" }, now: { now })
+        s.start()
+        return s
+    }
+
+    func testExpiredTrialBlocksPlaceCLI() {
+        let r = Rig(); let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.focused = w
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "reloaded") },
+                               doctor: { ZonepadResponse(ok: true, message: "doctor") }, quit: {},
+                               license: licenseService(trialStartedDaysAgo: 10))
+        #if ZONEPAD_NO_LICENSE
+        XCTAssertTrue(h.handle(.place(address: "2.3.12", app: nil)).ok)
+        #else
+        for request in [ZonepadRequest.place(address: "2.3.12", app: nil), .focusDirection(.west), .focusMonitor(1)] {
+            let res = h.handle(request)
+            XCTAssertFalse(res.ok, "\(request)")
+            XCTAssertEqual(res.exitCode, 3)
+            XCTAssertEqual(res.processExitCode, 3)
+            XCTAssertTrue(res.message.hasPrefix("license required"), res.message)
+        }
+        XCTAssertFalse(w.touched, "no window moved")
+        // what keeps working without a license
+        XCTAssertTrue(h.handle(.list(.presets)).ok)
+        XCTAssertTrue(h.handle(.list(.monitors)).ok)
+        XCTAssertTrue(h.handle(.reload).ok)
+        XCTAssertTrue(h.handle(.doctor).ok)
+        let status = h.handle(.license(.status))
+        XCTAssertTrue(status.ok)
+        XCTAssertEqual(status.message, "license: expired — tiling off (zonepad license activate <key>)")
+        #endif
+
+        // inside the trial the gate is open
+        let open = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                                  doctor: { ZonepadResponse(ok: true, message: "d") }, quit: {},
+                                  license: licenseService(trialStartedDaysAgo: 2))
+        XCTAssertTrue(open.handle(.place(address: "2.3.12", app: nil)).ok)
+        XCTAssertEqual(w.frame, r.expected("2.3.12"))
+    }
+
+    func testLicenseActivateRepliesLater() {
+        XCTAssertTrue(CommandHandler.repliesLater(.license(.activate(key: "k"))))
+        XCTAssertTrue(CommandHandler.repliesLater(.license(.deactivate)))
+        XCTAssertFalse(CommandHandler.repliesLater(.license(.status)))
+        let r = Rig()
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                               doctor: { ZonepadResponse(ok: true, message: "d") }, quit: {},
+                               license: licenseService(trialStartedDaysAgo: 0))
+        let done = expectation(description: "reply")
+        h.handle(.license(.activate(key: "ZP-1")), reply: { res in
+            XCTAssertFalse(res.ok)
+            XCTAssertEqual(res.message, LicenseState.isRequired ? "라이선스 서버 설정 없음" : "license: not required (final build)")
+            done.fulfill()
+        })
+        wait(for: [done], timeout: 2)
+        XCTAssertFalse(r.handler().handle(.license(.status)).ok, "no license service wired")
+    }
+
+    func testDoctorLicenseLine() {
+        let r = Rig()
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                               doctor: { ZonepadResponse(ok: true, message: "zonepad doctor (app)") }, quit: {},
+                               license: licenseService(trialStartedDaysAgo: 1))
+        let lines = h.handle(.doctor).message.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.first, "build: unknown")
+        #if ZONEPAD_NO_LICENSE
+        XCTAssertTrue(lines.contains("license: not required (final build)"))
+        #else
+        XCTAssertTrue(lines.contains("license: trial, 6 days left"), "\(lines)")
+        #endif
+        XCTAssertFalse(r.handler().handle(.doctor).message.contains("license:"), "no service wired → no line")
+    }
 }

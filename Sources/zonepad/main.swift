@@ -21,7 +21,7 @@ func localDoctor() -> Never {
         let line = error.line.map { " (line \($0))" } ?? ""
         print("config: error\(line): \(error.message)")
     }
-    print("app not running — permission and Secure Input not checked")
+    print("app not running — permission, Secure Input and license not checked")
     exit(2)
 }
 
@@ -49,10 +49,11 @@ case .success(.request(var request, let json)):
                                                                 home: NSHomeDirectory()))
         timeout = CLIParser.lateReplyTimeout
     }
+    if CommandHandler.repliesLater(request) { timeout = CLIParser.lateReplyTimeout }  // §18: license calls wait for the provider
     do {
         let resp = try SocketTransport.send(request, path: path, timeoutSeconds: timeout)
         print(json ? (resp.json ?? resp.message) : resp.message)
-        exit(resp.ok ? 0 : 1)
+        exit(resp.processExitCode)  // 3 = license required (§18.8)
     } catch {
         switch error {
         case .notRunning:

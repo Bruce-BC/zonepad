@@ -33,6 +33,22 @@ public struct AppStatus: Equatable {
     }
 }
 
+/// §18 license items of the menu; nil on the controller (the license-free build) = none shown.
+public struct LicenseMenu {
+    /// `체험 N일 남음` / `라이선스: 평생` / `구독 (만료 …)` / `구독 유예 N일 남음` / `체험 종료`.
+    public var statusLine: () -> String?
+    public var hasLicense: () -> Bool
+    public var onEnterKey: () -> Void
+    public var onDeactivate: () -> Void
+    /// Opens the customer portal; nil = no portal configured (item disabled).
+    public var onManageDevices: (() -> Void)?
+    public init(statusLine: @escaping () -> String?, hasLicense: @escaping () -> Bool, onEnterKey: @escaping () -> Void,
+                onDeactivate: @escaping () -> Void, onManageDevices: (() -> Void)?) {
+        self.statusLine = statusLine; self.hasLicense = hasLicense; self.onEnterKey = onEnterKey
+        self.onDeactivate = onDeactivate; self.onManageDevices = onManageDevices
+    }
+}
+
 public final class MenuBarController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
@@ -43,6 +59,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private let pinsEnabled: () -> Bool
     private let onTogglePins: () -> Void
     private var status: AppStatus?
+    /// §18: license status line and actions; nil = no license items.
+    public var license: LicenseMenu?
+
+    public static let licenseMenuTitle = "라이선스…"
+    public static let deactivateMenuTitle = "이 Mac 해제"
+    public static let manageDevicesMenuTitle = "기기 관리…"
 
     /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
     public static let pinMenuTitle = "배치 구역 고정"
@@ -88,6 +110,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             i.isEnabled = false
             menu.addItem(i)
         }
+        if let line = license?.statusLine() {
+            let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            i.isEnabled = false
+            menu.addItem(i)
+        }
         if status?.trusted == false {
             menu.addItem(action("Open Accessibility Settings…", #selector(openAccessibility)))
         }
@@ -100,6 +127,16 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let pins = action(Self.pinMenuTitle, #selector(togglePins))
         pins.state = pinsEnabled() ? .on : .off
         menu.addItem(pins)
+        if let license {
+            menu.addItem(.separator())
+            menu.addItem(action(Self.licenseMenuTitle, #selector(enterLicenseKey)))
+            let free = action(Self.deactivateMenuTitle, #selector(deactivateLicense))
+            free.isEnabled = license.hasLicense()
+            menu.addItem(free)
+            let manage = action(Self.manageDevicesMenuTitle, #selector(manageDevices))
+            manage.isEnabled = license.onManageDevices != nil
+            menu.addItem(manage)
+        }
         menu.addItem(.separator())
         menu.addItem(action("Quit zonepad", #selector(quit)))
     }
@@ -114,6 +151,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openConfig() { onOpenConfig() }
     @objc private func quit() { onQuit() }
     @objc private func togglePins() { onTogglePins() }
+    @objc private func enterLicenseKey() { license?.onEnterKey() }
+    @objc private func deactivateLicense() { license?.onDeactivate() }
+    @objc private func manageDevices() { license?.onManageDevices?() }
 
     @objc private func toggleLogin() {
         if let message = LoginItem.setEnabled(!LoginItem.isEnabled) {
@@ -129,5 +169,73 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+// MARK: - license dialogs (§18.3 · §18.10): keyboard only — type or paste, return; esc cancels
+
+/// A text field that takes ⌘V / ⌘C / ⌘X / ⌘A although the accessory app has no Edit menu.
+private final class KeyField: NSTextField {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              let chars = event.charactersIgnoringModifiers else { return super.performKeyEquivalent(with: event) }
+        let selector: Selector?
+        switch chars {
+        case "v": selector = #selector(NSText.paste(_:))
+        case "c": selector = #selector(NSText.copy(_:))
+        case "x": selector = #selector(NSText.cut(_:))
+        case "a": selector = #selector(NSText.selectAll(_:))
+        default: selector = nil
+        }
+        if let selector, NSApp.sendAction(selector, to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+public enum LicenseDialogs {
+    /// 「라이선스…」: the key, or nil when cancelled.
+    public static func askKey(statusLine: String?) -> String? {
+        let alert = NSAlert()
+        alert.messageText = "라이선스 키 입력"
+        alert.informativeText = [statusLine, "구매 메일의 키를 붙여 넣고 return"].compactMap { $0 }.joined(separator: "\n")
+        alert.addButton(withTitle: "활성화")
+        alert.addButton(withTitle: "취소").keyEquivalent = "\u{1b}"  // esc (NSAlert maps it only for "Cancel")
+        let field = KeyField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.placeholderString = "ZP-…"
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byTruncatingMiddle
+        alert.accessoryView = field
+        alert.layout()
+        alert.window.initialFirstResponder = field
+        NSApp.activate()  // an accessory app's alert would otherwise open behind the frontmost app
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let key = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty ? nil : key
+    }
+
+    /// The result of an activation or a release; at the Mac limit, 「기기 관리」 opens the customer portal.
+    public static func show(_ outcome: LicenseOutcome, portal: URL?) {
+        let alert = NSAlert()
+        alert.messageText = outcome.ok ? "zonepad 라이선스" : "라이선스 처리 실패"
+        alert.informativeText = outcome.message
+        alert.alertStyle = outcome.ok ? .informational : .warning
+        let offerPortal = outcome.limitReached && portal != nil
+        if offerPortal { alert.addButton(withTitle: "기기 관리") }
+        let close = alert.addButton(withTitle: offerPortal ? "닫기" : "확인")
+        if offerPortal { close.keyEquivalent = "\u{1b}" }
+        NSApp.activate()
+        let answer = alert.runModal()
+        if offerPortal, answer == .alertFirstButtonReturn, let portal { NSWorkspace.shared.open(portal) }
+    }
+
+    /// §18.8: a zonepad chord pressed after the trial; true = the user chose 「라이선스…」.
+    public static func trialEnded() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "zonepad 체험 종료"
+        alert.informativeText = "7일 체험이 끝나 단축키가 꺼짐 — 라이선스 키를 넣으면 바로 다시 동작"
+        alert.addButton(withTitle: "라이선스…")
+        alert.addButton(withTitle: "닫기").keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }
