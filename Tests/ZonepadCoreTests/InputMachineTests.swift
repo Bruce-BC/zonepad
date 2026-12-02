@@ -77,13 +77,13 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.digit2, 20)), pv([1, 2]))
         XCTAssertEqual(fx(up(.digit2, 30)), pv([1]))
         XCTAssertEqual(fx(down(.digit3, 40)), pv([1, 3]))
-        // 1+2+3 is not a rectangle on the way to "all": last valid shape (1+3) stays, 2 is pending.
-        XCTAssertEqual(fx(down(.digit2, 50)), pv([1, 3], [2]))
-        XCTAssertEqual(fx(down(.digit4, 60)), pv([1, 2, 3, 4]))
+        // §16.11: 1+2+3 already takes the enclosing rectangle (the whole screen); 4 changes nothing
+        XCTAssertEqual(fx(down(.digit2, 50)), pv([1, 2, 3, 4]))
+        XCTAssertEqual(fx(down(.digit4, 60)), [])
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
         // release all within the grace window, anchor last
-        XCTAssertEqual(fx(up(.digit2, 300)), pv([1, 3], [4]))
-        XCTAssertEqual(fx(up(.digit3, 301)), pv([1], [4]))
+        XCTAssertEqual(fx(up(.digit2, 300)), [])
+        XCTAssertEqual(fx(up(.digit3, 301)), [])
         XCTAssertEqual(fx(up(.digit4, 302)), pv([1]))
         XCTAssertEqual(fx(up(.digit1, 303)), placed([1, 2, 3, 4]))
         XCTAssertEqual(m.stage, .idle)
@@ -92,24 +92,19 @@ final class InputMachineTests: XCTestCase {
     func testNonRectangleKeepsLastValidPreview() {
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.digit4, 20)), pv([1], [4]))
+        XCTAssertEqual(fx(down(.digit4, 20)), pv([1, 2, 3, 4]))
         XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
-        XCTAssertEqual(fx(up(.digit1, 40)), [.reject(.notRectangle([1, 4])), .showZones(.index(2), .three)])
-        XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
-        XCTAssertEqual(m.deadline, 40 + 3000)
-        // a fresh gesture follows: the new first key is the anchor
-        XCTAssertEqual(fx(down(.digit2, 100)), pv([2]))
-        XCTAssertEqual(fx(up(.digit2, 110)), placed([2]))
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))  // §16.11: 1+4 = whole screen, no longer rejected
+        XCTAssertEqual(m.stage, .idle)
     }
 
     func testNonRectangleNearlySimultaneousReleaseRejected() {
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.digit4, 20)), pv([1], [4]))
+        XCTAssertEqual(fx(down(.digit4, 20)), pv([1, 2, 3, 4]))
         XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
-        XCTAssertEqual(fx(up(.digit1, 31)), [.reject(.notRectangle([1, 4])), .showZones(.index(2), .three)])
-        XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
-        XCTAssertEqual(m.deadline, 31 + 3000)
+        XCTAssertEqual(fx(up(.digit1, 31)), placed([1, 2, 3, 4]))
+        XCTAssertEqual(m.stage, .idle)
     }
 
     func testReleaseGraceKeepsNearlySimultaneousKeys() {
@@ -164,8 +159,8 @@ final class InputMachineTests: XCTestCase {
         enterZones(preset: .q)
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1], preset: .q))
         XCTAssertEqual(fx(down(.digit2, 20)), pv([1, 2], preset: .q))
-        XCTAssertEqual(fx(down(.digit3, 30)), pv([1, 2], [3], preset: .q))
-        XCTAssertEqual(fx(down(.digit4, 40)), pv([1, 2, 3, 4], preset: .q))
+        XCTAssertEqual(fx(down(.digit3, 30)), pv([1, 2, 3, 4], preset: .q))  // 1+2+3 encloses the big block
+        XCTAssertEqual(fx(down(.digit4, 40)), [])
         XCTAssertEqual(fx(up(.digit1, 100)), [])
         XCTAssertEqual(fx(up(.digit2, 101)), [])
         XCTAssertEqual(fx(up(.digit3, 102)), [])
@@ -883,8 +878,7 @@ final class InputMachineTests: XCTestCase {
         send(down(.digit1, 20))
         send(down(.digit4, 30))
         send(up(.digit4, 40))
-        XCTAssertEqual(fx(up(.digit1, 41)), [.reject(.notRectangle([1, 4])), .showZones(.index(2), .three)])
-        XCTAssertEqual(fx(down(.returnKey, 50)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(up(.digit1, 41)), placed([1, 2, 3, 4]))
     }
 
     func testLockedZoneKeyRejected() {
@@ -937,5 +931,18 @@ final class InputMachineTests: XCTestCase {
         ctx.favorites = [fav1]
         XCTAssertEqual(fx(down(.tab, 20, .control)), [.previewFavorite(index: 0, fav1)])
         XCTAssertEqual(fx(.modifiers([], at: 30)), [.place(fav1), .endSession(.placed)])
+    }
+
+    func testHoldOneThenFourPreviewsWhole() {
+        enterZones()
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
+        XCTAssertEqual(fx(down(.digit4, 20)), pv([1, 2, 3, 4], []))
+    }
+
+    func testReleaseOneFourPlacesWholeAddress() {
+        enterZones()
+        send(down(.digit1, 10)); send(down(.digit4, 20))
+        XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))
     }
 }

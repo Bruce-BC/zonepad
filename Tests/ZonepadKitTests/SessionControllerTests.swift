@@ -147,19 +147,14 @@ final class SessionControllerTests: XCTestCase {
         let w = win(100, 100); r.ax.focused = w
         prefix(s); tap(s, .digit1); tap(s, .digit3)
         down(s, .digit1); down(s, .digit4)
-        XCTAssertEqual(r.fb.beeps, 0, "a non-rectangle preview is not a reject yet")
-        up(s, .digit1); up(s, .digit4)
         let grid = DefaultPresets.all[.three]!
+        // §16.11: 1+4 lights the whole screen and is placed, no longer rejected
         XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid,
                                            frames: zoneFrames(FakeDisplays.left, grid),
-                                           lit: [], pending: [], rejected: [1, 4]))
-        XCTAssertEqual(r.fb.beeps, 1)
-        XCTAssertFalse(w.touched)
-        // the next press clears the red mark
-        down(s, .digit1)
-        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid,
-                                           frames: zoneFrames(FakeDisplays.left, grid),
-                                           lit: [1], pending: [], rejected: []))
+                                           lit: [1, 2, 3, 4], pending: [], rejected: []))
+        up(s, .digit1); up(s, .digit4)
+        XCTAssertEqual(r.fb.beeps, 0)
+        XCTAssertTrue(w.touched)
     }
 
     func testRejectedKeyBeepsAndKeepsStage() {

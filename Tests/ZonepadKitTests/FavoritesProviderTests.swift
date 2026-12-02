@@ -21,7 +21,7 @@ final class FavoritesProviderTests: XCTestCase {
 
     func testDropsNonRectangleAndUnknownZones() {
         let l = FavoritesProvider.list(configuration: config(["1.3.14", "1.3.1", "1.3.9"]), displayCount: 1)
-        XCTAssertEqual(l.map(\.text), ["1.3.1"])
+        XCTAssertEqual(l.map(\.text), ["1.3.14", "1.3.1"])  // §16.11: 1+4 is valid now; only the unknown zone drops
     }
 
     func testCapsAtNine() {

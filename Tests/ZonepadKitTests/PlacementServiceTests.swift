@@ -103,7 +103,7 @@ final class PlacementServiceTests: XCTestCase {
         _ = r.service.place(.parse("1.d.1")!, window: full)
         _ = r.service.place(.parse("1.d.1")!, window: nil)
         _ = r.service.place(.parse("7.d.1")!, window: w)
-        _ = r.service.place(.parse("1.d.13")!, window: w)
+        _ = r.service.place(.parse("1.d.19")!, window: w)
         XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: order).byIndex, [2: .three, 3: .e])
         XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: order).last, .e)
     }

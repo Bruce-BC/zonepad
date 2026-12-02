@@ -78,19 +78,39 @@ public struct PresetGrid: Equatable, Sendable {
 
     public func cells(of zone: Int) -> CellRect? { labelCells[zone] }
 
-    /// Bounding rectangle of the zones, only if the zones exactly fill it.
+    /// Smallest set of whole zones whose union is the bounding rectangle of `zones` (§16.11):
+    /// take the bounding rectangle, absorb every zone it touches, repeat until stable.
+    public func enclosingZones(for zones: Set<Int>) -> Set<Int>? {
+        guard !zones.isEmpty, zones.allSatisfy({ labelCells[$0] != nil }) else { return nil }
+        var current = zones
+        while true {
+            guard let box = boundingBox(of: current) else { return nil }
+            var next = current
+            for (z, c) in labelCells {
+                let overlaps = c.col <= box.col + box.width - 1 && box.col <= c.col + c.width - 1
+                    && c.row <= box.row + box.height - 1 && box.row <= c.row + c.height - 1
+                if overlaps { next.insert(z) }
+            }
+            if next == current { return current }
+            current = next
+        }
+    }
+
+    /// Bounding rectangle of the enclosing zones; non-nil for any non-empty set of known labels.
     public func rectangle(for zones: Set<Int>) -> CellRect? {
-        guard !zones.isEmpty else { return nil }
-        var c0 = Int.max, r0 = Int.max, c1 = Int.min, r1 = Int.min, area = 0
+        guard let enclosed = enclosingZones(for: zones) else { return nil }
+        return boundingBox(of: enclosed)
+    }
+
+    private func boundingBox(of zones: Set<Int>) -> CellRect? {
+        var c0 = Int.max, r0 = Int.max, c1 = Int.min, r1 = Int.min
         for z in zones {
             guard let c = labelCells[z] else { return nil }
             c0 = min(c0, c.col); r0 = min(r0, c.row)
             c1 = max(c1, c.col + c.width - 1); r1 = max(r1, c.row + c.height - 1)
-            area += c.width * c.height
         }
-        let w = c1 - c0 + 1, h = r1 - r0 + 1
-        guard w * h == area else { return nil }
-        return CellRect(col: c0, row: r0, width: w, height: h)
+        guard c0 <= c1 else { return nil }
+        return CellRect(col: c0, row: r0, width: c1 - c0 + 1, height: r1 - r0 + 1)
     }
 }
 

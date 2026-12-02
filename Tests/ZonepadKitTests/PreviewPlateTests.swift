@@ -63,10 +63,9 @@ final class PreviewPlateTests: XCTestCase {
 
     func testPendingNonRectangleKeepsLastValidFrame() {
         let x = make(); toZones(x)
-        down(x.s, .digit1); down(x.s, .digit4)  // 1+4 is not a rectangle: shape stays 1, 4 pending
-        down(x.s, .digit2)                      // 1+2+4: still not a rectangle
-        XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1")])
-        down(x.s, .digit3)                      // 1+2+3+4: whole display
+        down(x.s, .digit1); down(x.s, .digit4)  // §16.11: 1+4 takes the enclosing rectangle, the whole display
+        XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1"), x.r.expected("1.3.1234")])
+        down(x.s, .digit2); down(x.s, .digit3)  // still the whole display: no new frame
         XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1"), x.r.expected("1.3.1234")])
     }
 
@@ -75,8 +74,7 @@ final class PreviewPlateTests: XCTestCase {
         down(x.s, .digit1); down(x.s, .digit4); up(x.s, .digit1); up(x.s, .digit4)
         XCTAssertEqual(x.plate.events.last, .hide(fade: 0.1))
         XCTAssertNil(x.plate.plateFrame)
-        XCTAssertFalse(x.w.touched)
-        XCTAssertTrue(x.ghost.animations.isEmpty)
+        XCTAssertTrue(x.w.touched)  // §16.11: 1+4 is placed (whole display), not rejected
     }
 
     func testBackToPresetsHidesPlate() {

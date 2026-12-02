@@ -407,7 +407,6 @@ public struct InputMachine: Sendable {
         guard gesture.decision == nil else { return [] }  // anchor already released: extra keys are ignored
         if gesture.anchor == nil {
             gesture.anchor = zone
-            gesture.validHistory = [[zone]]
         }
         gesture.releasedAt[zone] = nil
         return refreshPreview(grid: grid, monitor: monitor, preset: preset)
@@ -428,8 +427,8 @@ public struct InputMachine: Sendable {
             }
         }
         guard gesture.held.isEmpty, let decision = gesture.decision else { return [] }
-        if grid.rectangle(for: decision) != nil {
-            return [.place(ZoneAddress(monitor: monitor, preset: preset, zones: decision))] + end(.placed)
+        if let placed = grid.enclosingZones(for: decision) {
+            return [.place(ZoneAddress(monitor: monitor, preset: preset, zones: placed))] + end(.placed)
         }
         gesture = ZoneGesture()
         deadline = t + configuration.modalTimeoutMs
@@ -439,15 +438,9 @@ public struct InputMachine: Sendable {
     /// Emits one `.preview` when the shown shape or the pending set changes.
     private mutating func refreshPreview(grid: PresetGrid, monitor: MonitorChoice, preset: PresetKey) -> [InputEffect] {
         let selection = gesture.held  // anchor is held while the preview is live
-        let shown: Set<Int>
-        if grid.rectangle(for: selection) != nil {
-            if gesture.validHistory.last != selection { gesture.validHistory.append(selection) }
-            shown = selection
-        } else {
-            // keep the most recent valid shape still covered by the fingers; the anchor alone always qualifies
-            shown = gesture.validHistory.last(where: { $0.isSubset(of: selection) }) ?? Set(gesture.anchor.map { [$0] } ?? [])
-        }
-        let next = Preview(zones: shown, pending: selection.subtracting(shown))
+        // §16.11: the shown shape is always the enclosing rectangle; nothing stays pending
+        let shown = grid.enclosingZones(for: selection) ?? selection
+        let next = Preview(zones: shown, pending: [])
         guard next != gesture.preview else { return [] }
         gesture.preview = next
         return [.preview(monitor, preset, zones: next.zones, pending: next.pending)]
@@ -466,8 +459,6 @@ private struct ZoneGesture: Sendable {
     var held: Set<Int> = []
     /// Non-anchor keys released while the anchor was still down, for the release grace window.
     var releasedAt: [Int: Millis] = [:]
-    /// Rectangular selections seen during this gesture, oldest first; `last` is the last valid shape.
-    var validHistory: [Set<Int>] = []
     /// Selection fixed at the anchor's keyUp; placement waits until every key is up.
     var decision: Set<Int>?
     var preview: Preview?
