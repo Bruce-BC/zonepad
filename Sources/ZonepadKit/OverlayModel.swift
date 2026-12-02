@@ -55,7 +55,7 @@ struct OverlayPanelState: Equatable {
         switch scene {
         case .observation:
             self.init(stage: .observation, hole: nil)
-        case .presets(let display, _):
+        case .presets(let display, _, _):
             self.init(stage: .presets, hole: display.id == displayID ? full : nil)
         case .zones(let display, _, let frames, let lit, _, _):
             guard display.id == displayID else { self.init(stage: .zones, hole: nil); return }

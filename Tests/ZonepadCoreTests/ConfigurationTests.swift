@@ -144,11 +144,9 @@ final class ConfigurationTests: XCTestCase {
 
     func testV11DefaultsMatchSpec() throws {
         let d = ZonepadConfiguration.defaults
-        XCTAssertTrue(d.showOnPrefix); XCTAssertEqual(d.favorites, []); XCTAssertTrue(d.favoritesAuto)
-        XCTAssertEqual(d.favoritesAutoCount, 5); XCTAssertTrue(d.pinningEnabled)
+        XCTAssertTrue(d.showOnPrefix); XCTAssertEqual(d.favorites, []); XCTAssertTrue(d.pinningEnabled)
         let empty = try ConfigurationLoader.parse("").0
         XCTAssertEqual(empty.showOnPrefix, d.showOnPrefix); XCTAssertEqual(empty.favorites, d.favorites)
-        XCTAssertEqual(empty.favoritesAuto, d.favoritesAuto); XCTAssertEqual(empty.favoritesAutoCount, d.favoritesAutoCount)
         XCTAssertEqual(empty.pinningEnabled, d.pinningEnabled)
         // the existing spec example has none of the new keys: defaults apply
         let c = try ConfigurationLoader.parse(specExample).0
@@ -161,8 +159,6 @@ final class ConfigurationTests: XCTestCase {
 
         [favorites]
         list = ["1.3.12", "2.q.1234", "0.1.1"]
-        auto = false
-        auto_count = 3
 
         [pinning]
         enabled = false
@@ -172,8 +168,6 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertFalse(c.showOnPrefix)
         XCTAssertEqual(c.favorites, [ZoneAddress.parse("1.3.12")!, ZoneAddress.parse("2.q.1234")!,
                                      ZoneAddress(monitor: .current, preset: .one, zones: [1])])
-        XCTAssertFalse(c.favoritesAuto)
-        XCTAssertEqual(c.favoritesAutoCount, 3)
         XCTAssertFalse(c.pinningEnabled)
     }
     func testFavoritesInvalidAddressErrorHasLine() {
@@ -182,15 +176,17 @@ final class ConfigurationTests: XCTestCase {
             XCTAssertTrue(($0 as? ConfigError)?.message.contains("bad") == true)
         }
     }
-    func testAutoCountOutOfRangeErrors() {
-        for v in ["0", "10"] {
-            XCTAssertThrowsError(try ConfigurationLoader.parse("[favorites]\nauto = true\nauto_count = \(v)\n"), v) {
-                XCTAssertEqual(($0 as? ConfigError)?.line, 3, v)
-                XCTAssertTrue(($0 as? ConfigError)?.message.contains("auto_count") == true, v)
-            }
-        }
-        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nauto_count = 1\n").0.favoritesAutoCount, 1)
-        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nauto_count = 9\n").0.favoritesAutoCount, 9)
+    /// §16.3: automatic favourites are dropped; `auto` / `auto_count` are now unknown keys, which the loader
+    /// ignores like any other unknown key (no error, no warning).
+    func testConfigNoLongerHasAutoFavorites() throws {
+        let (c, w) = try ConfigurationLoader.parse("[favorites]\nlist = [\"1.3.12\"]\nauto = true\nauto_count = 0\n")
+        XCTAssertEqual(w, [])
+        XCTAssertEqual(c.favorites, [ZoneAddress.parse("1.3.12")!])
+        XCTAssertEqual(c, try ConfigurationLoader.parse("[favorites]\nlist = [\"1.3.12\"]\n").0, "the keys change nothing")
+        // the same handling as an unrelated unknown key in the same table
+        let (other, ow) = try ConfigurationLoader.parse("[favorites]\nlist = [\"1.3.12\"]\nbogus = 1\n")
+        XCTAssertEqual(ow, w)
+        XCTAssertEqual(other, c)
     }
     func testV11TypeErrorsCarryLine() {
         func line(_ t: String) -> Int? { do { _ = try ConfigurationLoader.parse(t); return nil } catch { return (error as ConfigError).line } }

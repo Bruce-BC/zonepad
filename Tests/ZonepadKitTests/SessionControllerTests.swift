@@ -75,7 +75,7 @@ final class SessionControllerTests: XCTestCase {
         let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
         XCTAssertEqual(o.lastScene, .observation(displays: ordered))
         tap(s, .digit1)
-        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets))
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets, recent: nil))
         tap(s, .digit3)
         let grid = DefaultPresets.all[.three]!
         let frames = zoneFrames(FakeDisplays.left, grid)
@@ -110,6 +110,9 @@ final class SessionControllerTests: XCTestCase {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmed)
         let w = win(100, 100); r.ax.focused = w
         prefix(s); prefix(s); tap(s, .digit1)
+        // §16.10: esc steps back to the monitor numbers, then ends the session (was: one esc cancels)
+        XCTAssertTrue(down(s, .escape)); up(s, .escape)
+        XCTAssertEqual(o.lastScene, .observation(displays: [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]))
         XCTAssertTrue(down(s, .escape)); up(s, .escape)
         XCTAssertEqual(o.events.last, .hide)
         XCTAssertFalse(w.touched)
@@ -128,14 +131,15 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertNil(s.deadline)
     }
 
-    func testBackToArmedHidesOverlay() {
+    func testDeleteInPresetsShowsMonitorNumbers() {  // §16.10 (was testBackToArmedHidesOverlay: delete hid the overlay)
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         r.ax.focused = win(100, 100)
         prefix(s); tap(s, .digit1)
         tap(s, .delete)
-        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertEqual(o.lastScene, .observation(displays: [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]))
+        XCTAssertFalse(s.isIdle)
         tap(s, .digit2)
-        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets))
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets, recent: nil))
     }
 
     func testSessionRejectMarksRedAndBeeps() {
@@ -165,7 +169,7 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertTrue(down(s, .digit7))  // monitor 7 is not connected
         XCTAssertEqual(r.fb.beeps, 1)
         tap(s, .digit1)
-        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets))
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets, recent: nil))
     }
 
     func testSessionMonitorEnterFocusesMonitor() {
@@ -185,7 +189,7 @@ final class SessionControllerTests: XCTestCase {
         prefix(s)
         r.ax.focused = win(100, 100)
         tap(s, .digit0)
-        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.builtin, presets: ZonepadConfiguration.defaults.presets))
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.builtin, presets: ZonepadConfiguration.defaults.presets, recent: nil))
         tap(s, .digit2); tap(s, .digit2)
         XCTAssertEqual(w.setFrameCalls, [r.expected("3.2.2")])
     }
@@ -230,6 +234,7 @@ final class SessionControllerTests: XCTestCase {
         s.schedule = { queue.append($0) }  // effects run later (main); the cancel hop runs inline (tap thread)
         r.ax.focused = nil
         prefix(s); tap(s, .digit0)  // session 1 waits in the preset stage
+        tap(s, .escape)             // §16.10: back to the monitor numbers
         tap(s, .escape)             // ends session 1 on the tap thread
         prefix(s)                   // session 2 armed before main ran session 1's effects
         queue.forEach { $0() }
@@ -342,7 +347,80 @@ final class SessionControllerTests: XCTestCase {
         s.refreshDisplayCount()
         XCTAssertEqual(s.displayCount.value, 3)
         tap(s, .digit2)
-        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets))
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets, recent: nil))
+    }
+
+    // MARK: - recent split on tab (§16.9 ZP-38)
+
+    func testPresetsSceneMarksRecent() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w  // on mid
+        let presets = ZonepadConfiguration.defaults.presets
+        prefix(s); tap(s, .digit2)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: presets, recent: nil))
+        tap(s, .q); tap(s, .digit1)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.1")])
+        prefix(s); tap(s, .digit2)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: presets, recent: .q))
+        // another monitor without its own record: the last preset on any monitor
+        tap(s, .escape); tap(s, .digit1)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: presets, recent: .q))
+    }
+
+    func testTabAfterPlacementSelectsSamePreset() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w  // on mid
+        // place 2.q.12 with the merge gesture
+        prefix(s); tap(s, .digit2); tap(s, .q)
+        down(s, .digit1); down(s, .digit2); up(s, .digit1); up(s, .digit2)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.12")])
+        XCTAssertTrue(s.isIdle)
+        // prefix 2 tab → the zones of preset q on mid
+        let q = DefaultPresets.all[.q]!
+        prefix(s); tap(s, .digit2)
+        XCTAssertTrue(down(s, .tab)); up(s, .tab)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.mid, grid: q, frames: zoneFrames(FakeDisplays.mid, q),
+                                           lit: [], pending: [], rejected: []))
+        XCTAssertEqual(r.fb.beeps, 0)
+        // then the zone keys as usual
+        tap(s, .digit5)
+        XCTAssertEqual(w.setFrameCalls.last, r.expected("2.q.5"))
+
+        // move the window to builtin with preset w: `0` + tab now follows the window's monitor
+        prefix(s); tap(s, .digit3); tap(s, .w); tap(s, .digit1)
+        XCTAssertEqual(w.setFrameCalls.last, r.expected("3.w.1"))
+        let wGrid = DefaultPresets.all[.w]!
+        prefix(s); tap(s, .digit0)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.builtin, presets: ZonepadConfiguration.defaults.presets,
+                                             recent: .w))
+        tap(s, .tab)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.builtin, grid: wGrid,
+                                           frames: zoneFrames(FakeDisplays.builtin, wGrid), lit: [], pending: [], rejected: []))
+        tap(s, .escape); tap(s, .escape)  // zones → presets → numbers
+        // mid still remembers q
+        tap(s, .digit2); tap(s, .tab)
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.mid, grid: q, frames: zoneFrames(FakeDisplays.mid, q),
+                                           lit: [], pending: [], rejected: []))
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testPresetTabWithoutRecentBeeps() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        prefix(s); tap(s, .digit2)
+        XCTAssertTrue(down(s, .tab)); up(s, .tab)
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets,
+                                             recent: nil))
+    }
+
+    func testCLIPlacementCountsAsRecent() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        _ = r.service.place(.parse("1.e.1")!, window: w)  // e.g. `zonepad place 1.e.1`
+        prefix(s); tap(s, .digit1)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets,
+                                             recent: .e))
     }
 
     func testMachTimeToMillis() {

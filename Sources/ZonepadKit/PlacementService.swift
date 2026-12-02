@@ -15,6 +15,8 @@ public final class PlacementService {
     /// preview, so other moves (CLI `place`) land at once instead of taking the plate over for a ghost travel.
     public var plateReservedBySession = false
     private let immediate = ImmediateMover()
+    /// §16.9: preset of the latest placement per display; every successful `place` records into it.
+    public let recent = RecentPresets()
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
@@ -36,17 +38,20 @@ public final class PlacementService {
         mover.settleAll()  // a window still animating has a stale frame (CLI place, incl. --app)
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
         if window.isFullScreen { feedback.beep(); return .refusedFullScreen }
-        let target: Rect
+        let ordered = orderedDisplays()
+        let target: Rect, monitorIndex: Int
         do {
-            target = try PlacementPlanner.target(
-                for: address, displays: orderedDisplays(),
-                currentIndex: currentMonitorIndex(of: window), configuration: configuration).frame
+            (monitorIndex, target) = try PlacementPlanner.target(
+                for: address, displays: ordered,
+                currentIndex: MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered),
+                configuration: configuration)
         } catch {
             feedback.beep()
             return .failed(Self.message(for: error))
         }
         let resizable = window.isResizable
         (plateReservedBySession ? immediate : mover).move(window, to: target, from: current, visualFrom: visualFrom)
+        recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
         return resizable
             ? .placed(target)
             : .movedOnly(Rect(x: target.x, y: target.y, width: current.width, height: current.height))

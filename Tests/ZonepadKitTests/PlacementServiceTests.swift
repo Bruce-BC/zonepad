@@ -15,6 +15,33 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertTrue(w.setOriginCalls.isEmpty)
     }
 
+    /// §16.9: every successful placement records its preset for the display it landed on (by display id).
+    func testPlaceRecordsRecentPreset() {
+        let r = Rig(); let w = win(100, 100)  // on M (monitor 2 left to right)
+        let order = ["L", "M", "B"]
+        XCTAssertNil(r.service.recent.snapshot(orderedDisplayIDs: order).last)
+        XCTAssertEqual(r.service.place(.parse("2.q.1")!, window: w), .placed(r.expected("2.q.1")))
+        var s = r.service.recent.snapshot(orderedDisplayIDs: order)
+        XCTAssertEqual(s.byIndex, [2: .q]); XCTAssertEqual(s.last, .q)
+        // `0` records under the display the window is on
+        _ = r.service.place(.parse("0.3.1")!, window: w)
+        s = r.service.recent.snapshot(orderedDisplayIDs: order)
+        XCTAssertEqual(s.byIndex, [2: .three]); XCTAssertEqual(s.last, .three)
+        // a window that only moves (not resizable) counts as placed
+        let fixed = win(100, 100); fixed.isResizable = false
+        _ = r.service.place(.parse("3.e.2")!, window: fixed)
+        s = r.service.recent.snapshot(orderedDisplayIDs: order)
+        XCTAssertEqual(s.byIndex, [2: .three, 3: .e]); XCTAssertEqual(s.last, .e)
+        // failures record nothing
+        let full = win(100, 100); full.isFullScreen = true
+        _ = r.service.place(.parse("1.d.1")!, window: full)
+        _ = r.service.place(.parse("1.d.1")!, window: nil)
+        _ = r.service.place(.parse("7.d.1")!, window: w)
+        _ = r.service.place(.parse("1.d.13")!, window: w)
+        XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: order).byIndex, [2: .three, 3: .e])
+        XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: order).last, .e)
+    }
+
     func testFullScreenRefusedWithBeepAndNoMutation() {
         let r = Rig(); let w = win(100, 100); w.isFullScreen = true
         XCTAssertEqual(r.service.place(.parse("2.3.1")!, window: w), .refusedFullScreen)

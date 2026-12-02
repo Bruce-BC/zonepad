@@ -12,6 +12,36 @@ public final class DisplayCountCache: @unchecked Sendable {
     }
 }
 
+/// What the effect side knows about the running session, read by `handle()` on the input thread (spec §16).
+/// The effect side writes it: the current monitor once the target is captured at `.beginSession`, the recent
+/// presets (§16.9) at `.beginSession` and after each placement. Later v1.1 tasks extend it.
+public final class SessionContextCache: @unchecked Sendable {
+    public struct Values: Equatable, Sendable {
+        /// 1-based index of the monitor holding the captured window; nil before capture or without a window.
+        public var currentMonitor: Int?
+        public var recentPresets: [Int: PresetKey] = [:]
+        public var lastPreset: PresetKey?
+        public init() {}
+    }
+    private let lock = NSLock()
+    private var stored = Values()
+    public init() {}
+    public var value: Values {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+    /// Read-modify-write under one lock.
+    public func update(_ body: (inout Values) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        body(&stored)
+    }
+    public func context(monitorCount: Int) -> InputContext {
+        let v = value
+        return InputContext(monitorCount: monitorCount, currentMonitor: v.currentMonitor,
+                            recentPresets: v.recentPresets, lastPreset: v.lastPreset)
+    }
+}
+
 /// Runs the keyboard flow: `InputMachine` decides synchronously (swallow or pass), the resulting
 /// effects (AX, overlay, beeps) run through `schedule` so an event-tap callback never blocks on them.
 /// The target window is captured once at `.beginSession` and never re-queried during a session (§5.2).
@@ -29,6 +59,8 @@ public final class SessionController {
     public var schedule: (@escaping () -> Void) -> Void = { $0() }
     /// When set, `handle` reads the monitor count from here instead of querying `DisplayPort`.
     public let displayCount = DisplayCountCache()
+    /// Session context `handle` passes to the machine; written on the effect side.
+    public let context = SessionContextCache()
     /// Effect side (main in the app): runs each time a configuration takes effect, i.e. only while idle.
     public var configurationApplied: ((ZonepadConfiguration) -> Void)?
     /// Zone preview plate (§5.4 미리보기 판); nil = no plate (tests that do not look at it). Effect side.
@@ -67,8 +99,9 @@ public final class SessionController {
     @discardableResult
     public func handle(_ event: InputEvent) -> Bool {
         // monitor count only matters inside modal stages; idle keystrokes stay cheap
-        let count = machine.stage == .idle ? 0 : (displayCount.value ?? service.displays.displays().count)
-        let result = machine.handle(event, monitorCount: count)
+        let idle = machine.stage == .idle
+        let count = idle ? 0 : (displayCount.value ?? service.displays.displays().count)
+        let result = machine.handle(event, context: idle ? InputContext(monitorCount: 0) : context.context(monitorCount: count))
         if result.effects.contains(.beginSession) { sessionSerial += 1 }
         if !result.effects.isEmpty {
             let effects = result.effects
@@ -136,12 +169,17 @@ public final class SessionController {
                 targetGeometry = nil
                 scene = nil
                 if displayCount.value != nil { refreshDisplayCount() }
+                let current = target.flatMap { service.currentMonitorIndex(of: $0) }
+                context.update { $0.currentMonitor = current }
+                refreshRecentPresets()
             case .showObservation:
                 show(.observation(displays: service.orderedDisplays()))
             case .showPresets(let choice):
                 hidePlate(configuration)
                 guard let display = display(for: choice) else { abandon(session: serial); continue }
-                show(.presets(display: display, presets: configuration.presets))
+                // the tile marked `(tab)` is the preset the machine picks on tab (same rule, same context)
+                let recent = context.context(monitorCount: 0).recentPreset(for: choice, presets: configuration.presets)
+                show(.presets(display: display, presets: configuration.presets, recent: recent))
             case .showZones(let choice, let preset):
                 hidePlate(configuration)  // nothing pressed yet: session start, or right after a reject
                 guard let s = zonesScene(choice, preset, lit: [], pending: [], configuration: configuration) else {
@@ -166,6 +204,7 @@ public final class SessionController {
                 hidePlate(configuration)
                 service.plateReservedBySession = false  // the session's own move: the plate is free to travel
                 _ = service.place(address, window: target, visualFrom: visualFrom)
+                refreshRecentPresets()
             case .focusMonitor(let choice):
                 _ = service.focusMonitor(choice, from: target)
             case .focus(let direction):
@@ -182,7 +221,14 @@ public final class SessionController {
         }
     }
 
+    /// Effect side: copies the service's recent presets (§16.9), keyed by the current monitor order.
+    private func refreshRecentPresets() {
+        let snapshot = service.recent.snapshot(orderedDisplayIDs: service.orderedDisplays().map(\.id))
+        context.update { $0.recentPresets = snapshot.byIndex; $0.lastPreset = snapshot.last }
+    }
+
     private func endSession(configuration: ZonepadConfiguration) {
+        context.update { $0.currentMonitor = nil }  // the next session's window is not captured yet
         hidePlate(configuration)
         service.plateReservedBySession = false
         target = nil

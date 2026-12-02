@@ -328,7 +328,7 @@ final class AnimationCoordinatorTests: XCTestCase {
             OverlayPanelState(scene: s, displayID: d.id, displayFrame: d.frame)
         }
         XCTAssertEqual(state(.observation(displays: [display, other]), display), OverlayPanelState(stage: .observation, hole: nil))
-        let presets = OverlayScene.presets(display: display, presets: ZonepadConfiguration.defaults.presets)
+        let presets = OverlayScene.presets(display: display, presets: ZonepadConfiguration.defaults.presets, recent: nil)
         XCTAssertEqual(state(presets, display), OverlayPanelState(stage: .presets, hole: full))
         XCTAssertEqual(state(presets, other), OverlayPanelState(stage: .presets, hole: nil))
         XCTAssertEqual(state(zonesScene(lit: []), display), OverlayPanelState(stage: .zones, hole: full))
@@ -374,7 +374,7 @@ final class AnimationCoordinatorTests: XCTestCase {
         let delay = OverlayDelay { _, work in works.append(work); return { cancels += 1 } }
         var rendered: [OverlayScene] = []
         delay.request(.observation(displays: [display]), delayMs: 300, showNow: false) { rendered.append($0) }
-        delay.request(.presets(display: display, presets: [:]), delayMs: 300, showNow: false) { rendered.append($0) }
+        delay.request(.presets(display: display, presets: [:], recent: nil), delayMs: 300, showNow: false) { rendered.append($0) }
         XCTAssertEqual(works.count, 1, "one pending timer")
         delay.cancel()  // session ended (hide) before the delay elapsed
         works.forEach { $0() }
@@ -387,7 +387,7 @@ final class AnimationCoordinatorTests: XCTestCase {
         let delay = OverlayDelay { _, work in works.append(work); return {} }
         var rendered: [OverlayScene] = []
         delay.request(.observation(displays: [display]), delayMs: 300, showNow: false) { rendered.append($0) }
-        let presets = OverlayScene.presets(display: display, presets: [:])
+        let presets = OverlayScene.presets(display: display, presets: [:], recent: nil)
         delay.request(presets, delayMs: 300, showNow: false) { rendered.append($0) }
         works.forEach { $0() }
         XCTAssertEqual(rendered, [presets])

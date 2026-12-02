@@ -27,11 +27,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var outlineWidthPercent: Double = 0.5
     /// §16.6a: opacity of the overlay numbers and labels (`[overlay] label_alpha`, 0.3...1) so they blend in.
     public var labelAlpha: Double = 0.85
-    /// §16.3: `[favorites] list`, in file order; the effect side filters and merges them with the auto list.
+    /// §16.3: `[favorites] list`, in file order; the effect side filters them (automatic favourites were dropped).
     public var favorites: [ZoneAddress]
-    public var favoritesAuto: Bool
-    /// Valid 1–9.
-    public var favoritesAutoCount: Int
     /// §16.6: lock zones overlapping windows zonepad placed.
     public var pinningEnabled: Bool
 
@@ -63,8 +60,6 @@ public struct ZonepadConfiguration: Equatable, Sendable {
         presets: DefaultPresets.all,
         showOnPrefix: true,
         favorites: [],
-        favoritesAuto: true,
-        favoritesAutoCount: 5,
         pinningEnabled: true
     )
 }
@@ -126,12 +121,8 @@ private struct RawOverlay: Decodable {
     }
 }
 
-private struct RawFavorites: Decodable {
-    var list: [String]?
-    var auto: Bool?
-    var autoCount: Int?
-    enum CodingKeys: String, CodingKey { case list, auto; case autoCount = "auto_count" }
-}
+/// `auto` / `auto_count` (§16.3, dropped) are unknown keys now and are ignored like any other unknown key.
+private struct RawFavorites: Decodable { var list: [String]? }
 
 private struct RawPinning: Decodable { var enabled: Bool? }
 
@@ -312,11 +303,6 @@ public struct ConfigurationLoader {
                     addresses.append(a)
                 }
                 c.favorites = addresses
-            }
-            if let b = f.auto { c.favoritesAuto = b }
-            if let n = f.autoCount {
-                guard (1...9).contains(n) else { throw err("favorites.auto_count must be within 1...9", "favorites", "auto_count") }
-                c.favoritesAutoCount = n
             }
         }
 

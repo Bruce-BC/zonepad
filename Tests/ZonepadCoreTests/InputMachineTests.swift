@@ -190,12 +190,12 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(up(.digit1, 50)), placed([1], preset: .two))
     }
 
-    func testEscapeWhileHoldingCancels() {
+    func testEscapeWhileHoldingStepsBack() {  // §16.10: esc steps back one stage (was: cancel)
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.escape, 20)), [.endSession(.cancelled)])
-        XCTAssertEqual(m.stage, .idle)
-        XCTAssertNil(m.deadline)
+        XCTAssertEqual(fx(down(.escape, 20)), [.showPresets(.index(2))])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(m.deadline, 20 + 3000)
         let r = send(up(.digit1, 30))
         XCTAssertTrue(r.swallow)
         XCTAssertEqual(r.effects, [])
@@ -207,20 +207,31 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.delete, 10)), [.showPresets(.index(2))])
         XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
         XCTAssertEqual(m.deadline, 10 + 3000)
-        let toArmed = send(down(.delete, 20))
-        XCTAssertTrue(toArmed.swallow)
-        XCTAssertEqual(toArmed.effects, [.hideOverlay])
-        XCTAssertEqual(m.stage, .armed)
+        // §16.10: the preset screen steps back to the monitor numbers (was: hidden armed stage)
+        let toNumbers = send(down(.delete, 20))
+        XCTAssertTrue(toNumbers.swallow)
+        XCTAssertEqual(toNumbers.effects, [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 20 + 3000)
         XCTAssertEqual(fx(down(.delete, 30)), [.endSession(.cancelled)])
         XCTAssertEqual(m.stage, .idle)
     }
 
-    func testBackspaceFromObservationReturnsToArmed() {
+    func testBackspaceFromObservationEndsSession() {  // §16.10 (was: back to the hidden armed stage)
         send(down(.tab, 0, .option))
         send(down(.tab, 10, .option))
-        XCTAssertEqual(fx(down(.delete, 20)), [.hideOverlay])
+        XCTAssertEqual(fx(down(.delete, 20)), [.endSession(.cancelled)])
+        XCTAssertEqual(m.stage, .idle)
+        XCTAssertNil(m.deadline)
+        // silent armed (show_on_prefix = false): the numbers step back to the end, never to the hidden stage
+        legacy()
+        send(down(.tab, 100, .option))
+        send(down(.tab, 110, .option))
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(fx(down(.delete, 120)), [.endSession(.cancelled)])
+        send(down(.tab, 200, .option))
         XCTAssertEqual(m.stage, .armed)
-        XCTAssertEqual(m.deadline, 20 + 3000)
+        XCTAssertEqual(fx(down(.escape, 210)), [.endSession(.cancelled)])
     }
 
     func testBackspaceWhileHoldingZoneDropsGesture() {
@@ -635,31 +646,202 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.escape, 60)), [.endSession(.cancelled)])
     }
 
-    func testPresetStageTabMovesMonitor() {
+    // MARK: - recent split on tab (§16.9 ZP-38)
+
+    func testPresetTabPicksRecentForThatMonitor() {
+        ctx.recentPresets = [2: .q]
+        ctx.lastPreset = .w
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        let r = send(down(.tab, 20))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.showZones(.index(2), .q)])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .q))
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        // the zone stage then runs as after the preset key
+        XCTAssertEqual(fx(down(.digit1, 30)), pv([1], preset: .q))
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1], preset: .q))
+    }
+
+    func testPresetTabFallsBackToLastPreset() {
+        ctx.recentPresets = [1: .q]
+        ctx.lastPreset = .w
         send(down(.tab, 0, .option))
         send(down(.digit3, 10))
-        XCTAssertEqual(fx(down(.tab, 20)), [.showPresets(.index(1))])
-        XCTAssertEqual(m.stage, .choosingPreset(.index(1)))
-        XCTAssertEqual(m.deadline, 20 + 3000)
-        XCTAssertEqual(fx(down(.tab, 30, .shift)), [.showPresets(.index(3))])
-        XCTAssertEqual(fx(down(.tab, 40, [.option, .shift])), [.showPresets(.index(2))])
-        XCTAssertEqual(fx(down(.escape, 50)), [.endSession(.cancelled)])
+        XCTAssertEqual(fx(down(.tab, 20)), [.showZones(.index(3), .w)])
+        XCTAssertEqual(m.stage, .choosingZones(.index(3), .w))
+    }
 
-        ctx.currentMonitor = 2
+    func testPresetTabCurrentMonitorUsesCurrentIndex() {
+        ctx.recentPresets = [1: .q, 3: .e]
+        ctx.lastPreset = .q
+        ctx.currentMonitor = 3
+        send(down(.tab, 0, .option))
+        send(down(.digit0, 10))
+        XCTAssertEqual(fx(down(.tab, 20)), [.showZones(.current, .e)])
+        XCTAssertEqual(m.stage, .choosingZones(.current, .e))
+        // current monitor unknown: the last preset on any monitor
+        ctx.currentMonitor = nil
+        send(down(.escape, 30)); send(down(.escape, 40)); send(down(.escape, 50))
+        XCTAssertEqual(m.stage, .idle)
         send(down(.tab, 100, .option))
         send(down(.digit0, 110))
-        XCTAssertEqual(fx(down(.tab, 120)), [.showPresets(.index(3))])
-        send(down(.escape, 130))
+        XCTAssertEqual(fx(down(.tab, 120)), [.showZones(.current, .q)])
+    }
 
-        ctx.currentMonitor = nil
-        send(down(.tab, 200, .option))
-        send(down(.digit0, 210))
-        XCTAssertEqual(fx(down(.tab, 220)), [.showPresets(.index(2))])
-        send(down(.escape, 230))
+    func testPresetTabWithoutRecentRejects() {
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        let r = send(down(.tab, 20))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.reject(.noRecentPreset)])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(m.deadline, 10 + 3000, "a reject does not renew the deadline")
+        // shift+tab has no meaning on the preset screen, even with a recent preset
+        ctx.recentPresets = [2: .q]
+        for mods: Modifiers in [.shift, [.option, .shift]] {
+            let b = send(down(.tab, 30, mods))
+            XCTAssertTrue(b.swallow)
+            XCTAssertEqual(b.effects, [.reject(.unexpectedKey)])
+            XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        }
+    }
 
-        send(down(.tab, 300, .option))
-        send(down(.digit0, 310))
-        XCTAssertEqual(fx(down(.tab, 320, .shift)), [.showPresets(.index(3))])  // from 1 backwards wraps
+    func testPresetTabIgnoresPresetMissingFromConfig() {
+        var c = ZonepadConfiguration.defaults
+        c.presets[.q] = nil
+        m = InputMachine(configuration: c)
+        ctx.recentPresets = [2: .q]
+        ctx.lastPreset = .w
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        XCTAssertEqual(fx(down(.tab, 20)), [.reject(.noRecentPreset)])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        // the shared resolution rule (also used for the highlighted tile)
+        XCTAssertNil(ctx.recentPreset(for: .index(2), presets: c.presets))
+        XCTAssertEqual(ctx.recentPreset(for: .index(1), presets: c.presets), .w)
+        XCTAssertEqual(ctx.recentPreset(for: .index(2), presets: ZonepadConfiguration.defaults.presets), .q)
+        XCTAssertNil(InputContext(monitorCount: 3).recentPreset(for: .current, presets: c.presets))
+    }
+
+    // MARK: - esc / delete step back one stage (§16.10 ZP-39)
+
+    func testEscapeInPresetScreenReturnsToMonitorNumbers() {
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        let r = send(down(.escape, 20))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        // the session continues: another number
+        XCTAssertEqual(fx(down(.digit3, 30)), [.showPresets(.index(3))])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(3)))
+    }
+
+    func testDeleteInPresetScreenReturnsToMonitorNumbers() {
+        send(down(.tab, 0, .option))
+        send(down(.digit0, 10))
+        let r = send(down(.delete, 20))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        XCTAssertEqual(fx(down(.digit1, 30)), [.showPresets(.index(1))])
+    }
+
+    func testEscapeOrDeleteInObservationEndsSession() {
+        for (i, key) in [PhysicalKey.escape, .delete].enumerated() {
+            let t = 1000 * i
+            send(down(.tab, t, .option))
+            XCTAssertEqual(m.stage, .observing, key.name)
+            let r = send(down(key, t + 10))
+            XCTAssertTrue(r.swallow, key.name)
+            XCTAssertEqual(r.effects, [.endSession(.cancelled)], key.name)
+            XCTAssertEqual(m.stage, .idle, key.name)
+            XCTAssertNil(m.deadline, key.name)
+            XCTAssertTrue(send(up(key, t + 20)).swallow, key.name)
+        }
+    }
+
+    func testZoneStageEscapeReturnsToPresets() {
+        enterZones()
+        let r = send(down(.escape, 10))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.showPresets(.index(2))])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(m.deadline, 10 + 3000)
+        send(up(.escape, 15))
+        // mid-gesture: the anchor is held, esc drops the gesture; the later keyUps are swallowed with no effect
+        send(down(.digit3, 20))
+        XCTAssertEqual(fx(down(.digit1, 30)), pv([1]))
+        XCTAssertEqual(fx(down(.digit2, 40)), pv([1, 2]))
+        XCTAssertNil(m.deadline)
+        XCTAssertEqual(fx(down(.escape, 50)), [.showPresets(.index(2))])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(m.deadline, 50 + 3000)
+        for (k, t) in [(PhysicalKey.digit1, 60), (.digit2, 70)] {
+            let u = send(up(k, t))
+            XCTAssertTrue(u.swallow, k.name)
+            XCTAssertEqual(u.effects, [], k.name)
+        }
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        // tab cursor dropped too
+        send(down(.digit3, 80))
+        XCTAssertEqual(fx(down(.tab, 90)), pv([1]))
+        XCTAssertEqual(fx(down(.escape, 100)), [.showPresets(.index(2))])
+        send(down(.digit3, 110))
+        XCTAssertEqual(fx(down(.returnKey, 120)), [.reject(.unexpectedKey)], "no cursor survives the step back")
+        // the chain back to the end
+        XCTAssertEqual(fx(down(.escape, 130)), [.showPresets(.index(2))])
+        XCTAssertEqual(fx(down(.escape, 140)), [.showObservation])
+        XCTAssertEqual(fx(down(.escape, 150)), [.endSession(.cancelled)])
+    }
+
+    func testEscapeInFavoriteCycleReturnsToMonitorNumbers() {
+        ctx.favorites = [fav1, fav2]
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.previewFavorite(index: 0, fav1)])
+        let r = send(down(.escape, 20, .option))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        // releasing alt afterwards places nothing
+        XCTAssertEqual(fx(.modifiers([], at: 30)), [])
+        XCTAssertEqual(m.stage, .observing)
+    }
+
+    func testSilentArmedEscapeInPresetsReturnsToObservation() {
+        legacy()
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(m.stage, .armed)
+        send(down(.digit2, 10))
+        XCTAssertEqual(fx(down(.escape, 20)), [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        // delete steps back the same way; from the numbers the session ends
+        send(down(.digit2, 30))
+        XCTAssertEqual(fx(down(.delete, 40)), [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(fx(down(.escape, 50)), [.endSession(.cancelled)])
+    }
+
+    func testHeldAltCycleDoesNotTimeOut() {
+        ctx.favorites = [fav1, fav2]
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.previewFavorite(index: 0, fav1)])
+        XCTAssertNil(m.deadline)
+        XCTAssertEqual(fx(down(.tab, 20, .option)), [.previewFavorite(index: 1, fav2)])
+        XCTAssertNil(m.deadline)
+        XCTAssertEqual(send(.tick(at: 10_020)), InputResult(swallow: false, effects: []))
+        XCTAssertEqual(m.stage, .cyclingFavorites(index: 1))
+        XCTAssertEqual(fx(.modifiers([], at: 10_030)), [.place(fav2), .endSession(.placed)])
+        // a digit leaves the cycle: the preset stage times out again
+        send(down(.tab, 20_000, .option))
+        send(down(.tab, 20_010, .option))
+        send(down(.digit2, 20_020))
+        XCTAssertEqual(m.deadline, 20_020 + 3000)
     }
 
     func testZoneStageTabCursorSkipsLocked() {

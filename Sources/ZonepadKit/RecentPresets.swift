@@ -1,0 +1,30 @@
+import Foundation
+import ZonepadCore
+
+/// Preset of the latest placement on each display, by display id (spec §16.9 ZP-38): what tab picks on the
+/// preset screen. In memory only (emptied on restart), no counting. Written on main by `PlacementService`,
+/// read wherever a session context is built, hence the lock.
+public final class RecentPresets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var byDisplay: [String: PresetKey] = [:]
+    private var last: PresetKey?
+
+    public init() {}
+
+    public func record(preset: PresetKey, displayID: String) {
+        lock.lock(); defer { lock.unlock() }
+        byDisplay[displayID] = preset
+        last = preset
+    }
+
+    /// Records keyed by 1-based index in `orderedDisplayIDs` (displays not listed drop out), plus the latest
+    /// preset on any display.
+    public func snapshot(orderedDisplayIDs: [String]) -> (byIndex: [Int: PresetKey], last: PresetKey?) {
+        lock.lock(); defer { lock.unlock() }
+        var byIndex: [Int: PresetKey] = [:]
+        for (i, id) in orderedDisplayIDs.enumerated() {
+            if let p = byDisplay[id] { byIndex[i + 1] = p }
+        }
+        return (byIndex, last)
+    }
+}

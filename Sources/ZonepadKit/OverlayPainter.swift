@@ -78,9 +78,9 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             if let i = displays.firstIndex(where: { $0.id == displayID }) {
                 label("\(i + 1)", in: bounds, size: min(bounds.width, bounds.height) * 0.25)
             }
-        case .presets(let display, let presets):
+        case .presets(let display, let presets, let recent):
             guard display.id == displayID else { return }
-            drawPresetCard(presets)
+            drawPresetCard(presets, recent: recent)
         case .zones(let display, let grid, let frames, _, let pending, let rejected):
             guard display.id == displayID else { return }
             for zone in grid.zones {
@@ -134,17 +134,26 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         ctx?.restoreGState()
     }
 
-    /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display.
-    private func drawPresetCard(_ presets: [PresetKey: PresetGrid]) {
+    /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display. The `recent`
+    /// tile (§16.9: what tab picks) gets a lighter background, a 2 pt solid border in the label white and `(tab)`
+    /// centred in the gap just under it, inside the card.
+    private func drawPresetCard(_ presets: [PresetKey: PresetGrid], recent: PresetKey?) {
         let side = min(bounds.width, bounds.height) * 0.45
-        let card = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
+        let pad = side * 0.04, tile = (side - pad * 4) / 3
+        // one extra pad at the bottom keeps a bottom-row `(tab)` inside the card
+        let card = CGRect(x: bounds.midX - side / 2, y: bounds.midY - (side + pad) / 2, width: side, height: side + pad)
         NSColor(white: 0, alpha: style.cardAlpha).setFill()
         NSBezierPath(roundedRect: card, xRadius: 18, yRadius: 18).fill()
-        let pad = side * 0.04, tile = (side - pad * 4) / 3
         for (i, key) in PresetKey.allCases.enumerated() {
             let t = CGRect(x: card.minX + pad + Double(i % 3) * (tile + pad),
                            y: card.minY + pad + Double(i / 3) * (tile + pad), width: tile, height: tile)
             let mini = t.insetBy(dx: tile * 0.08, dy: tile * 0.14)
+            if key == recent, presets[key] != nil {
+                NSColor(white: 1, alpha: 0.12).setFill()
+                NSBezierPath(rect: t).fill()
+                stroke(t, color: NSColor(white: style.labelWhite, alpha: 1), width: 2 * style.borderScale)
+                label("(tab)", in: CGRect(x: t.minX, y: t.maxY, width: t.width, height: pad), size: tile * 0.14)
+            }
             if let grid = presets[key] {
                 let usable = Rect(x: mini.minX, y: mini.minY, width: mini.width, height: mini.height)
                 for zone in grid.zones {

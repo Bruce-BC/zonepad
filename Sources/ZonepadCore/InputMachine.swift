@@ -29,8 +29,27 @@ public struct InputContext: Equatable, Sendable {
     public var locked: Set<Int>
     /// 1-based index of the monitor holding the target window, if known.
     public var currentMonitor: Int?
-    public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil) {
+    /// §16.9: preset of the latest placement on each monitor, by 1-based monitor index.
+    public var recentPresets: [Int: PresetKey]
+    /// §16.9: preset of the latest placement on any monitor.
+    public var lastPreset: PresetKey?
+    public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
+                recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil) {
         self.monitorCount = monitorCount; self.favorites = favorites; self.locked = locked; self.currentMonitor = currentMonitor
+        self.recentPresets = recentPresets; self.lastPreset = lastPreset
+    }
+
+    /// §16.9: the preset tab picks on the preset screen of `choice` (also the tile marked `(tab)`): that monitor's
+    /// latest preset (`0` = the target window's monitor), else the latest on any monitor; nil when there is none
+    /// or it is not in `presets`.
+    public func recentPreset(for choice: MonitorChoice, presets: [PresetKey: PresetGrid]) -> PresetKey? {
+        let index: Int?
+        switch choice {
+        case .index(let n): index = n
+        case .current: index = currentMonitor
+        }
+        guard let preset = index.flatMap({ recentPresets[$0] }) ?? lastPreset, presets[preset] != nil else { return nil }
+        return preset
     }
 }
 
@@ -55,6 +74,8 @@ public enum RejectReason: Equatable, Sendable {
     case noFavorites
     case zoneLocked(Int)
     case noFreeZone
+    /// §16.9: tab on the preset screen with no recent preset for that monitor.
+    case noRecentPreset
 }
 
 public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
@@ -64,7 +85,8 @@ public enum InputEffect: Equatable, Sendable {
     case showObservation
     case showPresets(MonitorChoice)
     case showZones(MonitorChoice, PresetKey)
-    /// Back to armed: the session continues but nothing is shown.
+    /// Back to armed: the session continues but nothing is shown. Not emitted since §16.10 (back from the
+    /// monitor numbers ends the session); kept so existing effect handlers still compile.
     case hideOverlay
     case preview(MonitorChoice, PresetKey, zones: Set<Int>, pending: Set<Int>)
     case reject(RejectReason)
@@ -193,20 +215,14 @@ public struct InputMachine: Sendable {
     private mutating func modalKeyDown(_ stroke: KeyStroke, at t: Millis, context: InputContext) -> [InputEffect] {
         let key = stroke.key
         let backwards = stroke.modifiers.contains(.shift)
-        if stage == .hinting {
-            // esc here steps back instead of cancelling (§16.4)
-            if key == .escape || key == .delete {
-                enter(.observing, at: t)
-                return [.showObservation]
-            }
+        // §16.10: esc and delete both step back one stage
+        if key == .escape || key == .delete { return back(at: t) }
+        switch stage {
+        case .idle:
+            return []
+        case .hinting:
             guard let i = HintLabels.index(of: key) else { return [.reject(.unexpectedKey)] }
             return [.focusHint(index: i)] + end(.focusedWindow)
-        }
-        if key == .escape { return end(.cancelled) }
-        if key == .delete { return back(at: t) }
-        switch stage {
-        case .idle, .hinting:
-            return []
         case .armed:
             if key == configuration.prefix.key {
                 enter(.observing, at: t)
@@ -237,7 +253,7 @@ public struct InputMachine: Sendable {
             if key == .returnKey { return commitFavorite(index, at: t, context: context) }
             return monitorKey(key, at: t, context: context)  // a digit drops the cycle for the 4-step flow
         case .choosingPreset(let monitor):
-            if key == .tab { return nextMonitor(from: monitor, backwards: backwards, at: t, context: context) }
+            if key == .tab { return recentPresetTab(monitor, backwards: backwards, at: t, context: context) }
             if key == .returnKey {
                 return [.focusMonitor(monitor)] + end(.focusedMonitor)
             }
@@ -315,18 +331,15 @@ public struct InputMachine: Sendable {
 
     // MARK: - tab in the preset and zone stages (§16.5)
 
-    private mutating func nextMonitor(from monitor: MonitorChoice, backwards: Bool, at t: Millis, context: InputContext) -> [InputEffect] {
-        let count = context.monitorCount
-        guard count >= 1 else { return [.reject(.unexpectedKey)] }
-        let from: Int
-        switch monitor {
-        case .index(let n): from = n
-        case .current: from = context.currentMonitor ?? 1
+    /// §16.9: tab picks the monitor's most recent preset; shift+tab has no meaning here.
+    private mutating func recentPresetTab(_ monitor: MonitorChoice, backwards: Bool, at t: Millis,
+                                          context: InputContext) -> [InputEffect] {
+        guard !backwards else { return [.reject(.unexpectedKey)] }
+        guard let preset = context.recentPreset(for: monitor, presets: configuration.presets) else {
+            return [.reject(.noRecentPreset)]
         }
-        let start = min(max(from, 1), count)
-        let next = backwards ? (start - 2 + count) % count + 1 : start % count + 1
-        enter(.choosingPreset(.index(next)), at: t)
-        return [.showPresets(.index(next))]
+        enter(.choosingZones(monitor, preset), at: t)
+        return [.showZones(monitor, preset)]
     }
 
     private mutating func moveZoneCursor(backwards: Bool, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
@@ -345,14 +358,13 @@ public struct InputMachine: Sendable {
         return [.preview(monitor, preset, zones: [next], pending: [])]
     }
 
+    /// §16.10: one stage back; the monitor numbers (and the silent armed stage) are the first stage, so the
+    /// session ends there instead of hiding while it keeps swallowing keys.
     private mutating func back(at t: Millis) -> [InputEffect] {
         switch stage {
-        case .idle, .armed:
+        case .idle, .armed, .observing:
             return end(.cancelled)
-        case .observing, .choosingPreset:
-            enter(.armed, at: t)
-            return [.hideOverlay]
-        case .cyclingFavorites, .hinting:
+        case .choosingPreset, .cyclingFavorites, .hinting:
             enter(.observing, at: t)
             return [.showObservation]
         case .choosingZones(let monitor, _):
@@ -365,7 +377,12 @@ public struct InputMachine: Sendable {
         stage = next
         gesture = ZoneGesture()
         zoneCursor = nil
-        deadline = t + configuration.modalTimeoutMs
+        // §16.10: no timeout while a cycle waits for the prefix modifiers' release (they are held: releasing commits)
+        if case .cyclingFavorites = next, commitOnRelease {
+            deadline = nil
+        } else {
+            deadline = t + configuration.modalTimeoutMs
+        }
     }
 
     private mutating func end(_ reason: EndReason) -> [InputEffect] {
