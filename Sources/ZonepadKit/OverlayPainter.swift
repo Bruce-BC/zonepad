@@ -191,11 +191,16 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         case .presets(let display, let presets, let recent, let cursor):
             guard display.id == displayID else { return }
             drawPresetCard(presets, recent: recent, cursor: cursor)
-        case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption):
+        case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption, let deck):
             guard display.id == displayID else { return }
             for (zone, text) in ZoneLabelStyle.labels(grid) {
                 guard let f = frames[zone] else { continue }
                 let r = local(f)
+                if let deck, deck.filled.contains(zone) {
+                    // §17.8: filled in this batch (a pinned zone of the batch looks the same) — dimmer, the app icon small
+                    DeckPainter.drawFilled(r, text: text, icon: deck.filledIcons[zone], style: style)
+                    continue
+                }
                 if locked.contains(zone) {
                     // §16.6: a pinned window holds it — dimmer than the rest, a lock instead of the number
                     NSColor(white: 0, alpha: LockedZoneStyle.dim(base: style.dim)).setFill()
@@ -214,6 +219,9 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 label(text, in: r, size: (min(r.width, r.height) * 0.3).clamped(to: 18...160))
             }
             if let caption { drawCaption(caption) }
+            if let deck, deck.more > 0, let badge = deck.badge {
+                DeckPainter.drawMore(DeckLayout.badgeText(more: deck.more), in: local(badge), style: style)
+            }
         case .hints(let marks):
             let size = HintBadgeStyle.side(display: bounds)
             for mark in marks {
@@ -345,13 +353,51 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     }
 }
 
+/// §17.8 batch deck drawing on the content layer (the cards themselves are `PickerCardLayer`s): filled zones and
+/// the `+N` pill. Isolated so the deck can be restyled (Stage Manager look) without touching the geometry.
+enum DeckPainter {
+    /// A zone filled in this batch: heavier dim, the placed window's app icon small in the middle, the zone key
+    /// faint above it (still a key with `allow_same_zone`).
+    static func drawFilled(_ r: CGRect, text: String, icon: CGImage?, style: OverlayStyle) {
+        NSColor(white: 0, alpha: LockedZoneStyle.dim(base: style.dim)).setFill()
+        NSBezierPath(rect: r).fill()
+        let border = NSBezierPath(rect: r.insetBy(dx: style.borderScale / 2, dy: style.borderScale / 2))
+        border.lineWidth = style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.3).setStroke()
+        border.stroke()
+        let side = iconSide(zone: r)
+        let labelSize = (min(r.width, r.height) * 0.12).clamped(to: 14...40)
+        let iconRect = CGRect(x: r.midX - side / 2, y: r.midY - side / 2 + labelSize * 0.6, width: side, height: side)
+        if let icon {
+            NSImage(cgImage: icon, size: .zero).draw(in: iconRect, from: .zero, operation: .sourceOver,
+                                                     fraction: 0.9 * style.labelAlpha, respectFlipped: true, hints: nil)
+        }
+        let labelRect = CGRect(x: r.minX, y: (icon == nil ? r.midY : iconRect.minY - labelSize * 0.9) - labelSize / 2 - labelSize * 0.1,
+                               width: r.width, height: labelSize * 1.2)
+        LabelPainter.draw(text, in: labelRect, size: labelSize, alpha: 0.4, style: style)
+    }
+
+    static func iconSide(zone r: CGRect) -> Double { (min(r.width, r.height) * 0.14).clamped(to: 24...48) }
+
+    /// The `+N` pill under the deck: dark capsule, thin light border, label white.
+    static func drawMore(_ text: String, in r: CGRect, style: OverlayStyle) {
+        let pill = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
+        pill.fill()
+        pill.lineWidth = 0.75 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.45 * style.labelAlpha).setStroke()
+        pill.stroke()
+        LabelPainter.draw(text, in: r, size: r.height * 0.6, style: style)
+    }
+}
+
 /// Window picker card (§17.3): rounded 12 pt dark translucent card (`cardAlpha`), the window preview behind when
 /// there is one, the app icon (64 pt, smaller on small cards) centred above a one-line title truncated at its end,
 /// the label badge at the card's top centre; a card without a label is drawn at 0.4 alpha.
 enum PickerCardStyle {
     static let corner = 12.0
     static let iconSide = 64.0
-    static let unlabeledAlpha = 0.4
+    static let unlabeledAlpha = PickerCardView.unlabeledAlpha
     static let inset = 10.0
 
     static func iconSide(card r: CGRect) -> Double { min(iconSide, r.height * 0.4, r.width * 0.5) }
@@ -369,9 +415,9 @@ enum PickerCardStyle {
         let titleRect: CGRect
         let iconRect: CGRect
         if hasPreview {
+            // Task 5 review: the full-size icon (64 pt) with the title at the bottom, both over a dark strip
             titleRect = CGRect(x: r.minX + inset, y: r.maxY - inset - titleHeight, width: r.width - 2 * inset, height: titleHeight)
-            let side = icon * 0.75
-            iconRect = CGRect(x: r.midX - side / 2, y: titleRect.minY - spacing - side, width: side, height: side)
+            iconRect = CGRect(x: r.midX - icon / 2, y: titleRect.minY - spacing - icon, width: icon, height: icon)
         } else {
             let block = icon + spacing + titleHeight
             let top = max(r.midY - block / 2, badgeRect(card: r).maxY + 4)
@@ -384,7 +430,11 @@ enum PickerCardStyle {
     /// Draws `card` into `r` (flipped NSGraphicsContext, card-local).
     static func draw(_ card: PickerCardView, in r: CGRect, style: OverlayStyle) {
         let shape = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: corner, yRadius: corner)
-        NSColor(white: 0, alpha: style.cardAlpha).setFill()
+        if card.solid {
+            NSColor(white: 0.12, alpha: 0.94).setFill()  // §17.8 deck: the cards behind must not show through
+        } else {
+            NSColor(white: 0, alpha: style.cardAlpha).setFill()
+        }
         shape.fill()
         let titleFont = NSFont.systemFont(ofSize: titleSize(card: r), weight: .medium)
         let titleHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading) + 2
@@ -394,15 +444,24 @@ enum PickerCardStyle {
             shape.addClip()
             NSImage(cgImage: preview, size: .zero).draw(in: r, from: .zero, operation: .sourceOver, fraction: 1,
                                                         respectFlipped: true, hints: nil)
-            // dark strip under the title so it reads over any window content
-            NSColor(white: 0, alpha: 0.55).setFill()
-            NSBezierPath(rect: CGRect(x: r.minX, y: parts.title.minY - inset / 2, width: r.width,
-                                      height: r.maxY - parts.title.minY + inset / 2)).fill()
+            // dark strip under the icon and the title so both read over any window content (bright pages included)
+            let top = parts.icon.minY - inset / 2
+            NSColor(white: 0, alpha: 0.6).setFill()
+            NSBezierPath(rect: CGRect(x: r.minX, y: top, width: r.width, height: r.maxY - top)).fill()
             NSGraphicsContext.restoreGraphicsState()
         }
-        shape.lineWidth = 1 * style.borderScale
-        NSColor(white: style.labelWhite, alpha: 0.28 * style.labelAlpha).setStroke()
-        shape.stroke()
+        if card.highlighted {
+            // §17.8: a picked card / the deck's head — the cursor ring's family (§16.13), a bright heavier border
+            let w = 3 * style.borderScale
+            let ring = NSBezierPath(roundedRect: r.insetBy(dx: w / 2, dy: w / 2), xRadius: corner, yRadius: corner)
+            ring.lineWidth = w
+            NSColor(white: style.labelWhite, alpha: 0.95 * style.labelAlpha).setStroke()
+            ring.stroke()
+        } else {
+            shape.lineWidth = 1 * style.borderScale
+            NSColor(white: style.labelWhite, alpha: 0.28 * style.labelAlpha).setStroke()
+            shape.stroke()
+        }
         if let icon = card.icon {
             NSImage(cgImage: icon, size: .zero).draw(in: parts.icon, from: .zero, operation: .sourceOver, fraction: 1,
                                                      respectFlipped: true, hints: nil)
@@ -412,6 +471,27 @@ enum PickerCardStyle {
             let b = badgeRect(card: r)
             LabelPainter.badge(label, center: CGPoint(x: b.midX, y: b.midY), side: b.width, style: style)
         }
+        if let order = card.order { drawOrder(order, in: orderRect(card: r), style: style) }
+    }
+
+    /// §17.8 selection order badge: a circle at the card's top right corner, inside the card.
+    static func orderRect(card r: CGRect) -> CGRect {
+        let side = badgeSide(card: r) * 0.8
+        let m = min(inset, r.height * 0.06)
+        return CGRect(x: r.maxX - m - side, y: r.minY + m, width: side, height: side)
+    }
+
+    /// A bright circle (label white) with the number in dark gray: reads as "picked", unlike the dark label badge.
+    private static func drawOrder(_ n: Int, in r: CGRect, style: OverlayStyle) {
+        let circle = NSBezierPath(ovalIn: r)
+        NSColor(white: style.labelWhite, alpha: 0.95 * style.labelAlpha).setFill()
+        circle.fill()
+        let text = NSAttributedString(string: "\(n)", attributes: [
+            .font: NSFont.systemFont(ofSize: r.height * 0.56, weight: .bold),
+            .foregroundColor: NSColor(white: 0.12, alpha: 1),
+        ])
+        let size = text.size()
+        text.draw(at: CGPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2))
     }
 
     /// One line, centred, truncated at the end, label white at `label_alpha` with a soft shadow.

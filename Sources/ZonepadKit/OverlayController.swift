@@ -180,9 +180,15 @@ final class OverlayHostView: NSView {
         dim.path = toPath
         content.setNeedsDisplay()
         cards.frame = root.bounds
-        let springs = syncCards(scene: scene, displayFrame: displayFrame, style: style, scale: scale)
+        // Task 5 review: a panel that appears again starts without old cards, so they spring from their windows
+        if appearing { removeAllCards() }
+        let changes = syncCards(scene: scene, displayFrame: displayFrame, style: style, scale: scale)
         CATransaction.commit()
-        if cardSettling > 0 { for (layer, from) in springs { Self.springCard(layer, from: from, settling: cardSettling) } }
+        if cardSettling > 0 {
+            for (layer, from) in changes.appeared { Self.springCard(layer, from: from, settling: cardSettling) }
+            for (layer, from) in changes.moved { Self.springCard(layer, from: from, settling: cardSettling) }
+            for (layer, from) in changes.faded { Self.fadeCard(layer, from: from, duration: cardSettling) }
+        }
 
         if plan.fadeIn {
             let a = CABasicAnimation(keyPath: "opacity")
@@ -223,48 +229,80 @@ final class OverlayHostView: NSView {
         for layer in cardLayers.values { layer.displayIfNeeded() }
     }
 
-    /// §17.3: one layer per card whose centre is on this display, at its grid place (layer coordinates, y up).
-    /// Returns the layers that just appeared with the frame they spring from (their window, display-local).
-    private func syncCards(scene: OverlayScene, displayFrame: Rect, style: OverlayStyle,
-                           scale: CGFloat) -> [(PickerCardLayer, CGRect)] {
-        guard case .windowPicker(let all) = scene else {
-            for layer in cardLayers.values { layer.removeFromSuperlayer() }
-            cardLayers = [:]
-            return []
+    private func removeAllCards() {
+        for layer in cardLayers.values { layer.removeFromSuperlayer() }
+        cardLayers = [:]
+    }
+
+    /// Cards this display shows: the picker's (§17.3) or the batch deck's on the zone screen (§17.8: the visible
+    /// cards head first, then the departing card), whose centre is on this display.
+    static func cards(in scene: OverlayScene, displayFrame: Rect) -> [PickerCardView] {
+        let all: [PickerCardView]
+        switch scene {
+        case .windowPicker(let cards, _): all = cards
+        case .zones(_, _, _, _, _, _, _, _, let deck?): all = deck.cards + (deck.departing.map { [$0] } ?? [])
+        default: all = []
         }
-        let mine = all.filter { displayFrame.contains(x: $0.frame.midX, y: $0.frame.midY) }
+        return all.filter { displayFrame.contains(x: $0.frame.midX, y: $0.frame.midY) }
+    }
+
+    /// One layer per card (layer coordinates, y up), keyed by window id. Returns the layers that just appeared with
+    /// the frame they spring from (their window / the deck's slide-in), the existing ones that moved with their
+    /// on-screen frame (deck advance, a card flying to its zone) and the ones whose opacity dropped (the departing
+    /// card) with the opacity they fade from.
+    private func syncCards(scene: OverlayScene, displayFrame: Rect, style: OverlayStyle, scale: CGFloat)
+        -> (appeared: [(PickerCardLayer, CGRect)], moved: [(PickerCardLayer, CGRect)], faded: [(PickerCardLayer, Float)]) {
+        let mine = Self.cards(in: scene, displayFrame: displayFrame)
+        guard !mine.isEmpty else { removeAllCards(); return ([], [], []) }
         let ids = Set(mine.map(\.id))
         for (id, layer) in cardLayers where !ids.contains(id) { layer.removeFromSuperlayer(); cardLayers[id] = nil }
-        var appeared: [(PickerCardLayer, CGRect)] = []
+        var appeared: [(PickerCardLayer, CGRect)] = [], moved: [(PickerCardLayer, CGRect)] = []
+        var faded: [(PickerCardLayer, Float)] = []
         let h = displayFrame.height
         func layerRect(_ r: Rect) -> CGRect {
             CGRect(x: r.x - displayFrame.x, y: h - (r.maxY - displayFrame.y), width: r.width, height: r.height)
         }
-        for card in mine {
+        for (i, card) in mine.enumerated() {
             let layer: PickerCardLayer
+            let target = layerRect(card.frame)
             if let existing = cardLayers[card.id] {
                 layer = existing
+                // a new place (deck advance, flight to the zone) springs from where the card is on screen now;
+                // a redraw in place (titles, previews, selection) leaves a running spring alone
+                if existing.frame != target {
+                    moved.append((layer, existing.presentation()?.frame ?? existing.frame))
+                    layer.removeAnimation(forKey: "card.move"); layer.removeAnimation(forKey: "card.scale")
+                }
+                let wasOpacity = existing.presentation()?.opacity ?? existing.opacity
+                if Float(card.alpha) < wasOpacity - 0.01 { faded.append((layer, wasOpacity)) }
             } else {
                 layer = PickerCardLayer()
                 layer.actions = ["position": NSNull(), "bounds": NSNull(), "transform": NSNull(), "opacity": NSNull(),
-                                 "contents": NSNull()]
+                                 "contents": NSNull(), "zPosition": NSNull()]
                 cards.addSublayer(layer)
                 cardLayers[card.id] = layer
                 appeared.append((layer, layerRect(card.from)))
             }
             layer.overlayStyle = style
             layer.contentsScale = scale
-            layer.frame = layerRect(card.frame)
-            layer.opacity = card.label == nil ? Float(PickerCardStyle.unlabeledAlpha) : 1
+            layer.frame = target
+            layer.opacity = Float(card.alpha)
+            layer.zPosition = CGFloat(mine.count - i)  // the deck's head in front (picker cards never overlap)
             layer.card = card
         }
-        return appeared
+        // back to front as sublayers too (the head last): `zPosition` alone is not honoured by every renderer.
+        // Only when the order changed, and before this pass's springs are added
+        let backToFront = mine.reversed().compactMap { cardLayers[$0.id] }
+        if (cards.sublayers ?? []).compactMap({ $0 as? PickerCardLayer }) != backToFront {
+            for layer in backToFront { cards.addSublayer(layer) }
+        }
+        return (appeared, moved, faded)
     }
 
-    /// Springs a new card from its window's frame to its grid place: position and scale (Mission Control style).
+    /// Springs a card from `from` (on-screen frame) to its model frame: position and scale (Mission Control style).
     private static func springCard(_ layer: PickerCardLayer, from: CGRect, settling: TimeInterval) {
         let to = layer.frame
-        guard to.width > 0, to.height > 0 else { return }
+        guard to.width > 0, to.height > 0, from.width > 0, from.height > 0 else { return }
         let move = SpringTuning.critical(keyPath: "position", settling: settling)
         move.fromValue = NSValue(point: CGPoint(x: from.midX, y: from.midY))
         move.toValue = NSValue(point: layer.position)
@@ -273,6 +311,16 @@ final class OverlayHostView: NSView {
         grow.fromValue = NSValue(caTransform3D: CATransform3DMakeScale(from.width / to.width, from.height / to.height, 1))
         grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
         layer.add(grow, forKey: "card.scale")
+    }
+
+    /// §17.8: the departing card fades out over its flight.
+    private static func fadeCard(_ layer: PickerCardLayer, from: Float, duration: TimeInterval) {
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = from
+        a.toValue = layer.opacity
+        a.duration = duration
+        a.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        layer.add(a, forKey: "card.fade")
     }
 
     /// The model opacity drops to 0 at once, so the screen is never left dark even if the animation is lost.

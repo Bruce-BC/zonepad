@@ -68,8 +68,17 @@ public final class PlacementService {
     /// §16.12: the monitor the wildcard tab picks for the window that would move (`pid`, `frame`, on monitor
     /// `currentIndex` of `displays`), from the visible windows and the pinned zones; nil when every monitor is occupied.
     /// Reads the window list once (AX side).
-    public func emptyMonitorIndex(pid: Int32?, frame: Rect?, displays: [DisplayInfo], currentIndex: Int?) -> Int? {
-        let i = occupancyInputs(pid: pid, frame: frame)
+    /// §17.8: `excluding` = the other windows of a multi-mapping batch (matched by window id), left out together
+    /// with any pin at their current frame.
+    public func emptyMonitorIndex(pid: Int32?, frame: Rect?, displays: [DisplayInfo], currentIndex: Int?,
+                                  excluding: [WindowSnapshot] = []) -> Int? {
+        var i = occupancyInputs(pid: pid, frame: frame)
+        if !excluding.isEmpty {
+            let ids = Set(excluding.map(\.id))
+            let frames = i.windows.filter { ids.contains($0.id) }.map(\.frame)  // current frames, not the listed ones
+            i.windows.removeAll { ids.contains($0.id) }
+            i.pinned.removeAll { p in frames.contains { PinStore.near($0, p) } }
+        }
         return MonitorOccupancy.emptyMonitor(displays: displays, windows: i.windows, pinned: i.pinned, target: i.target,
                                              currentIndex: currentIndex)
     }
@@ -247,6 +256,12 @@ public final class PlacementService {
         }
         activate(target, at: chosen.frame)
         return target
+    }
+
+    /// §17.8: raises + focuses `window` (the batch's first window at the end); nothing when it has no frame (gone).
+    public func focus(window: WindowPort) {
+        guard let frame = window.frame else { return }
+        activate(window, at: frame)
     }
 
     /// Focuses the window of a hint label (§16.4); beeps and returns nil when it is gone.

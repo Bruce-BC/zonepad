@@ -82,6 +82,7 @@
   - `` ` `` (grave) = 즐겨찾기 순환 (`[favorites] list`) · 순환 안 `tab` · `shift+tab` = 다음 · 이전 · `return` 또는 `alt` 놓기 = 배치
   - `h j k l` = 그 방향 창으로 focus, 세션 유지 · 이후 배치 대상 = 새 focus 창
   - `f` = 창 hint (`[focus_control] labels`, 기본 `12345qwertasdfgzxcvb`) · label 키 = 그 창 focus 후 종료
+  - `g` = 다중 매핑 (§17.8 ZP-55, `[multi] key`) — 아래 「다중 매핑」
 - 프리셋 화면: `1 2 3 q w e a s d` · `tab` = 모니터와 무관하게 가장 최근 쓴 분할 (기록이 없고 와일드카드 켜짐이면 가로형 `2` · 세로형 `s`) · 화살표 + `return` = 커서 프리셋 · 커서 없이 `return` = 그 모니터 맨 앞 창 focus
 - 구역 화면: 구역 키 (누른 채 병합 · 두 구역 = 감싸는 직사각형) · `tab` · `shift+tab` · 화살표 = 커서 (고정 구역 건너뜀) · `return` = 커서 구역에 배치
 - 구역 키 = 그 프리셋 격자에 적힌 글자 (4분할 `1 2 / 3 4` 는 숫자 · 6분할 `q` 는 `1 2 3` / `q w e`, `1+w` · `q+2` = 왼쪽 2/3 · `w+3` · `2+e` = 오른쪽 2/3) · 주소 · 격자 설정에서는 숫자 `4`–`9` = `q w e a s d` 와 같은 칸
@@ -92,6 +93,11 @@
 - 평소 방향 focus: `alt+h/j/k/l`
 - 창 선택 화면 (focus-control, §17 ZP-40): 대기 중 ``alt+` `` (`[focus_control] prefix`) → 모든 모니터에 그 모니터의 창 카드 격자 (열 = ceil(sqrt(n)) · 앱 아이콘 + 창 제목 · label `[focus_control] labels`, 21번째부터 label 없음 · 흐리게) → label 키 = 그 창 raise + focus → 그 창을 대상으로 모니터 번호 화면 (tab 커서 · 빈 모니터 · 화살표 · `alt` 놓기 그대로) · 창 선택 화면 `esc` · `delete` = 종료 · 그 외 키 = 경고음
   - 창 미리보기: `CGPreflightScreenCaptureAccess()` 가 참일 때만 ScreenCaptureKit 으로 150 ms 안에 받은 것 (권한 요청 API 는 호출 안 함) · 세션 안 `` ` `` = 즐겨찾기 순환 (대기 중 ``alt+` `` 와 구분)
+- 다중 매핑 (§17.8 ZP-55): 모니터 번호 화면 `g` → 같은 창 카드 화면 (다중 선택) → label 키 = 고르기 · 다시 누르면 풀기 (카드 오른쪽 위 선택 순서 `1 2 3`, 고른 카드 밝은 테두리) → `return` (0개 = 경고음 · 1개 = 일반 단일 배치) → 모니터 번호 → 프리셋 → 구역 화면 오른쪽에 고른 창 카드 묶음 (맨 위 = 지금 놓을 창, 최대 `visible_cards` 장 + `+N`) → 구역 키 (병합 · 커서 + `return` 포함) 마다 맨 위 창 배치 · 카드는 구역으로 날아감 · 다음 카드가 맨 위
+  - 이번 묶음에서 채운 구역 = 어둡게 + 앱 아이콘 · 다시 누르면 경고음 · 커서 건너뜀 (`allow_same_zone = true` 이면 허용)
+  - `x` (`[multi] skip_key`) = 맨 위 창 건너뛰기 · 구역이 모자라면 경고음 + 프리셋 화면 · `esc` = 프리셋 화면 (남은 묶음 유지 → 다른 분할 · 다른 모니터로 이어서) · `0` = 맨 위 창의 모니터
+  - 마지막 창 배치 → 종료 + 처음 고른 창 focus · 닫히거나 최소화된 창 = 조용히 빠짐 · 전체 화면 창 = 해제 뒤 비동기 배치 (묶음은 기다리지 않음) · 묶음 중 즐겨찾기 순환 (`` ` ``) 없음 · 키를 누를 때마다 `modal_timeout_ms` 다시 시작
+  - 와일드카드 빈 모니터 판정 = 아직 놓지 않은 묶음 창 전부와 그 고정 기록 제외
 
 ## 9. 설정 `~/.config/zonepad/config.toml`
 
@@ -143,6 +149,13 @@ prefix = "alt+grave"               # 창 선택 화면 · prefix · [focus] 와 
 
 [wildcard]
 enabled = true
+
+[multi]
+enabled = true
+key = "g"                    # 모니터 번호 화면에서 다중 선택 · 숫자 · tab · 화살표 · ` · h j k l · f · o · return · esc · delete · prefix 키와 겹치면 설정 오류
+skip_key = "x"               # 구역 화면에서 맨 위 창 건너뛰기 · 구역 글자 1 2 3 q w e a s d 4–9 · tab · 화살표 · return · esc · delete 와 겹치면 설정 오류
+allow_same_zone = false
+visible_cards = 5            # 오른쪽 묶음에 보이는 카드 수 1–8
 
 [debug]
 placement_trace = false      # true = ~/Library/Logs/Zonepad/placement.log (창 제목 없음)

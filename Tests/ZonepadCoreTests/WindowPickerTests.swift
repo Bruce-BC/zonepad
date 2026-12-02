@@ -87,10 +87,16 @@ final class WindowPickerTests: XCTestCase {
             XCTAssertEqual(f.midX, cell.midX, accuracy: 1e-6); XCTAssertEqual(f.midY, cell.midY, accuracy: 1e-6)
             XCTAssertTrue(abs(f.width - cell.width) < 1e-6 || abs(f.height - cell.height) < 1e-6, "touches the cell on one axis")
         }
-        // a window smaller than its cell is not blown up (Mission Control style)
-        let small = WindowPicker.fit(Rect(x: 0, y: 0, width: 200, height: 100), in: cell)
-        XCTAssertEqual(small.width, 200, accuracy: 1e-6); XCTAssertEqual(small.height, 100, accuracy: 1e-6)
+        // a window smaller than its cell is not blown up (Mission Control style)…
+        let small = WindowPicker.fit(Rect(x: 0, y: 0, width: 300, height: 200), in: cell)
+        XCTAssertEqual(small.width, 300, accuracy: 1e-6); XCTAssertEqual(small.height, 200, accuracy: 1e-6)
         XCTAssertEqual(small.midX, cell.midX, accuracy: 1e-6)
+        // …but a tiny one grows (aspect kept) to at least 160 × 120 pt so badge, icon and title fit (Task 5 review)
+        let tiny = WindowPicker.fit(Rect(x: 0, y: 0, width: 200, height: 100), in: cell)
+        XCTAssertEqual(tiny.width, 240, accuracy: 1e-6); XCTAssertEqual(tiny.height, 120, accuracy: 1e-6)
+        let dot = WindowPicker.fit(Rect(x: 0, y: 0, width: 40, height: 40), in: Rect(x: 0, y: 0, width: 100, height: 300))
+        XCTAssertEqual(dot.width, 100, accuracy: 1e-6, "still inside the cell")
+        XCTAssertEqual(dot.height, 100, accuracy: 1e-6)
         // a degenerate window frame fills the cell instead of dividing by zero
         XCTAssertEqual(WindowPicker.fit(Rect(x: 0, y: 0, width: 0, height: 0), in: cell), cell)
     }

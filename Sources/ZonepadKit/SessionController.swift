@@ -130,6 +130,26 @@ public final class SessionController {
     private var pickerViews: [PickerCardView] = []
     /// Bumped whenever a picker opens or goes, so previews that arrive late are dropped.
     private var pickerToken = 0
+    /// §17.8: the shown picker is the multi picker; `multiSelection` = its picks in order (label indices).
+    private var pickerMulti = false
+    private var multiSelection: [WindowRef] = []
+    /// §17.8 batch (effect side): each picked window as listed, its AX window (resolved once at `.beginBatch`, so a
+    /// window that moves stays reachable) and its card; the refs still to place (head first) and the zones of the
+    /// shown screen the batch filled, as the machine reported them last.
+    private var batchWindows: [WindowRef: PickerWindow] = [:]
+    private var batchPorts: [WindowRef: WindowPort] = [:]
+    private var batchViews: [WindowRef: PickerCardView] = [:]
+    private var batchFirst: WindowRef?
+    private var batchRemaining: [WindowRef] = []
+    private var batchFilled: Set<Int> = []
+    /// The ref the session's target was last set to (the head), so a redraw does not re-read it.
+    private var batchTargetRef: WindowRef?
+    /// App icon of the window placed in each zone, per zone screen (`"<monitor>|<preset>"`).
+    private var batchIcons: [String: [Int: CGImage]] = [:]
+    /// Frames the batch placed windows at: their pins do not lock zones for the next heads (they are `filled`).
+    private var batchPlacedFrames: [Rect] = []
+    /// The card of the window just placed, flying to its zone on screen `screen`; nil once another screen is shown.
+    private var departing: (card: PickerCardView, screen: String)?
 
     public init(service: PlacementService, overlay: OverlayPort, feedback: FeedbackPort,
                 clock: @escaping () -> Millis, configuration: ZonepadConfiguration) {
@@ -231,11 +251,13 @@ public final class SessionController {
                 lockCache = [:]
                 wildcardMonitor = nil
                 dropPicker()
+                dropBatch()
                 context.update { $0.currentMonitor = nil; $0.locked = []; $0.wildcardMonitor = nil }
                 if displayCount.value != nil { refreshDisplayCount() }
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
                 monitorCursor = nil
+                departing = nil
                 let displays = service.orderedDisplays()
                 refreshDisplayContext(displays)
                 show(observationScene(displays))
@@ -244,6 +266,7 @@ public final class SessionController {
                 show(observationScene(service.orderedDisplays()))
             case .showPresets(let choice):
                 hidePlate(configuration)
+                departing = nil
                 context.update { $0.locked = [] }  // until the next zone screen computes its own
                 presetCursor = nil
                 if !showPresets(choice, configuration: configuration) { abandon(session: serial); continue }
@@ -252,6 +275,8 @@ public final class SessionController {
                 if !showPresets(choice, configuration: configuration) { abandon(session: serial); continue }
             case .showZones(let choice, let preset):
                 hidePlate(configuration)  // nothing pressed yet: session start, or right after a reject
+                pruneBatch(session: serial)  // §17.8: a window closed while the batch waited leaves the deck
+                if !inSession { dropRest = true; continue }  // …and the batch (so the session) may have ended with it
                 guard let s = zonesScene(choice, preset, lit: [], pending: [], configuration: configuration) else {
                     abandon(session: serial); continue
                 }
@@ -284,6 +309,25 @@ public final class SessionController {
                 hidePlate(configuration)
                 pendingCapture = false  // §17.3: the target is the window picked, read at `.pickWindow`
                 if !showWindowPicker(configuration) { abandon(session: serial); dropRest = true }
+            case .showMultiPicker:
+                hidePlate(configuration)
+                pendingCapture = false  // §17.8: the batch, not the focused window, is what gets placed
+                if !showWindowPicker(configuration, multi: true) { abandon(session: serial); dropRest = true }
+            case .multiSelection(let refs):
+                multiSelection = refs
+                if case .windowPicker = scene { show(pickerScene()) }
+            case .beginBatch(let refs):
+                beginBatch(refs, configuration: configuration, session: serial)
+            case .batchState(let remaining, let filled):
+                batchRemaining = remaining
+                batchFilled = filled
+                retargetBatchHead(configuration)
+                pruneBatch(session: serial)
+                if !inSession { dropRest = true }  // every remaining window was gone: the session ended inside
+            case .placeBatchHead(let address):
+                placeBatchHead(address, configuration: configuration)
+            case .focusBatchFirst:
+                if let ref = batchFirst, let window = batchPorts[ref] { service.focus(window: window) }
             case .pickWindow(let index):
                 if !pickWindow(index, configuration: configuration) {
                     hide()
@@ -316,7 +360,8 @@ public final class SessionController {
                     if inSession { redrawObservationIfChanged(service.orderedDisplays()) }
                     continue
                 }
-                if inSession { retarget(focused, configuration: configuration) }
+                // §17.8: in a batch the focus moves, but the head stays what gets placed
+                if inSession, batchRemaining.isEmpty { retarget(focused, configuration: configuration) }
             case .endSession:
                 endSession(configuration: configuration)
             }
@@ -326,9 +371,9 @@ public final class SessionController {
             captureTarget(configuration)
         }
         // the red mark lands on the scene shown after the reject (the machine re-emits `.showZones`)
-        if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption) = scene {
+        if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption, let deck) = scene {
             show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected,
-                        locked: locked, caption: caption))
+                        locked: locked, caption: caption, deck: deck))
         }
     }
 
@@ -359,8 +404,10 @@ public final class SessionController {
     private func refreshWildcard(_ configuration: ZonepadConfiguration, displays: [DisplayInfo], pid: Int32?, frame: Rect?,
                                  current: Int?) {
         refreshDisplayContext(displays)
+        // §17.8: every window still in the batch is left out of the empty-monitor test, not only the head
         let wildcard = inSession && configuration.wildcardEnabled
-            ? service.emptyMonitorIndex(pid: pid, frame: frame, displays: displays, currentIndex: current) : nil
+            ? service.emptyMonitorIndex(pid: pid, frame: frame, displays: displays, currentIndex: current,
+                                        excluding: batchRemaining.compactMap { batchWindows[$0] }) : nil
         wildcardMonitor = wildcard
         context.update { $0.wildcardMonitor = wildcard }
         redrawObservationIfChanged(displays)
@@ -426,6 +473,7 @@ public final class SessionController {
         hintWindows = []
         lockCache = [:]
         dropPicker()
+        dropBatch()
         hide()
         apply(configuration)
     }
@@ -435,12 +483,14 @@ public final class SessionController {
     /// Lists the windows, labels them and shows their cards (the session's first frame, so the latency is timed
     /// here); then, after that frame, the AX titles and — with Screen Recording already allowed — the previews.
     /// False when there is no window to pick.
-    private func showWindowPicker(_ configuration: ZonepadConfiguration) -> Bool {
+    private func showWindowPicker(_ configuration: ZonepadConfiguration, multi: Bool = false) -> Bool {
         let displays = service.orderedDisplays()
         let windows = service.accessibility.visibleWindows()
         pickerCards = WindowPicker.assign(windows: windows, displays: displays, labels: configuration.focusControlLabels)
         guard !pickerCards.isEmpty else { dropPicker(); return false }
         pickerToken += 1
+        pickerMulti = multi
+        multiSelection = []
         let labelled = pickerCards.filter { $0.label != nil }.count
         context.update { $0.pickerWindowCount = labelled }
         pickerViews = pickerCards.map { card in
@@ -448,7 +498,7 @@ public final class SessionController {
                            title: Self.cardTitle(ax: nil, window: card.window),
                            icon: pickerSource?.icon(pid: card.window.pid), preview: nil)
         }
-        show(.windowPicker(pickerViews))
+        show(pickerScene())
         guard let source = pickerSource else { return true }
         let titles = source.titles(for: pickerCards.map(\.window))
         let titled = zip(pickerViews, pickerCards).map { view, card in
@@ -456,7 +506,7 @@ public final class SessionController {
             v.title = Self.cardTitle(ax: titles[card.window.id], window: card.window)
             return v
         }
-        if titled != pickerViews { pickerViews = titled; show(.windowPicker(titled)) }
+        if titled != pickerViews { pickerViews = titled; show(pickerScene()) }
         if source.canCapturePreviews() {
             let token = pickerToken
             source.capturePreviews(pickerCards.map(\.window), budget: Self.previewBudget) { [weak self] previews in
@@ -480,8 +530,27 @@ public final class SessionController {
             if let p = previews[view.id] { v.preview = p }
             return v
         }
-        show(.windowPicker(pickerViews))
+        show(pickerScene())
     }
+
+    /// The picker's scene; the multi picker (§17.8) marks the picks: order badge, bright border, the cards not
+    /// picked a little darker once something is picked. Label index = card index (labels go to the first cards).
+    private func pickerScene() -> OverlayScene {
+        guard pickerMulti else { return .windowPicker(pickerViews) }
+        let anyPicked = !multiSelection.isEmpty
+        let views = pickerViews.enumerated().map { i, view in
+            var v = view
+            let position = multiSelection.firstIndex(of: i)
+            v.order = position.map { $0 + 1 }
+            v.highlighted = position != nil
+            v.alpha = v.label == nil ? PickerCardView.unlabeledAlpha : (anyPicked && position == nil ? Self.unpickedAlpha : 1)
+            return v
+        }
+        return .windowPicker(views, multi: true)
+    }
+
+    /// §17.8 「선택 안 된 카드 = 조금 더 어둡게」.
+    static let unpickedAlpha = 0.7
 
     /// Raises + focuses the window with label `index`, which becomes the session's target (the next effect
     /// shows the monitor numbers for it). False when that label has no window or AX cannot reach it (beeped).
@@ -501,7 +570,136 @@ public final class SessionController {
         if !pickerCards.isEmpty || !pickerViews.isEmpty { pickerToken += 1 }
         pickerCards = []
         pickerViews = []
+        pickerMulti = false
+        multiSelection = []
         context.update { $0.pickerWindowCount = nil }
+    }
+
+    // MARK: - multi-mapping batch (§17.8 ZP-55)
+
+    /// The picked windows become the batch: each resolved to its AX window now (a lookup by frame would miss it
+    /// once it moved), the head becomes the session's target without being raised, the picker goes.
+    private func beginBatch(_ refs: [WindowRef], configuration: ZonepadConfiguration, session serial: Int) {
+        dropBatch()
+        for ref in refs where pickerCards.indices.contains(ref) && pickerCards[ref].label != nil {
+            let window = pickerCards[ref].window
+            batchWindows[ref] = window
+            if pickerViews.indices.contains(ref) { batchViews[ref] = pickerViews[ref] }
+            if let port = service.accessibility.window(for: window) { batchPorts[ref] = port }
+        }
+        batchFirst = refs.first
+        batchRemaining = refs
+        dropPicker()
+        service.mover.settleAll()  // the head's frame is read below
+        retargetBatchHead(configuration)
+        pruneBatch(session: serial)
+    }
+
+    /// The head (first remaining window) is the session's target: `0`, the plate, the locks and the wildcard follow it.
+    private func retargetBatchHead(_ configuration: ZonepadConfiguration) {
+        guard let ref = batchRemaining.first, ref != batchTargetRef else { return }
+        batchTargetRef = ref
+        retarget(batchPorts[ref], configuration: configuration)
+    }
+
+    /// §17.8 예외: windows of the batch that are no longer on screen (closed, minimized) or were never reachable
+    /// leave the deck quietly; the machine is told on the input thread and redraws the zone screen.
+    private func pruneBatch(session serial: Int) {
+        guard !batchRemaining.isEmpty else { return }
+        let live = Set(service.accessibility.visibleWindows().map(\.id))
+        let dead = Set(batchRemaining.filter { ref in
+            guard let w = batchWindows[ref], batchPorts[ref] != nil else { return true }
+            return !live.contains(w.id)
+        })
+        guard !dead.isEmpty else { return }
+        performOnInputThread { [weak self] in self?.dropFromBatch(dead, session: serial) }
+    }
+
+    /// Input thread: drops closed batch windows from the machine's batch of session `serial`.
+    private func dropFromBatch(_ refs: Set<WindowRef>, session serial: Int) {
+        guard serial == sessionSerial else { return }
+        let effects = machine.dropFromBatch(refs)
+        guard !effects.isEmpty else { return }
+        let config = machine.configuration
+        let at = clock()
+        schedule { [weak self] in self?.run(effects, configuration: config, session: serial, at: at) }
+    }
+
+    /// Places the head at `address`: immediately (the head's card flies to the zone instead of a ghost), except the
+    /// last window, which ends the session and moves like a single placement. A native full-screen head leaves full
+    /// screen and is placed later (§16.15); the deck does not wait. A head whose window went away is skipped quietly.
+    private func placeBatchHead(_ address: ZoneAddress, configuration: ZonepadConfiguration) {
+        guard let ref = batchRemaining.first else { return }
+        let last = batchRemaining.count == 1
+        let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
+        hidePlate(configuration)
+        guard let window = batchPorts[ref], window.frame != nil else { return }
+        if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); return }
+        let ordered = service.orderedDisplays()
+        let planned = try? PlacementPlanner.target(for: address, displays: ordered,
+                                                   currentIndex: service.currentMonitorIndex(of: window),
+                                                   configuration: configuration).frame
+        let headCard = display(for: address.monitor).flatMap {
+            DeckLayout.layout(count: batchRemaining.count, visible: configuration.multi.visibleCards, in: $0.visibleFrame).cards.first
+        }
+        if last { service.plateReservedBySession = false }  // the session ends: the last move may travel (§5.10)
+        let outcome = service.place(address, window: window, visualFrom: last ? visualFrom : nil)
+        switch outcome {
+        case .placed(let r), .movedOnly(let r): batchPlacedFrames.append(r)
+        case .exitingFullScreen: if let planned { batchPlacedFrames.append(planned) }
+        case .noWindow, .failed: return
+        }
+        let screen = Self.screenKey(address.monitor, address.preset)
+        if let icon = batchViews[ref]?.icon {
+            for zone in address.zones { batchIcons[screen, default: [:]][zone] = icon }
+        }
+        if let zone = planned, let base = batchViews[ref] {
+            departing = (PickerCardView(id: base.id, frame: zone, from: headCard ?? zone, label: nil, title: base.title,
+                                        icon: base.icon, preview: base.preview, alpha: 0, solid: true), screen)
+        }
+        refreshRecentPresets()
+        refreshFavorites(configuration)
+    }
+
+    /// The right-edge deck for the zone screen of `preset` on `display` (§17.8); nil outside a batch.
+    private func batchDeck(display: DisplayInfo, choice: MonitorChoice, preset: PresetKey,
+                           configuration: ZonepadConfiguration) -> ZoneDeck? {
+        guard !batchRemaining.isEmpty else { return nil }
+        let layout = DeckLayout.layout(count: batchRemaining.count, visible: configuration.multi.visibleCards,
+                                       in: display.visibleFrame)
+        let cards = zip(batchRemaining, layout.cards).enumerated().map { i, entry in
+            let (ref, frame) = entry
+            let base = batchViews[ref]
+            // a card that appears slides in from the right edge
+            let from = Rect(x: display.visibleFrame.maxX + DeckLayout.rightInset, y: frame.y, width: frame.width, height: frame.height)
+            return PickerCardView(id: base?.id ?? -(ref + 1), frame: frame, from: from, label: nil, title: base?.title ?? "",
+                                  icon: base?.icon, preview: base?.preview, highlighted: i == 0, alpha: 1, solid: true)
+        }
+        let screen = Self.screenKey(choice, preset)
+        let icons = (batchIcons[screen] ?? [:]).filter { batchFilled.contains($0.key) }
+        return ZoneDeck(cards: cards, more: layout.more, badge: layout.badge,
+                        departing: departing?.screen == screen ? departing?.card : nil,
+                        filled: batchFilled, filledIcons: icons)
+    }
+
+    static func screenKey(_ choice: MonitorChoice, _ preset: PresetKey) -> String {
+        switch choice {
+        case .current: "0|\(preset.rawValue)"
+        case .index(let i): "\(i)|\(preset.rawValue)"
+        }
+    }
+
+    private func dropBatch() {
+        batchWindows = [:]
+        batchPorts = [:]
+        batchViews = [:]
+        batchFirst = nil
+        batchRemaining = []
+        batchFilled = []
+        batchTargetRef = nil
+        batchIcons = [:]
+        batchPlacedFrames = []
+        departing = nil
     }
 
     private func apply(_ configuration: ZonepadConfiguration) {
@@ -590,7 +788,8 @@ public final class SessionController {
         let locked = lockedZones(display: display, preset: preset, frames: frames, configuration: configuration, fresh: false)
         context.update { $0.locked = locked }  // §16.6: the machine rejects these zone keys
         return .zones(display: display, grid: grid, frames: frames, lit: lit, pending: pending, rejected: [],
-                      locked: locked, caption: caption)
+                      locked: locked, caption: caption,
+                      deck: batchDeck(display: display, choice: choice, preset: preset, configuration: configuration))
     }
 
     private func zoneFrames(_ grid: PresetGrid, on display: DisplayInfo, configuration: ZonepadConfiguration) -> [Int: Rect] {
@@ -609,7 +808,9 @@ public final class SessionController {
         guard service.pins.isEnabled(configuration) else { return [] }
         let key = "\(display.id)|\(preset.rawValue)"
         if !fresh, let cached = lockCache[key] { return cached }
-        let pinned = service.pinnedFrames(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
+        var pinned = service.pinnedFrames(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
+        // §17.8: windows this batch placed fill their zones (`filled`, `allow_same_zone`), they do not lock them
+        if !batchPlacedFrames.isEmpty { pinned.removeAll { p in batchPlacedFrames.contains { PinStore.near($0, p) } } }
         let locked = ZoneLocking.locked(zoneFrames: frames, pinned: pinned)
         lockCache[key] = locked
         return locked

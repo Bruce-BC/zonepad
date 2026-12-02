@@ -257,6 +257,40 @@ final class ConfigurationTests: XCTestCase {
         }
     }
 
+    // MARK: - [multi] (spec §17.8 ZP-55)
+
+    func testMultiKeyClashIsConfigError() throws {
+        let d = ZonepadConfiguration.defaults.multi
+        XCTAssertEqual(d, MultiSettings(enabled: true, key: .g, skipKey: .x, allowSameZone: false, visibleCards: 5))
+        XCTAssertEqual(try ConfigurationLoader.parse("").0.multi, d)
+        let c = try ConfigurationLoader.parse(
+            "[multi]\nenabled = false\nkey = \"n\"\nskip_key = \"z\"\nallow_same_zone = true\nvisible_cards = 8\n").0.multi
+        XCTAssertEqual(c, MultiSettings(enabled: false, key: .n, skipKey: .z, allowSameZone: true, visibleCards: 8))
+        func error(_ text: String) -> ConfigError? {
+            do { _ = try ConfigurationLoader.parse(text); return nil } catch { return error as ConfigError }
+        }
+        // keys the monitor numbers already use (digits, tab, arrows, grave, h j k l, return, esc, delete, f, o)
+        for k in ["1", "0", "tab", "left", "grave", "h", "l", "return", "esc", "delete", "f", "o"] {
+            let e = error("gap = 1\n[multi]\nkey = \"\(k)\"\n")
+            XCTAssertEqual(e?.line, 3, k)
+            XCTAssertTrue(e?.message.contains("multi.key") == true, e?.message ?? k)
+        }
+        // the prefix key is a monitor-screen key too
+        XCTAssertEqual(error("prefix = \"alt+p\"\n[multi]\nkey = \"p\"\n")?.line, 3)
+        // keys the zone screen uses (grid characters 1 2 3 q w e a s d 4–9, tab, arrows, return, esc, delete)
+        for k in ["q", "d", "7", "tab", "down", "return", "esc"] {
+            let e = error("[multi]\nkey = \"m\"\nskip_key = \"\(k)\"\n")
+            XCTAssertEqual(e?.line, 3, k)
+            XCTAssertTrue(e?.message.contains("multi.skip_key") == true, e?.message ?? k)
+        }
+        // unknown key names and visible_cards outside 1…8
+        XCTAssertEqual(error("[multi]\nkey = \"mm\"\n")?.line, 2)
+        XCTAssertEqual(error("[multi]\nskip_key = \"\"\n")?.line, 2)
+        XCTAssertEqual(error("[multi]\nvisible_cards = 0\n")?.line, 2)
+        XCTAssertEqual(error("[multi]\nvisible_cards = 9\n")?.line, 2)
+        XCTAssertNil(error("[multi]\nkey = \"x\"\nskip_key = \"m\"\n"), "each key only has to be free on its own screen")
+    }
+
     // MARK: - [debug] placement_trace (spec §16.19 ZP-48 step 0)
 
     func testConfigPlacementTrace() throws {

@@ -388,4 +388,29 @@ final class PlacementTraceServiceTests: XCTestCase {
         XCTAssertTrue(rec.lines[0].contains("fullscreen=yes"), rec.lines[0])
         XCTAssertTrue(rec.lines[2].contains("fullscreen=no") && rec.lines[2].contains("frame=200,200,800x600"), rec.lines[2])
     }
+
+    /// §17.8: the wildcard empty monitor for a batch ignores every window still in the batch (and their pins).
+    func testWildcardExcludesBatchWindows() {
+        let r = Rig()
+        let ordered = r.service.orderedDisplays()  // left, mid, builtin
+        func fill(_ d: DisplayInfo, id: Int, pid: Int32) -> FakeWindow {
+            let w = FakeWindow(frame: Rect(x: d.visibleFrame.x + 10, y: d.visibleFrame.y + 10, width: 900, height: 700), pid: pid)
+            r.ax.add(id: id, w)
+            return w
+        }
+        let head = fill(ordered[1], id: 1, pid: 100)
+        _ = fill(ordered[0], id: 2, pid: 200)
+        let pinnedOther = FakeWindow(frame: Rect(x: 0, y: 0, width: 10, height: 10), pid: 300)
+        _ = r.service.place(.parse("3.2.1")!, window: pinnedOther)  // a pinned batch window fills builtin's left half
+        r.ax.add(id: 3, pinnedOther)
+        let snaps = r.ax.visibleWindows()
+        XCTAssertEqual(r.service.emptyMonitorIndex(pid: head.pid, frame: head.frame, displays: ordered, currentIndex: 2), 2,
+                       "only the head is left out: mid (holding just the head) is the one empty monitor")
+        XCTAssertEqual(r.service.emptyMonitorIndex(pid: head.pid, frame: head.frame, displays: ordered, currentIndex: 2,
+                                                   excluding: snaps.filter { $0.id != 1 }), 1,
+                       "the batch's other windows and their pins are left out too: left first (not the head's monitor)")
+        XCTAssertEqual(r.service.emptyMonitorIndex(pid: head.pid, frame: head.frame, displays: ordered, currentIndex: 2,
+                                                   excluding: snaps.filter { $0.id == 3 }), 3,
+                       "excluding the pinned window frees builtin, left stays occupied by window 2")
+    }
 }

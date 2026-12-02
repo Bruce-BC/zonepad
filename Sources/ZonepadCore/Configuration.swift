@@ -6,6 +6,27 @@ public enum MonitorOrder: Equatable, Sendable {
     case uuids([String])
 }
 
+/// §17.8 ZP-55 `[multi]`: multi-mapping — pick several windows, place them one by one from a deck.
+public struct MultiSettings: Equatable, Sendable {
+    /// `[multi] enabled`: `key` on the monitor numbers opens the multi picker.
+    public var enabled: Bool
+    /// `[multi] key`: physical key on the monitor numbers (default `g`: shortcuts other than digits sit under the left
+    /// hand, 2026-12-02 user directive).
+    public var key: PhysicalKey
+    /// `[multi] skip_key`: physical key on the zone screen that drops the deck's head (default `x`).
+    public var skipKey: PhysicalKey
+    /// `[multi] allow_same_zone`: a zone already filled in this batch may take another window.
+    public var allowSameZone: Bool
+    /// `[multi] visible_cards`: cards shown in the right-edge deck (1…8); the rest are a `+N` badge.
+    public var visibleCards: Int
+    public static let visibleCardsRange = 1...8
+    public init(enabled: Bool = true, key: PhysicalKey = .g, skipKey: PhysicalKey = .x, allowSameZone: Bool = false,
+                visibleCards: Int = 5) {
+        self.enabled = enabled; self.key = key; self.skipKey = skipKey; self.allowSameZone = allowSameZone
+        self.visibleCards = visibleCards
+    }
+}
+
 public struct ZonepadConfiguration: Equatable, Sendable {
     public var prefix: KeyChord
     public var modalTimeoutMs: Int
@@ -42,6 +63,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     /// §16.19 ZP-48 step 0: `[debug] placement_trace` — log each placement's frames to
     /// `~/Library/Logs/Zonepad/placement.log` (diagnosis only; never window titles).
     public var placementTrace: Bool = false
+    /// §17.8 ZP-55: `[multi]` multi-mapping settings.
+    public var multi = MultiSettings()
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -95,9 +118,10 @@ private struct RawConfig: Decodable {
     var focusControl: RawFocusControl?
     var wildcard: RawWildcard?
     var debug: RawDebug?
+    var multi: RawMulti?
 
     enum CodingKeys: String, CodingKey {
-        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug
+        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -146,6 +170,21 @@ private struct RawWildcard: Decodable { var enabled: Bool? }
 private struct RawDebug: Decodable {
     var placementTrace: Bool?
     enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace" }
+}
+
+/// §17.8: `[multi]`.
+private struct RawMulti: Decodable {
+    var enabled: Bool?
+    var key: String?
+    var skipKey: String?
+    var allowSameZone: Bool?
+    var visibleCards: Int?
+    enum CodingKeys: String, CodingKey {
+        case enabled, key
+        case skipKey = "skip_key"
+        case allowSameZone = "allow_same_zone"
+        case visibleCards = "visible_cards"
+    }
 }
 
 /// §17.3: the window picker's chord and the label keys it shares with the window hints (§17.6).
@@ -357,6 +396,35 @@ public struct ConfigurationLoader {
                               + "\(clash.name); choose another chord for one of them")
         }
 
+        if let m = raw.multi {
+            if let b = m.enabled { c.multi.enabled = b }
+            if let b = m.allowSameZone { c.multi.allowSameZone = b }
+            func key(_ s: String, _ name: String) throws(ConfigError) -> PhysicalKey {
+                guard let k = PhysicalKey(name: s) else {
+                    throw err("multi.\(name): '\(s)' is not a key zonepad knows (one key name, e.g. \"g\")", "multi", name)
+                }
+                return k
+            }
+            if let s = m.key { c.multi.key = try key(s, "key") }
+            if let s = m.skipKey { c.multi.skipKey = try key(s, "skip_key") }
+            if let n = m.visibleCards {
+                guard MultiSettings.visibleCardsRange.contains(n) else {
+                    throw err("multi.visible_cards must be within 1...8", "multi", "visible_cards")
+                }
+                c.multi.visibleCards = n
+            }
+        }
+        // §17.8: `[multi] key` is read on the monitor numbers and `skip_key` on the zone screen; each must be free there
+        if let used = MultiSettings.monitorScreenKeys(prefix: c.prefix).first(where: { $0 == c.multi.key }) {
+            throw ConfigError(line: lineOf(key: "key", table: "multi", in: text) ?? lineOf(key: "prefix", table: nil, in: text),
+                              message: "multi.key '\(used.name)' is already used on the monitor numbers (digits, tab, arrows, "
+                                  + "grave, h j k l, f, o, return, esc, delete, the prefix key); choose another key")
+        }
+        if let used = MultiSettings.zoneScreenKeys.first(where: { $0 == c.multi.skipKey }) {
+            throw err("multi.skip_key '\(used.name)' is already used on the zone screen (zone keys 1 2 3 q w e a s d 4–9, tab, "
+                      + "arrows, return, esc, delete); choose another key", "multi", "skip_key")
+        }
+
         if let a = raw.animation {
             if let m = a.mode {
                 guard let mode = AnimationMode(rawValue: m) else {
@@ -399,4 +467,17 @@ public struct ConfigurationLoader {
         }
         return (c, warnings)
     }
+}
+
+extension MultiSettings {
+    /// Keys the monitor numbers already give a meaning (§16.13, §16.14, §16.17 `=` has no key name, §16.18 `o`).
+    public static func monitorScreenKeys(prefix: KeyChord) -> [PhysicalKey] {
+        [.digit0, .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
+         .tab, .left, .right, .up, .down, .grave, .h, .j, .k, .l, .f, .o, .returnKey, .escape, .delete, prefix.key]
+    }
+    /// Keys of the zone screen: every grid character (§16.20), the cursors, return, esc / delete.
+    public static let zoneScreenKeys: [PhysicalKey] = [
+        .digit1, .digit2, .digit3, .q, .w, .e, .a, .s, .d, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
+        .tab, .left, .right, .up, .down, .returnKey, .escape, .delete,
+    ]
 }

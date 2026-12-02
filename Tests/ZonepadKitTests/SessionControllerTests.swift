@@ -609,7 +609,7 @@ final class SessionControllerTests: XCTestCase {
         pinned(r, other, at: "2.3.1", id: 9)
         let w = win(1000, 600); r.ax.focused = w
         prefix(s); tap(s, .grave)
-        guard case .zones(_, _, _, _, _, _, _, let caption) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        guard case .zones(_, _, _, _, _, _, _, let caption, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
         XCTAssertEqual(caption, "★2 2.q.e", "2.3.1 is covered by a pinned window; the caption keeps the list number")
         tap(s, .returnKey)
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.6")])
@@ -688,7 +688,7 @@ final class SessionControllerTests: XCTestCase {
         pinned(r, w, at: "2.3.1", id: 1)
         r.ax.focused = w
         prefix(s); tap(s, .digit2); tap(s, .digit3)
-        guard case .zones(_, _, _, _, _, _, let locked, _) = o.lastScene else { return XCTFail() }
+        guard case .zones(_, _, _, _, _, _, let locked, _, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(locked, [], "the window being moved does not lock its own zone")
         tap(s, .digit1)
         XCTAssertEqual(r.fb.beeps, 0)
@@ -702,7 +702,7 @@ final class SessionControllerTests: XCTestCase {
         pinned(r, other, at: "2.3.1", id: 9)
         let w = win(1000, 600); r.ax.focused = w
         prefix(s); tap(s, .digit2); tap(s, .digit3)
-        guard case .zones(_, _, _, _, _, _, let locked, _) = o.lastScene else { return XCTFail() }
+        guard case .zones(_, _, _, _, _, _, let locked, _, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(locked, [])
         tap(s, .digit1)
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.1")])
@@ -872,12 +872,12 @@ final class SessionControllerTests: XCTestCase {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         let w = win(100, 100); r.ax.focused = w
         prefix(s); tap(s, .digit2); tap(s, .q)
-        guard case .zones(_, let grid, _, _, _, _, _, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        guard case .zones(_, let grid, _, _, _, _, _, _, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
         XCTAssertEqual(ZoneLabelStyle.labels(grid).map(\.text), ["1", "2", "3", "q", "w", "e"])
         XCTAssertEqual(ZoneLabelStyle.labels(grid).map(\.zone), [1, 2, 3, 4, 5, 6])
         // 1 held, then w: the preview is the left two-thirds; releasing places it
         down(s, .digit1); down(s, .w)
-        guard case .zones(_, _, _, let lit, _, _, _, _) = o.lastScene else { return XCTFail() }
+        guard case .zones(_, _, _, let lit, _, _, _, _, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(lit, [1, 2, 4, 5])
         up(s, .digit1); up(s, .w)
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.1w")])
@@ -896,7 +896,7 @@ final class SessionControllerTests: XCTestCase {
         var order: [Int] = []
         for _ in 0..<6 {
             tap(s, .tab)
-            guard case .zones(_, _, _, let lit, _, _, _, _) = o.lastScene, lit.count == 1 else { return XCTFail() }
+            guard case .zones(_, _, _, let lit, _, _, _, _, _) = o.lastScene, lit.count == 1 else { return XCTFail() }
             order.append(lit.first!)
         }
         XCTAssertEqual(order, [1, 2, 5, 3, 4, 6])
@@ -907,7 +907,7 @@ final class SessionControllerTests: XCTestCase {
         let s = makeSession(r, o, config: favConfig(["2.q.1245"]))
         r.ax.focused = win(100, 100)
         prefix(s); tap(s, .grave)
-        guard case .zones(_, _, _, _, _, _, _, let caption) = o.lastScene else { return XCTFail() }
+        guard case .zones(_, _, _, _, _, _, _, let caption, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(caption, "★1 2.q.12qw")
     }
 }
@@ -1057,7 +1057,7 @@ final class WindowPickerSessionTests: XCTestCase {
         src.titles = [2: "Notes — todo", 3: ""]
         r.ax.windows[2].snapshot.title = ""  // c: the system list has no titles without Screen Recording
         openPicker(s)
-        guard case .windowPicker(let cards) = o.lastScene else { return XCTFail() }
+        guard case .windowPicker(let cards, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(cards.map(\.title), ["App", "t1", "Notes — todo"], "AX title, else the list's title, else the app name")
         XCTAssertEqual(cards.map { $0.icon != nil }, [false, false, true])
     }
@@ -1069,7 +1069,7 @@ final class WindowPickerSessionTests: XCTestCase {
         src.permission = false
         openPicker(s)
         XCTAssertTrue(src.captureCalls.isEmpty, "no Screen Recording permission: no capture call")
-        guard case .windowPicker(let cards) = o.lastScene else { return XCTFail() }
+        guard case .windowPicker(let cards, _) = o.lastScene else { return XCTFail() }
         XCTAssertTrue(cards.allSatisfy { $0.preview == nil })
         tap(s, .escape)
         // permission already granted: one capture call for the listed windows, 150 ms budget; cards first, previews after
@@ -1077,11 +1077,11 @@ final class WindowPickerSessionTests: XCTestCase {
         openPicker(s)
         XCTAssertEqual(src.captureCalls, [[3, 1, 2]])
         XCTAssertEqual(src.budgets, [0.15])
-        guard case .windowPicker(let before) = o.lastScene else { return XCTFail() }
+        guard case .windowPicker(let before, _) = o.lastScene else { return XCTFail() }
         XCTAssertTrue(before.allSatisfy { $0.preview == nil }, "icon + title are drawn before any preview")
         let shot = image()
         src.pendingCompletion?([1: shot])
-        guard case .windowPicker(let after) = o.lastScene else { return XCTFail() }
+        guard case .windowPicker(let after, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(after.map { $0.preview != nil }, [false, true, false])
         XCTAssertEqual(after.map(\.frame), before.map(\.frame), "previews do not move the cards")
         // previews arriving after the pick are dropped
@@ -1092,5 +1092,176 @@ final class WindowPickerSessionTests: XCTestCase {
         let shown = o.events.count
         late?([3: shot])
         XCTAssertEqual(o.events.count, shown, "the picker is gone: nothing is redrawn")
+    }
+}
+
+/// spec §17.8 ZP-55 multi-mapping on the effect side: the deck on the zone screen, batch placement, exceptions.
+final class MultiMappingSessionTests: XCTestCase {
+    var now: Millis = 1_000
+    let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
+
+    func makeSession(_ r: Rig, _ o: FakeOverlay, config: ZonepadConfiguration = .defaults) -> SessionController {
+        SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
+                          configuration: config)
+    }
+    func tap(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) {
+        now += 10; s.handle(.keyDown(KeyStroke(key: key, modifiers: mods), at: now))
+        now += 10; s.handle(.keyUp(key, at: now))
+    }
+
+    /// `n` windows on the mid display, top to bottom, so label i (`1 2 3 4 5 q w …`) = window id i + 1.
+    func windows(_ r: Rig, _ n: Int) -> [FakeWindow] {
+        (0..<n).map { i in
+            let w = FakeWindow(frame: Rect(x: 100 + Double(i) * 20, y: 40 + Double(i) * 100, width: 400, height: 300),
+                               pid: Int32(100 + i))
+            r.ax.add(id: i + 1, app: "App\(i + 1)", w)
+            return w
+        }
+    }
+
+    /// alt+tab, `g`, the labels, return.
+    func pick(_ s: SessionController, _ labels: [PhysicalKey]) {
+        tap(s, .tab, .option); tap(s, .g)
+        for l in labels { tap(s, l) }
+        tap(s, .returnKey)
+    }
+
+    func deck(_ o: FakeOverlay) -> ZoneDeck? {
+        guard case .zones(_, _, _, _, _, _, _, _, let deck) = o.lastScene else { return nil }
+        return deck
+    }
+
+    func zoneFrame(_ address: String, _ r: Rig) -> Rect { r.expected(address) }
+
+    func testZonesSceneCarriesDeck() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let src = FakePickerSource(); s.pickerSource = src
+        let w = windows(r, 4)
+        r.ax.focused = w[3]
+        tap(s, .tab, .option); tap(s, .g)
+        // the multi picker: the same cards, order badges in selection order, the picked ones highlighted
+        tap(s, .digit3); tap(s, .digit1)
+        guard case .windowPicker(let cards, multi: true) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(cards.map(\.id), [1, 2, 3, 4])
+        XCTAssertEqual(cards.map(\.order), [2, nil, 1, nil])
+        XCTAssertEqual(cards.map(\.highlighted), [true, false, true, false])
+        XCTAssertTrue(cards[1].alpha < 1 && cards[0].alpha == 1, "not picked = a little darker once something is picked")
+        tap(s, .digit2); tap(s, .digit4)  // selection 3 1 2 4
+        tap(s, .returnKey)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: nil), "the numbers again")
+        XCTAssertTrue(w.allSatisfy { $0.focusCalls == 0 }, "nothing is raised while the batch waits")
+        tap(s, .digit2); tap(s, .digit3)
+        guard let d0 = deck(o) else { return XCTFail("no deck on \(String(describing: o.lastScene))") }
+        let mid = FakeDisplays.mid
+        let g4 = DeckLayout.layout(count: 4, visible: 5, in: mid.visibleFrame)
+        XCTAssertEqual(d0.cards.map(\.id), [3, 1, 2, 4], "selection order, head first")
+        XCTAssertEqual(d0.cards.map(\.frame), g4.cards)
+        XCTAssertEqual(d0.cards.map(\.highlighted), [true, false, false, false], "「다음」: the head card")
+        XCTAssertEqual(d0.cards.map(\.title), ["t3", "t1", "t2", "t4"])
+        XCTAssertEqual(d0.more, 0)
+        XCTAssertNil(d0.badge)
+        XCTAssertNil(d0.departing)
+        XCTAssertEqual(d0.filled, [])
+        // zone 1: the head (window 3) goes there, its card flies to the zone, the next card is the head
+        tap(s, .digit1)
+        XCTAssertEqual(w[2].setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertFalse(w[0].touched)
+        guard let d1 = deck(o) else { return XCTFail() }
+        XCTAssertEqual(d1.cards.map(\.id), [1, 2, 4])
+        XCTAssertEqual(d1.cards.map(\.frame), DeckLayout.layout(count: 3, visible: 5, in: mid.visibleFrame).cards)
+        XCTAssertEqual(d1.departing?.id, 3)
+        XCTAssertEqual(d1.departing?.frame, zoneFrames(mid)[1], "the flight ends on the zone's frame")
+        XCTAssertEqual(d1.departing?.from, g4.cards[0], "…and starts where the head card was")
+        XCTAssertEqual(d1.filled, [1])
+        XCTAssertFalse(s.isIdle)
+        tap(s, .digit2)
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.2")], "the next head")
+        tap(s, .digit3); tap(s, .digit4)
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.3")])
+        XCTAssertEqual(w[3].setFrameCalls, [r.expected("2.3.4")])
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertEqual(w[2].focusCalls, 1, "the batch's first window gets the focus")
+        XCTAssertEqual(r.fb.beeps, 0)
+        // at most `visible_cards`, the rest as +N
+        var c = ZonepadConfiguration.defaults
+        c.multi.visibleCards = 2
+        let r2 = Rig(); let o2 = FakeOverlay(); let s2 = makeSession(r2, o2, config: c)
+        _ = windows(r2, 4)
+        pick(s2, [.digit1, .digit2, .digit3, .digit4])
+        tap(s2, .digit2); tap(s2, .digit3)
+        guard let d2 = deck(o2) else { return XCTFail() }
+        XCTAssertEqual(d2.cards.map(\.id), [1, 2])
+        XCTAssertEqual(d2.more, 2)
+        XCTAssertNotNil(d2.badge)
+        // the wildcard tab ignores every window of the batch (§17.8): mid holds only batch windows → empty
+        let r4 = Rig(); let o4 = FakeOverlay(); let s4 = makeSession(r4, o4)
+        r4.disp.list = [FakeDisplays.mid, FakeDisplays.builtin]
+        for i in 0..<2 {
+            r4.ax.add(id: i + 1, FakeWindow(frame: Rect(x: 50 + Double(i) * 40, y: 40 + Double(i) * 60, width: 1200, height: 800),
+                                            pid: Int32(100 + i)))
+        }
+        r4.ax.add(id: 9, FakeWindow(frame: Rect(x: 1930, y: 30, width: 1400, height: 900), pid: 900))  // fills builtin
+        pick(s4, [.digit1, .digit2])
+        XCTAssertEqual(o4.lastScene, .observation(displays: [FakeDisplays.mid, FakeDisplays.builtin], wildcard: 1, cursor: nil))
+        // a single place outside a batch has no deck
+        let r3 = Rig(); let o3 = FakeOverlay(); let s3 = makeSession(r3, o3)
+        r3.ax.focused = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        tap(s3, .tab, .option); tap(s3, .digit2); tap(s3, .digit3)
+        XCTAssertNil(deck(o3))
+    }
+
+    func zoneFrames(_ display: DisplayInfo, preset: PresetKey = .three) -> [Int: Rect] {
+        let grid = DefaultPresets.all[preset]!
+        return Dictionary(uniqueKeysWithValues: grid.zones.map {
+            ($0, LayoutEngine.frame(for: grid.cells(of: $0)!, in: grid, usable: display.visibleFrame, gap: 1))
+        })
+    }
+
+    func testClosedWindowSkipped() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = windows(r, 3)
+        pick(s, [.digit1, .digit2, .digit3])
+        tap(s, .digit2); tap(s, .digit3)
+        // window 2 is closed (or minimized: off the on-screen list) while the batch waits
+        r.ax.windows.removeAll { $0.snapshot.id == 2 }
+        tap(s, .digit1)
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [3], "its card is dropped quietly")
+        tap(s, .digit2)
+        XCTAssertEqual(w[2].setFrameCalls, [r.expected("2.3.2")], "the next live window takes the zone")
+        XCTAssertFalse(w[1].touched)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(r.fb.beeps, 0, "no beep for a closed window")
+        XCTAssertEqual(w[0].focusCalls, 1)
+        // every remaining window gone: the session ends as soon as the effect side notices
+        let r2 = Rig(); let o2 = FakeOverlay(); let s2 = makeSession(r2, o2)
+        _ = windows(r2, 2)
+        pick(s2, [.digit1, .digit2])
+        tap(s2, .digit2)
+        r2.ax.windows.removeAll()
+        tap(s2, .digit3)
+        XCTAssertTrue(s2.isIdle)
+        XCTAssertEqual(o2.events.last, .hide)
+    }
+
+    func testFullScreenHeadPlacesAsyncAndAdvances() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = windows(r, 2)
+        w[0].isFullScreen = true
+        w[0].onExitFullScreen = { w[0].isFullScreen = false; w[0].frame = Rect(x: 200, y: 200, width: 800, height: 600) }
+        pick(s, [.digit1, .digit2])
+        tap(s, .digit2); tap(s, .digit3)
+        tap(s, .digit1)
+        XCTAssertEqual(w[0].exitFullScreenCalls, 1)
+        XCTAssertTrue(w[0].setFrameCalls.isEmpty, "placed only once full screen has ended")
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [2], "the deck does not wait for it")
+        XCTAssertFalse(s.isIdle)
+        tap(s, .digit2)
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertTrue(s.isIdle)
+        r.sched.runAll()
+        XCTAssertEqual(w[0].setFrameCalls.last, r.expected("2.3.1"))
+        XCTAssertEqual(r.fb.beeps, 0)
     }
 }

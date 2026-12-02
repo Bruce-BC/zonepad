@@ -2,6 +2,10 @@
 /// Pure value type: time comes in with every event, side effects go out as `InputEffect`s.
 public typealias Millis = Int
 
+/// §17.8 ZP-55: a window of the multi picker, by its label index in `[focus_control] labels` (the effect side keeps
+/// the listed window behind each index for the session).
+public typealias WindowRef = Int
+
 public struct KeyStroke: Equatable, Sendable {
     public var key: PhysicalKey
     public var modifiers: Modifiers
@@ -95,6 +99,8 @@ public enum InputStage: Equatable, Sendable {
     case hinting
     /// §17 ZP-40: the focus-control window picker is shown (the session's first stage, before the monitor numbers).
     case choosingWindow
+    /// §17.8 ZP-55: the multi picker is shown; `selected` in selection order (= placement order).
+    case choosingWindows(selected: [WindowRef])
 }
 
 public enum RejectReason: Equatable, Sendable {
@@ -112,6 +118,10 @@ public enum RejectReason: Equatable, Sendable {
     case noMonitorInDirection
     /// §16.13: an arrow on the preset or zone screen at the edge of the layout.
     case cursorAtEdge
+    /// §17.8: return in the multi picker with no window picked.
+    case nothingSelected
+    /// §17.8: a zone already filled in this batch (`[multi] allow_same_zone = false`).
+    case zoneFilled(Int)
 }
 
 public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
@@ -142,6 +152,18 @@ public enum InputEffect: Equatable, Sendable {
     /// §17 ZP-40: raise + focus the picker's window with label `index` of `[focus_control] labels`; it becomes the
     /// session's target (the effect side beeps and cancels when that label has no window).
     case pickWindow(index: Int)
+    /// §17.8: show the multi picker (the effect side lists the windows like `.showWindowPicker`; nothing picked yet).
+    case showMultiPicker
+    /// §17.8: the multi picker's selection changed (order badges in this order).
+    case multiSelection([WindowRef])
+    /// §17.8: these windows form the batch, in placement order; the first is the head (and the one focused at the end).
+    case beginBatch([WindowRef])
+    /// §17.8: the batch still to place (head first) and the zones of the shown zone screen this batch filled.
+    case batchState(remaining: [WindowRef], filled: Set<Int>)
+    /// §17.8: place the batch's head (the first of the last `.beginBatch` / `.batchState`) at the address.
+    case placeBatchHead(ZoneAddress)
+    /// §17.8: the batch is done: focus its first selected window.
+    case focusBatchFirst
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -172,6 +194,18 @@ public struct InputMachine: Sendable {
     private var cursorCommitOnRelease = false
     /// Preset screen: preset the arrow cursor is on (§16.13); nil until the first arrow.
     private var presetCursor: PresetKey?
+    /// §17.8: windows of the running batch still to place, head first; [] = no batch (single placement).
+    public private(set) var batch: [WindowRef] = []
+    /// §17.8: zones this batch filled, per zone screen (monitor choice + preset).
+    private var filledByScreen: [ZoneScreen: Set<Int>] = [:]
+    /// §17.8: windows of the running batch placed so far.
+    private var batchPlaced = 0
+
+    /// §17.8: zones of the shown zone screen this batch filled; [] outside a zone screen or a batch.
+    public var filled: Set<Int> {
+        guard case .choosingZones(let monitor, let preset) = stage else { return [] }
+        return filledByScreen[ZoneScreen(monitor: monitor, preset: preset)] ?? []
+    }
 
     public init(configuration: ZonepadConfiguration) { self.configuration = configuration }
 
@@ -192,6 +226,7 @@ public struct InputMachine: Sendable {
     public mutating func reset(configuration new: ZonepadConfiguration) {
         stage = .idle
         gesture = ZoneGesture()
+        clearBatch()
         commitOnRelease = false
         clearCursors()
         deadline = nil
@@ -230,12 +265,15 @@ public struct InputMachine: Sendable {
             guard case .choosingZones(let monitor, let preset) = stage, swallow else {
                 return InputResult(swallow: swallow, effects: [])
             }
-            return InputResult(swallow: true, effects: zoneKeyUp(key, at: t, monitor: monitor, preset: preset))
+            return InputResult(swallow: true, effects: zoneKeyUp(key, at: t, monitor: monitor, preset: preset, context: context))
         case .keyDown(let stroke, let t):
             if stage == .idle { return idleKeyDown(stroke, at: t) }
             swallowedDown.insert(stroke.key)
             if stroke.isRepeat { return InputResult(swallow: true, effects: []) }
-            return InputResult(swallow: true, effects: modalKeyDown(stroke, at: t, context: context))
+            let effects = modalKeyDown(stroke, at: t, context: context)
+            // §17.8: while a batch runs every key restarts the timeout (a held zone key keeps it off)
+            if !batch.isEmpty, stage != .idle, deadline != nil { deadline = t + configuration.modalTimeoutMs }
+            return InputResult(swallow: true, effects: effects)
         }
     }
 
@@ -290,6 +328,8 @@ public struct InputMachine: Sendable {
                   context.pickerWindowCount.map({ i < $0 }) ?? true else { return [.reject(.unexpectedKey)] }
             enter(.observing, at: t)
             return [.pickWindow(index: i), .showObservation]
+        case .choosingWindows(let selected):
+            return multiPickerKey(key, selected: selected, at: t, context: context)
         case .armed:
             if key == configuration.prefix.key {
                 enter(.observing, at: t)
@@ -298,11 +338,21 @@ public struct InputMachine: Sendable {
             return monitorKey(key, at: t, context: context)
         case .observing:
             // §16.14: grave starts the favourites cycle; tab and the arrows move the monitor cursor
-            if key == .grave { return startCycle(stroke, backwards: backwards, at: t, context: context) }
+            if key == .grave {
+                // §17.8: a favourite would place one window outside the deck's order: not while a batch runs
+                guard batch.isEmpty else { return [.reject(.unexpectedKey)] }
+                return startCycle(stroke, backwards: backwards, at: t, context: context)
+            }
             if key == .tab { return monitorCursorTab(stroke, backwards: backwards, at: t, context: context) }
             if let dir = SpatialCursor.direction(of: key) { return monitorCursorArrow(stroke, dir, at: t, context: context) }
             if key == .returnKey, let n = monitorCursor { return chooseMonitor(.index(n), at: t) }
             if key == configuration.prefix.key { return [] }
+            if configuration.multi.enabled, key == configuration.multi.key {
+                // §17.8: the multi picker; a batch still running is replaced by the new selection
+                clearBatch()
+                enter(.choosingWindows(selected: []), at: t)
+                return [.showMultiPicker]
+            }
             if let dir = observationDirection(for: key) {
                 enter(.observing, at: t)  // the session stays; the next placement targets the new focus
                 return [.focus(dir)]
@@ -328,17 +378,21 @@ public struct InputMachine: Sendable {
             if let dir = SpatialCursor.direction(of: key) { return presetCursorArrow(dir, monitor: monitor, at: t, context: context) }
             if key == .returnKey {
                 // §16.13: a shown cursor picks its preset; never moved → the v1 focus-the-monitor behaviour
-                if let preset = presetCursor {
-                    enter(.choosingZones(monitor, preset), at: t)
-                    return [.showZones(monitor, preset)]
-                }
+                if let preset = presetCursor { return enterZones(monitor, preset, at: t) }
                 return [.focusMonitor(monitor)] + end(.focusedMonitor)
             }
             guard let preset = PresetKey(physicalKey: key) else { return [.reject(.unexpectedKey)] }
             guard configuration.presets[preset] != nil else { return [.reject(.presetUnavailable)] }
-            enter(.choosingZones(monitor, preset), at: t)
-            return [.showZones(monitor, preset)]
+            return enterZones(monitor, preset, at: t)
         case .choosingZones(let monitor, let preset):
+            // §17.8: the skip key drops the deck's head (it stays where it is)
+            if !batch.isEmpty, key == configuration.multi.skipKey {
+                guard gesture.held.isEmpty else { return [.reject(.unexpectedKey)] }
+                batch.removeFirst()
+                if batch.isEmpty { return finishBatch() }
+                enter(.choosingZones(monitor, preset), at: t)
+                return [.batchState(remaining: batch, filled: filled), .showZones(monitor, preset)]
+            }
             if key == .tab { return moveZoneCursor(backwards: backwards, at: t, monitor: monitor, preset: preset, context: context) }
             if let dir = SpatialCursor.direction(of: key) {
                 return zoneCursorArrow(dir, at: t, monitor: monitor, preset: preset, context: context)
@@ -346,7 +400,7 @@ public struct InputMachine: Sendable {
             if key == .returnKey {
                 guard gesture.held.isEmpty, let zone = zoneCursor else { return [.reject(.unexpectedKey)] }
                 guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
-                return [.place(ZoneAddress(monitor: monitor, preset: preset, zones: [zone]))] + end(.placed)
+                return place(ZoneAddress(monitor: monitor, preset: preset, zones: [zone]), at: t, context: context)
             }
             // §16.20: only the characters the grid wrote are zone keys (physical keys; `4` is no key in 123/qwe)
             guard let grid = configuration.presets[preset], let zone = grid.zone(forKey: key) else {
@@ -356,6 +410,7 @@ public struct InputMachine: Sendable {
             }
             // a locked zone never joins the gesture; its keyUp is swallowed and ignored
             guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
+            guard !blockedByBatch.contains(zone) else { return [.reject(.zoneFilled(zone))] }  // §17.8, same way
             zoneCursor = nil
             return zoneKeyDown(zone, grid: grid, monitor: monitor, preset: preset)
         }
@@ -366,7 +421,13 @@ public struct InputMachine: Sendable {
         guard let n = monitorNumber(for: key) else { return [.reject(.unexpectedKey)] }
         let choice: MonitorChoice
         if n == 0 {
-            choice = .current
+            // §17.8: in a batch `0` is fixed to the head's monitor number, so the zone screen stays on that monitor
+            // when the next head lives elsewhere
+            if !batch.isEmpty, let c = context.currentMonitor, (1...max(1, context.monitorCount)).contains(c) {
+                choice = .index(c)
+            } else {
+                choice = .current
+            }
         } else if n <= context.monitorCount {
             choice = .index(n)
         } else {
@@ -467,7 +528,8 @@ public struct InputMachine: Sendable {
     private mutating func zoneCursorArrow(_ direction: Direction, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
                                           context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
-        let free = grid.readingOrder.filter { !context.locked.contains($0) }
+        let blocked = context.locked.union(blockedByBatch)
+        let free = grid.readingOrder.filter { !blocked.contains($0) }
         guard let first = free.first else { return [.reject(.noFreeZone)] }
         func centre(_ z: Int) -> (x: Double, y: Double)? {
             grid.cells(of: z).map { (Double($0.col) + Double($0.width) / 2, Double($0.row) + Double($0.height) / 2) }
@@ -521,14 +583,14 @@ public struct InputMachine: Sendable {
         guard let preset = context.recentPreset(for: monitor, configuration: configuration) else {
             return [.reject(.noRecentPreset)]
         }
-        enter(.choosingZones(monitor, preset), at: t)
-        return [.showZones(monitor, preset)]
+        return enterZones(monitor, preset, at: t)
     }
 
     private mutating func moveZoneCursor(backwards: Bool, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
                                          context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
-        let free = grid.readingOrder.filter { !context.locked.contains($0) }  // §16.20: reading order
+        let blocked = context.locked.union(blockedByBatch)
+        let free = grid.readingOrder.filter { !blocked.contains($0) }  // §16.20: reading order
         guard let first = free.first, let last = free.last else { return [.reject(.noFreeZone)] }
         let next: Int
         if let c = zoneCursor {
@@ -549,8 +611,8 @@ public struct InputMachine: Sendable {
     /// session ends there instead of hiding while it keeps swallowing keys.
     private mutating func back(at t: Millis) -> [InputEffect] {
         switch stage {
-        case .idle, .armed, .observing, .choosingWindow:
-            return end(.cancelled)
+        case .idle, .armed, .observing, .choosingWindow, .choosingWindows:
+            return end(.cancelled)  // §17.8: esc in the multi picker ends the session, the selection is dropped
         case .choosingPreset, .cyclingFavorites, .hinting:
             enter(.observing, at: t)
             return [.showObservation]
@@ -575,6 +637,7 @@ public struct InputMachine: Sendable {
     private mutating func end(_ reason: EndReason) -> [InputEffect] {
         stage = .idle
         gesture = ZoneGesture()
+        clearBatch()
         commitOnRelease = false
         clearCursors()
         deadline = nil
@@ -592,6 +655,106 @@ public struct InputMachine: Sendable {
         presetCursor = nil
     }
 
+    // MARK: - multi-mapping (§17.8 ZP-55)
+
+    /// The multi picker: a label key picks its window or, picked already, drops it (later picks move up); return
+    /// with one window = the single flow (§17.3), with more = a batch; other keys beep.
+    private mutating func multiPickerKey(_ key: PhysicalKey, selected: [WindowRef], at t: Millis,
+                                         context: InputContext) -> [InputEffect] {
+        if key == .returnKey {
+            guard let first = selected.first else { return [.reject(.nothingSelected)] }
+            enter(.observing, at: t)
+            if selected.count == 1 { return [.pickWindow(index: first), .showObservation] }
+            batch = selected
+            return [.beginBatch(selected), .showObservation]
+        }
+        guard let i = configuration.focusControlLabels.firstIndex(of: key),
+              context.pickerWindowCount.map({ i < $0 }) ?? true else { return [.reject(.unexpectedKey)] }
+        var next = selected
+        if let j = next.firstIndex(of: i) { next.remove(at: j) } else { next.append(i) }
+        stage = .choosingWindows(selected: next)
+        deadline = t + configuration.modalTimeoutMs
+        return [.multiSelection(next)]
+    }
+
+    /// The zone screen of `preset` on `monitor`; in a batch with the deck state first, and refused (staying on the
+    /// preset screen) when this batch already filled every zone of that screen.
+    private mutating func enterZones(_ monitor: MonitorChoice, _ preset: PresetKey, at t: Millis) -> [InputEffect] {
+        guard !batch.isEmpty else {
+            enter(.choosingZones(monitor, preset), at: t)
+            return [.showZones(monitor, preset)]
+        }
+        let done = filledByScreen[ZoneScreen(monitor: monitor, preset: preset)] ?? []
+        if let grid = configuration.presets[preset], freeZones(grid, locked: [], filled: done).isEmpty {
+            return [.reject(.noFreeZone)]
+        }
+        enter(.choosingZones(monitor, preset), at: t)
+        return [.batchState(remaining: batch, filled: done), .showZones(monitor, preset)]
+    }
+
+    /// A decided placement: outside a batch place and end; in a batch place the head, record its zones and stay on
+    /// the zone screen for the next head — back to the preset screen when no zone is left, the end after the last.
+    private mutating func place(_ address: ZoneAddress, at t: Millis, context: InputContext) -> [InputEffect] {
+        guard !batch.isEmpty else { return [.place(address)] + end(.placed) }
+        let screen = ZoneScreen(monitor: address.monitor, preset: address.preset)
+        let done = filledByScreen[screen] ?? []
+        if !configuration.multi.allowSameZone, let hit = address.zones.intersection(done).min() {
+            gesture = ZoneGesture()
+            zoneCursor = nil
+            deadline = t + configuration.modalTimeoutMs
+            return [.reject(.zoneFilled(hit)), .showZones(address.monitor, address.preset)]
+        }
+        batch.removeFirst()
+        batchPlaced += 1
+        let now = done.union(address.zones)
+        filledByScreen[screen] = now
+        if batch.isEmpty { return [.placeBatchHead(address)] + finishBatch() }
+        let effects: [InputEffect] = [.placeBatchHead(address), .batchState(remaining: batch, filled: now)]
+        if let grid = configuration.presets[address.preset], freeZones(grid, locked: context.locked, filled: now).isEmpty {
+            enter(.choosingPreset(address.monitor), at: t)
+            return effects + [.reject(.noFreeZone), .showPresets(address.monitor)]
+        }
+        enter(.choosingZones(address.monitor, address.preset), at: t)
+        return effects + [.showZones(address.monitor, address.preset)]
+    }
+
+    /// The effect side found these batch windows closed or minimized: they leave the deck quietly. The zone screen
+    /// is shown again (when no zone key is held) so the deck redraws; an emptied batch ends the session.
+    public mutating func dropFromBatch(_ refs: Set<WindowRef>) -> [InputEffect] {
+        guard !batch.isEmpty else { return [] }
+        let next = batch.filter { !refs.contains($0) }
+        guard next != batch else { return [] }
+        batch = next
+        if batch.isEmpty { return finishBatch() }
+        var effects: [InputEffect] = [.batchState(remaining: batch, filled: filled)]
+        if case .choosingZones(let monitor, let preset) = stage, gesture.held.isEmpty, gesture.decision == nil {
+            zoneCursor = nil
+            effects.append(.showZones(monitor, preset))
+        }
+        return effects
+    }
+
+    /// The batch ran out: focus its first window when something was placed, else just end.
+    private mutating func finishBatch() -> [InputEffect] {
+        batchPlaced > 0 ? [.focusBatchFirst] + end(.placed) : end(.cancelled)
+    }
+
+    /// Zones of the shown screen a batch window may not take (filled earlier in this batch), unless allowed.
+    private var blockedByBatch: Set<Int> {
+        batch.isEmpty || configuration.multi.allowSameZone ? [] : filled
+    }
+
+    private func freeZones(_ grid: PresetGrid, locked: Set<Int>, filled: Set<Int>) -> [Int] {
+        let blocked = configuration.multi.allowSameZone ? locked : locked.union(filled)
+        return grid.zones.filter { !blocked.contains($0) }
+    }
+
+    private mutating func clearBatch() {
+        batch = []
+        filledByScreen = [:]
+        batchPlaced = 0
+    }
+
     // MARK: - zone gesture (§5.4)
 
     private mutating func zoneKeyDown(_ zone: Int, grid: PresetGrid, monitor: MonitorChoice, preset: PresetKey) -> [InputEffect] {
@@ -606,7 +769,8 @@ public struct InputMachine: Sendable {
         return refreshPreview(grid: grid, monitor: monitor, preset: preset)
     }
 
-    private mutating func zoneKeyUp(_ key: PhysicalKey, at t: Millis, monitor: MonitorChoice, preset: PresetKey) -> [InputEffect] {
+    private mutating func zoneKeyUp(_ key: PhysicalKey, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
+                                    context: InputContext) -> [InputEffect] {
         // the preset key's own keyUp (it chose this preset) is never held, so it is no zone release (§16.20)
         guard let grid = configuration.presets[preset], let zone = grid.zone(forKey: key), gesture.held.contains(zone),
               let anchor = gesture.anchor else { return [] }
@@ -623,7 +787,7 @@ public struct InputMachine: Sendable {
         }
         guard gesture.held.isEmpty, let decision = gesture.decision else { return [] }
         if let placed = grid.enclosingZones(for: decision) {
-            return [.place(ZoneAddress(monitor: monitor, preset: preset, zones: placed))] + end(.placed)
+            return place(ZoneAddress(monitor: monitor, preset: preset, zones: placed), at: t, context: context)
         }
         gesture = ZoneGesture()
         deadline = t + configuration.modalTimeoutMs
@@ -640,6 +804,12 @@ public struct InputMachine: Sendable {
         gesture.preview = next
         return [.preview(monitor, preset, zones: next.zones, pending: next.pending)]
     }
+}
+
+/// §17.8: one zone screen of a batch (zones filled are remembered per screen).
+private struct ZoneScreen: Hashable, Sendable {
+    var monitor: MonitorChoice
+    var preset: PresetKey
 }
 
 private struct Preview: Equatable, Sendable {

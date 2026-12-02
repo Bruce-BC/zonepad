@@ -67,11 +67,16 @@ public enum WindowPicker {
         }
     }
 
+    /// Smallest card (Task 5 review): a tiny window still gets room for its badge, icon and title.
+    public static let minimumCard = (width: 160.0, height: 120.0)
+
     /// The largest rect with `window`'s aspect inside `cell`, centred, never larger than the window itself
-    /// (a small window keeps its size, like Mission Control). A degenerate window fills the cell.
+    /// (a small window keeps its size, like Mission Control) unless that is below `minimumCard`: then it grows,
+    /// aspect kept, until it is at least that big or touches the cell. A degenerate window fills the cell.
     public static func fit(_ window: Rect, in cell: Rect) -> Rect {
         guard window.width > 0, window.height > 0 else { return cell }
-        let scale = min(cell.width / window.width, cell.height / window.height, 1)
+        let grow = max(1, minimumCard.width / window.width, minimumCard.height / window.height)
+        let scale = min(cell.width / window.width, cell.height / window.height, grow)
         let w = window.width * scale, h = window.height * scale
         return Rect(x: cell.midX - w / 2, y: cell.midY - h / 2, width: w, height: h)
     }
