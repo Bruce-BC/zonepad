@@ -241,4 +241,73 @@ final class SessionControllerTests: XCTestCase {
                        .keyUp(.digit1, at: 7))
         XCTAssertNil(EventTapController.inputEvent(type: .flagsChanged, keyCode: 58, flags: flags, autorepeat: 0, at: 8))
     }
+
+    func testHandleOffMainUsesCachedCountAndSchedulesEffects() {
+        final class RecordingDisplays: DisplayPort {
+            let key: DispatchSpecificKey<Bool>
+            let lock = NSLock()
+            var callsOnTapQueue = 0
+            init(key: DispatchSpecificKey<Bool>) { self.key = key }
+            func displays() -> [DisplayInfo] {
+                lock.lock(); defer { lock.unlock() }
+                if DispatchQueue.getSpecific(key: key) == true { callsOnTapQueue += 1 }
+                return [FakeDisplays.builtin, FakeDisplays.mid, FakeDisplays.left]
+            }
+        }
+        let tapKey = DispatchSpecificKey<Bool>()
+        let tapQueue = DispatchQueue(label: "test.tap")
+        tapQueue.setSpecific(key: tapKey, value: true)
+        let effects = DispatchQueue(label: "test.effects")
+        let displays = RecordingDisplays(key: tapKey)
+        let ax = FakeAccessibility(), fb = FakeFeedback(), o = FakeOverlay()
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300)); ax.focused = w
+        let service = PlacementService(accessibility: ax, displays: displays, feedback: fb,
+                                       mover: ImmediateMover(), configuration: .defaults)
+        var t: Millis = 0
+        let s = SessionController(service: service, overlay: o, feedback: fb, clock: { t }, configuration: .defaults)
+        s.schedule = { effects.async(execute: $0) }
+        effects.sync { s.refreshDisplayCount() }
+        var swallowed: [Bool] = []
+        tapQueue.sync {
+            func key(_ k: PhysicalKey, _ m: Modifiers = []) {
+                t += 10; swallowed.append(s.handle(.keyDown(KeyStroke(key: k, modifiers: m), at: t)))
+                t += 10; swallowed.append(s.handle(.keyUp(k, at: t)))
+            }
+            key(.tab, .option); key(.digit1); key(.digit3); key(.digit1)
+        }
+        effects.sync {}
+        XCTAssertEqual(swallowed, Array(repeating: true, count: 8))
+        XCTAssertEqual(displays.callsOnTapQueue, 0, "handle() never queries DisplayPort on the tap thread")
+        let ordered = MonitorOrdering.ordered(displays.displays(), order: .leftToRight)
+        let expected = try! PlacementPlanner.target(for: ZoneAddress.parse("1.3.1")!, displays: ordered,
+                                                    currentIndex: nil, configuration: .defaults).frame
+        XCTAssertEqual(w.setFrameCalls, [expected])
+        XCTAssertEqual(o.events.last, .hide)
+    }
+
+    func testCachedDisplayCountBoundsMonitorChoice() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        s.displayCount.value = 3
+        prefix(s)  // session start re-reads the count (3) on the effect side
+        XCTAssertEqual(s.displayCount.value, 3)
+        s.displayCount.value = 1  // e.g. a display was unplugged and the cache refreshed
+        XCTAssertTrue(down(s, .digit2))
+        XCTAssertEqual(r.fb.beeps, 1, "monitor 2 is out of range for a cached count of 1")
+        up(s, .digit2)
+        s.refreshDisplayCount()
+        XCTAssertEqual(s.displayCount.value, 3)
+        tap(s, .digit2)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: ZonepadConfiguration.defaults.presets))
+    }
+
+    func testMachTimeToMillis() {
+        // Apple silicon timebase 125/3: 24 MHz ticks
+        XCTAssertEqual(MonotonicClock.millis(fromMachTime: 24_000_000, numer: 125, denom: 3), 1_000)
+        XCTAssertEqual(MonotonicClock.millis(fromMachTime: 5_000_000, numer: 1, denom: 1), 5)
+        let a = MonotonicClock.millis(fromMachTime: mach_absolute_time())
+        let b = Int(DispatchTime.now().uptimeNanoseconds / 1_000_000)
+        XCTAssertLessThanOrEqual(abs(a - b), 2, "event timestamps share the DispatchTime uptime base")
+        XCTAssertLessThanOrEqual(abs(MonotonicClock.now() - b), 2)
+    }
 }

@@ -1,28 +1,72 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import ZonepadCore
 
+/// Milliseconds on the mach-absolute-time base (the base of `CGEvent.timestamp`).
 public enum MonotonicClock {
-    public static func now() -> Millis { Int(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
+    private static let timebase: (numer: UInt32, denom: UInt32) = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return (info.numer, info.denom)
+    }()
+
+    public static func now() -> Millis { millis(fromMachTime: mach_absolute_time()) }
+
+    public static func millis(fromMachTime t: UInt64) -> Millis {
+        millis(fromMachTime: t, numer: timebase.numer, denom: timebase.denom)
+    }
+
+    /// ticks × numer / denom = nanoseconds.
+    public static func millis(fromMachTime t: UInt64, numer: UInt32, denom: UInt32) -> Millis {
+        guard denom != 0 else { return Int(t / 1_000_000) }
+        return Int(Double(t) * Double(numer) / Double(denom) / 1_000_000)
+    }
 }
 
-/// Session-level keyboard tap on the main run loop. The handler decides swallow synchronously and
-/// must not block (placement work is dispatched asynchronously by `SessionController`).
+/// Session-level keyboard tap serviced on its own thread's run loop, so main-thread work
+/// (AX calls to a hung app, overlay drawing, CLI requests) never delays system-wide keystrokes.
+/// The handler runs on the tap thread and must not block; `perform` posts work to that thread.
+/// `start`, `stop` and `isRunning` are thread-safe.
 public final class EventTapController {
     private let handler: (InputEvent) -> Bool
-    /// Called after the system disabled the tap (timeout / user input) and it was re-enabled.
+    /// Called on the tap thread after the system disabled the tap (timeout / user input) and it was re-enabled.
     public var onDisabled: (() -> Void)?
+    private let lock = NSLock()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
+    private var thread: TapThread?
 
     public init(handler: @escaping (InputEvent) -> Bool) { self.handler = handler }
 
-    public var isRunning: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
+    public var isRunning: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+    }
+
+    /// Runs `block` on the tap thread (starting the thread if needed).
+    public func perform(_ block: @escaping () -> Void) {
+        let loop = runLoop()
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue, block)
+        CFRunLoopWakeUp(loop)
+    }
+
+    private func runLoop() -> CFRunLoop {
+        lock.lock(); defer { lock.unlock() }
+        if let t = thread { return t.loop }
+        let t = TapThread()
+        t.start()
+        t.ready.wait()
+        thread = t
+        return t.loop
+    }
 
     /// false when the tap cannot be created (no Accessibility permission).
     @discardableResult
     public func start() -> Bool {
-        if tap != nil { return isRunning }
+        let loop = runLoop()
+        lock.lock(); defer { lock.unlock() }
+        if let port = tap { return CGEvent.tapIsEnabled(tap: port) }
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, refcon in
@@ -36,20 +80,23 @@ public final class EventTapController {
             userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return false }
         let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+        CFRunLoopAddSource(loop, src, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
         tap = port
         source = src
         return true
     }
 
+    /// Releases the keyboard at once from any thread (no wait for main or the tap thread).
     public func stop() {
-        guard let port = tap else { return }
+        lock.lock()
+        let port = tap, src = source, loop = thread?.loop
+        tap = nil; source = nil
+        lock.unlock()
+        guard let port else { return }
         CGEvent.tapEnable(tap: port, enable: false)
-        if let src = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes) }
+        if let src, let loop { CFRunLoopRemoveSource(loop, src, .commonModes) }
         CFMachPortInvalidate(port)
-        tap = nil
-        source = nil
     }
 
     deinit { stop() }
@@ -57,13 +104,15 @@ public final class EventTapController {
     private func process(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let port = tap { CGEvent.tapEnable(tap: port, enable: true) }
+            lock.lock(); let port = tap; lock.unlock()
+            if let port { CGEvent.tapEnable(tap: port, enable: true) }
             onDisabled?()
             return Unmanaged.passUnretained(event)
         default:
+            let time = event.timestamp == 0 ? MonotonicClock.now() : MonotonicClock.millis(fromMachTime: event.timestamp)
             guard let input = Self.inputEvent(
                 type: type, keyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags,
-                autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat), at: MonotonicClock.now())
+                autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat), at: time)
             else { return Unmanaged.passUnretained(event) }
             return handler(input) ? nil : Unmanaged.passUnretained(event)
         }
@@ -84,5 +133,24 @@ public final class EventTapController {
         default:
             return nil
         }
+    }
+}
+
+/// Long-lived thread whose run loop services the tap, the deadline timer and the permission check.
+private final class TapThread: Thread {
+    let ready = DispatchSemaphore(value: 0)
+    private(set) var loop: CFRunLoop!
+
+    override init() {
+        super.init()
+        name = "zonepad.eventtap"
+        qualityOfService = .userInteractive
+    }
+
+    override func main() {
+        loop = CFRunLoopGetCurrent()
+        RunLoop.current.add(NSMachPort(), forMode: .default)  // keeps the run loop alive without sources
+        ready.signal()
+        while true { CFRunLoopRun() }
     }
 }

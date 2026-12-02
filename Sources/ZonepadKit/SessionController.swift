@@ -1,9 +1,24 @@
 import Foundation
 import ZonepadCore
 
+/// Thread-safe display count read by `handle()` off the main thread (nil = not cached).
+public final class DisplayCountCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Int?
+    public init() {}
+    public var value: Int? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
 /// Runs the keyboard flow: `InputMachine` decides synchronously (swallow or pass), the resulting
 /// effects (AX, overlay, beeps) run through `schedule` so an event-tap callback never blocks on them.
 /// The target window is captured once at `.beginSession` and never re-queried during a session (§5.2).
+///
+/// Threading: `handle`, `tick`, `reset` and `updateConfiguration` are confined to one thread (the tap
+/// thread in the app); effect blocks run wherever `schedule` sends them (main in the app). `handle`
+/// makes no AppKit/AX call when `displayCount` is cached.
 public final class SessionController {
     public let service: PlacementService
     let overlay: OverlayPort
@@ -12,6 +27,8 @@ public final class SessionController {
 
     /// Runs effect work in order; inline by default (tests), `DispatchQueue.main.async` in the app.
     public var schedule: (@escaping () -> Void) -> Void = { $0() }
+    /// When set, `handle` reads the monitor count from here instead of querying `DisplayPort`.
+    public let displayCount = DisplayCountCache()
 
     private var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
@@ -35,7 +52,7 @@ public final class SessionController {
     @discardableResult
     public func handle(_ event: InputEvent) -> Bool {
         // monitor count only matters inside modal stages; idle keystrokes stay cheap
-        let count = machine.stage == .idle ? 0 : service.displays.displays().count
+        let count = machine.stage == .idle ? 0 : (displayCount.value ?? service.displays.displays().count)
         let result = machine.handle(event, monitorCount: count)
         if !result.effects.isEmpty {
             let effects = result.effects
@@ -46,6 +63,9 @@ public final class SessionController {
     }
 
     public func tick() { handle(.tick(at: clock())) }
+
+    /// Re-reads the display count into the cache; call where `DisplayPort` may be queried (main).
+    public func refreshDisplayCount() { displayCount.value = service.displays.displays().count }
 
     /// Applies at once when idle; during a session it waits until the session ends.
     public func updateConfiguration(_ configuration: ZonepadConfiguration) {
@@ -75,6 +95,7 @@ public final class SessionController {
             case .beginSession:
                 target = service.accessibility.focusedWindow()
                 scene = nil
+                if displayCount.value != nil { refreshDisplayCount() }
             case .showObservation:
                 show(.observation(displays: service.orderedDisplays()))
             case .showPresets(let choice):

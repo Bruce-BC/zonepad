@@ -29,7 +29,10 @@ private final class SendableBox<T>: @unchecked Sendable {
     init(_ value: T) { self.value = value }
 }
 
-/// Wires Config → Service → Session → Tap + SocketListener + MenuBar. Everything runs on the main thread.
+/// Wires Config → Service → Session → Tap + SocketListener + MenuBar.
+/// Threads: the tap thread owns the event tap, `SessionController.handle/tick/reset/updateConfiguration`,
+/// the deadline timer and the 1 s permission check; main owns AX/overlay effects, menu, config store
+/// and CLI requests. Main-thread stalls (a hung app's AX) never delay keystrokes or the permission release.
 final class AppController: NSObject, NSApplicationDelegate {
     private var store: ConfigurationStore!
     private var accessibility = SystemAccessibility()
@@ -39,6 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var tap: EventTapController!
     private var listener: SocketListener?
     private var menu: MenuBarController!
+    // tap thread only
     private var permissionTimer: Timer?
     private var tickTimer: Timer?
 
@@ -57,13 +61,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         session = SessionController(service: service, overlay: overlay, feedback: service.feedback,
                                     clock: MonotonicClock.now, configuration: config)
         session.schedule = { DispatchQueue.main.async(execute: $0) }
-        tap = EventTapController { [weak self] event in
+        session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
+        tap = EventTapController { [weak self] event in  // tap thread
             guard let self else { return false }
             let swallow = self.session.handle(event)
             self.rescheduleTick()
             return swallow
         }
-        tap.onDisabled = { [weak self] in self?.session.reset(); self?.rescheduleTick() }
+        tap.onDisabled = { [weak self] in self?.session.reset(); self?.rescheduleTick() }  // tap thread
         menu = MenuBarController(onReload: { [weak self] in self?.store.reload() },
                                  onOpenConfig: { [weak self] in self?.openConfig() },
                                  onQuit: { NSApp.terminate(nil) })
@@ -71,12 +76,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         store.startWatching()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
-            self?.overlay.screensChanged()  // displays themselves are re-read at every action (ZP-03)
+            // displays themselves are re-read at every action (ZP-03); the count feeds the tap thread
+            self?.overlay.screensChanged()
+            self?.session.refreshDisplayCount()
         }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkPermissions() }
-        RunLoop.main.add(timer, forMode: .common)
-        permissionTimer = timer
-        checkPermissions()
+        tap.perform { [weak self] in
+            guard let self else { return }
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkPermissions() }
+            RunLoop.current.add(timer, forMode: .common)
+            self.permissionTimer = timer
+            self.checkPermissions()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -85,20 +95,22 @@ final class AppController: NSObject, NSApplicationDelegate {
         store?.stopWatching()
     }
 
-    // MARK: - permission & Secure Input (§7.2)
+    // MARK: - permission & Secure Input (§7.2) — tap thread
 
     private func checkPermissions() {
         let trusted = AXIsProcessTrusted()
         if trusted {
             if !tap.isRunning { tap.stop(); tap.start() }
         } else if tap.isRunning || !session.isIdle {
-            tap.stop()  // release the keyboard at once when trust is lost
+            tap.stop()  // release the keyboard at once when trust is lost, without waiting for main
             session.reset()
             rescheduleTick()
         }
-        refreshMenu(trusted: trusted)
+        let secure = IsSecureEventInputEnabled()
+        DispatchQueue.main.async { [weak self] in self?.refreshMenu(trusted: trusted, secureInput: secure) }
     }
 
+    /// Tap thread only.
     private func rescheduleTick() {
         tickTimer?.invalidate()
         tickTimer = nil
@@ -108,7 +120,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.session.tick()
             self?.rescheduleTick()
         }
-        RunLoop.main.add(t, forMode: .common)
+        RunLoop.current.add(t, forMode: .common)
         tickTimer = t
     }
 
@@ -116,14 +128,15 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func configurationChanged(_ result: Result<ZonepadConfiguration, ConfigError>) {
         if case .success(let c) = result {
-            session?.updateConfiguration(c)
+            if let session, let tap { tap.perform { session.updateConfiguration(c) } }
             overlay?.configuration = c
         }
-        refreshMenu(trusted: AXIsProcessTrusted())
+        refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
     }
 
-    private func refreshMenu(trusted: Bool) {
-        menu?.update(AppStatus(trusted: trusted, secureInput: IsSecureEventInputEnabled(), configError: store.lastError))
+    /// Main thread.
+    private func refreshMenu(trusted: Bool, secureInput: Bool) {
+        menu?.update(AppStatus(trusted: trusted, secureInput: secureInput, configError: store.lastError))
     }
 
     private func openConfig() {
