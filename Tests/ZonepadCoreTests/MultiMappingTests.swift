@@ -350,4 +350,23 @@ extension InputMachineTests {
         XCTAssertEqual(zoneTap(.digit1, 270), [batchPlaced([1]), .batchState(remaining: [1], filled: [1]),
                                                .showZones(.index(2), .three)])
     }
+
+    /// §16.22 review round 1: the effect side refused a head the machine let through — it is the head again, its
+    /// zones are free again and the zone screen is shown again; after the last window (the session ended) nothing.
+    func testReturnedHeadIsTheHeadAgain() {
+        pickBatch([.digit1, .digit2, .digit3])
+        send(down(.digit2, 50)); send(down(.digit3, 60))
+        _ = zoneTap(.digit1, 70)
+        XCTAssertEqual(m.batch, [1, 2]); XCTAssertEqual(m.filled, [1])
+        let a = ZoneAddress(monitor: .index(2), preset: .three, zones: [1])
+        XCTAssertEqual(m.returnBatchHead(0, from: a), [.batchState(remaining: [0, 1, 2], filled: []), .showZones(.index(2), .three)])
+        XCTAssertEqual(m.returnBatchHead(0, from: a), [], "already in the batch")
+        XCTAssertEqual(zoneTap(.digit1, 80), [batchPlaced([1]), .batchState(remaining: [1, 2], filled: [1]),
+                                              .showZones(.index(2), .three)], "zone 1 is free again")
+        // the last window ended the session: nothing to return to
+        _ = zoneTap(.digit2, 90)
+        XCTAssertEqual(zoneTap(.digit3, 100), [batchPlaced([3]), .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(m.returnBatchHead(2, from: ZoneAddress(monitor: .index(2), preset: .three, zones: [3])), [])
+        XCTAssertEqual(m.stage, .idle)
+    }
 }

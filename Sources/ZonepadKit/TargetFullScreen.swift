@@ -55,6 +55,21 @@ final class FullScreenWait {
     }
 }
 
+/// What one monitor shows now (§16.22 동작 1) — the one judgement behind single placements, batch heads under
+/// `refuse` (§17.8) and the wildcard's empty monitor (§16.12).
+enum MonitorScreen {
+    /// No full-bounds window, or only windowed ones (AX reads `AXFullScreen = false`) or the moving window itself;
+    /// `windowed` = the first such window, for the trace.
+    case clear(windowed: WindowSnapshot?)
+    /// Another window's full-screen app (AX reads `AXFullScreen = true`).
+    case fullScreen(WindowPort, WindowSnapshot)
+    /// A full-bounds window AX cannot reach or whose `AXFullScreen` cannot be read.
+    case ambiguous(WindowSnapshot)
+
+    var isClear: Bool { if case .clear = self { return true }; return false }
+    var isFullScreen: Bool { if case .fullScreen = self { return true }; return false }
+}
+
 /// What the placement does after the target monitor was judged.
 enum TargetJudgement {
     case proceed
@@ -82,20 +97,43 @@ extension PlacementService {
         }
     }
 
-    /// 1-based monitors (in `displays` order) a full-bounds window covers: never 「빈 모니터」 (§16.12), and a batch
-    /// head aimed there is refused under `refuse`. The on-screen list only (no AX): unsure counts as full screen.
-    static func fullScreenMonitors(displays: [DisplayInfo], windows: [WindowSnapshot], excludingPid: Int32?,
-                                   excludingFrame: Rect?) -> Set<Int> {
-        Set(displays.enumerated().compactMap { i, d in
-            fullBoundsWindows(on: d, windows: windows, excludingPid: excludingPid, excludingFrame: excludingFrame)
-                .isEmpty ? nil : i + 1
-        })
+    /// §16.22 동작 1 for `display` from the on-screen list `windows`: full-bounds candidates (except the moving window,
+    /// by pid + frame, or `moving` itself) resolved through AX (`window(for:)` = pid + frame) — `AXFullScreen` true
+    /// wins over every other candidate, then unsure (unreachable or unreadable), then windowed (false).
+    func judgeScreen(_ display: DisplayInfo, windows: [WindowSnapshot], excludingPid: Int32?, excludingFrame: Rect?,
+                     moving: WindowPort? = nil) -> MonitorScreen {
+        var unsure: WindowSnapshot?, windowed: WindowSnapshot?
+        for c in Self.fullBoundsWindows(on: display, windows: windows, excludingPid: excludingPid,
+                                        excludingFrame: excludingFrame) {
+            guard let port = accessibility.window(for: c) else { unsure = unsure ?? c; continue }
+            if let moving, port.isSameWindow(as: moving) { windowed = windowed ?? c; continue }
+            switch port.fullScreenAttribute {
+            case true?: return .fullScreen(port, c)
+            case false?: windowed = windowed ?? c
+            case nil: unsure = unsure ?? c
+            }
+        }
+        if let unsure { return .ambiguous(unsure) }
+        return .clear(windowed: windowed)
     }
 
-    /// The same from the window list now, for the session's batch head (`pid`, `frame`).
+    /// Each monitor (1-based, `displays` order) that is not clear, judged from `windows`; AX is asked only for
+    /// full-bounds candidates.
+    func unclearMonitors(displays: [DisplayInfo], windows: [WindowSnapshot], excludingPid: Int32?,
+                         excludingFrame: Rect?) -> [Int: MonitorScreen] {
+        var result: [Int: MonitorScreen] = [:]
+        for (i, d) in displays.enumerated() {
+            let screen = judgeScreen(d, windows: windows, excludingPid: excludingPid, excludingFrame: excludingFrame)
+            if !screen.isClear { result[i + 1] = screen }
+        }
+        return result
+    }
+
+    /// §17.8 under `refuse`: the monitors a batch head (`pid`, `frame`) is refused for now — another window's
+    /// full-screen app, as a single placement judges it (unsure is left to the placement: no move, ZE307).
     public func fullScreenMonitorIndices(pid: Int32?, frame: Rect?, displays: [DisplayInfo]) -> Set<Int> {
-        Self.fullScreenMonitors(displays: displays, windows: accessibility.visibleWindows(), excludingPid: pid,
-                                excludingFrame: frame)
+        Set(unclearMonitors(displays: displays, windows: accessibility.visibleWindows(), excludingPid: pid,
+                            excludingFrame: frame).filter { $0.value.isFullScreen }.keys)
     }
 
     /// §16.22 동작 1 + the mode: the target monitor of `address` judged from the on-screen list and AX.
@@ -111,25 +149,20 @@ extension PlacementService {
         guard let monitor = try? PlacementPlanner.target(for: address, displays: displays, currentIndex: currentIndex,
                                                           configuration: configuration).monitorIndex else { return .proceed }
         let display = displays[monitor - 1]
-        let candidates = Self.fullBoundsWindows(on: display, windows: accessibility.visibleWindows(),
-                                                excludingPid: window.pid, excludingFrame: current)
-        guard !candidates.isEmpty else { return .proceed }
-        var unsure: WindowSnapshot?, windowed: WindowSnapshot?
-        var found: (port: WindowPort, snapshot: WindowSnapshot)?
-        for c in candidates {
-            guard let port = accessibility.window(for: c) else { unsure = unsure ?? c; continue }
-            if port.isSameWindow(as: window) { windowed = windowed ?? c; continue }
-            switch port.fullScreenAttribute {
-            case true?: found = (port, c)
-            case false?: windowed = windowed ?? c
-            case nil: unsure = unsure ?? c
-            }
-            if found != nil { break }
-        }
         func log(_ pid: Int32, _ result: String, error: Bool = false) {
             traceTarget(traceID, window: window, monitor: monitor, display: display, pid: pid, result: result, error: error)
         }
-        if let (port, snapshot) = found {
+        switch judgeScreen(display, windows: accessibility.visibleWindows(), excludingPid: window.pid,
+                           excludingFrame: current, moving: window) {
+        case .clear(let windowed):
+            if let windowed { log(windowed.pid, "none") }
+            return .proceed
+        case .ambiguous(let snapshot):
+            feedback.beep()
+            log(snapshot.pid, "ambiguous", error: true)
+            if let traceID { traceEnd(traceID, window: window, event: "failed", frame: current) }
+            return .stop(.failed("cannot tell whether monitor \(monitor) is showing a full-screen app; not moved"))
+        case .fullScreen(let port, let snapshot):
             if configuration.targetFullScreen == .refuse {
                 feedback.beep()
                 if !window.isFullScreen { bounce(window, from: current, toward: display) }
@@ -141,14 +174,6 @@ extension PlacementService {
             if !asked { port.exitFullScreen() }
             return .exit(TargetExit(window: port, display: display, monitor: monitor, pid: snapshot.pid))
         }
-        if let snapshot = unsure {
-            feedback.beep()
-            log(snapshot.pid, "ambiguous", error: true)
-            if let traceID { traceEnd(traceID, window: window, event: "failed", frame: current) }
-            return .stop(.failed("cannot tell whether monitor \(monitor) is showing a full-screen app; not moved"))
-        }
-        if let snapshot = windowed { log(snapshot.pid, "none") }
-        return .proceed
     }
 
     /// §16.22 해석 B in a batch (§17.8): the machine refused the head for monitor `monitor`; it bounces toward it.
@@ -180,8 +205,9 @@ extension PlacementService {
         schedulePoll(w)
     }
 
-    /// Order rule (b): a newer command for `window` ends its older waits first, so they never move it later.
-    func endWaits(for window: WindowPort) {
+    /// Order rule (b): a newer command for `window` — a placement, or a key session taking it as its target — ends
+    /// its older waits first, so they never move it later.
+    public func endWaits(for window: WindowPort) {
         for w in waits where w.active && w.window.isSameWindow(as: window) { finish(w, event: "superseded", frame: nil) }
     }
 

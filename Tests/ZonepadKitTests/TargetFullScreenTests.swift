@@ -400,3 +400,95 @@ extension MultiMappingSessionTests {
         XCTAssertEqual(fs.exitFullScreenCalls, 0)
     }
 }
+
+/// Review round 1.
+extension MultiMappingSessionTests {
+    /// Important 1, rule (b): a key session that takes over a window still waiting for a full-screen exit ends that
+    /// wait — cancelling the session leaves the window where it is, even once the full-screen app has left.
+    func testSessionOnAWaitingWindowEndsItsWait() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.liveFrames = true
+        let fs = fullScreenOnBuiltin(r)
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.place(.parse("3.3.12")!, window: w), .exitingTargetFullScreen(monitor: 3))  // e.g. the CLI
+        r.ax.focused = w
+        tap(s, .tab, .option)  // the session captures the same window
+        tap(s, .escape)
+        XCTAssertTrue(s.isIdle)
+        fs.isFullScreen = false; fs.frame = Rect(x: 2000, y: 100, width: 800, height: 600)
+        r.sched.runAll()
+        XCTAssertTrue(w.setFrameCalls.isEmpty, "the older wait never moves the window after the newer command")
+        XCTAssertEqual(w.focusCalls, 0)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    /// Important 2 (a): one judgement for every path — a full-bounds window whose AXFullScreen reads false is no
+    /// full-screen app, so a batch head under `refuse` is placed onto that monitor like a single placement.
+    func testBatchRefuseUsesTheAXJudgement() {
+        var c = ZonepadConfiguration.defaults
+        c.targetFullScreen = .refuse
+        let r = Rig(config: c); let o = FakeOverlay(); let s = makeSession(r, o, config: c)
+        let w = windows(r, 2)
+        let cover = fullScreenOnBuiltin(r); cover.isFullScreen = false  // a windowed window filling builtin
+        pick(s, [.digit1, .digit2])
+        tap(s, .digit3); tap(s, .digit3)
+        tap(s, .digit1)
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("3.3.1")])
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [2])
+        XCTAssertEqual(r.fb.beeps, 0)
+        XCTAssertEqual(cover.exitFullScreenCalls, 0)
+    }
+
+    /// Important 2 (b): the monitor turned full screen after the zone screen was read — the machine let the head
+    /// through, the service refuses it, and the head goes back to the top of the deck (not dropped).
+    func testServiceRefusedHeadReturnsToDeck() {
+        var c = ZonepadConfiguration.defaults
+        c.targetFullScreen = .refuse
+        let r = Rig(config: c); let o = FakeOverlay(); let s = makeSession(r, o, config: c)
+        let w = windows(r, 2)
+        pick(s, [.digit1, .digit2])
+        tap(s, .digit3); tap(s, .digit3)  // builtin's zone screen: no full-screen app yet
+        let fs = fullScreenOnBuiltin(r)  // a full-screen app appears on builtin
+        tap(s, .digit1)
+        XCTAssertFalse(w[0].touched)
+        XCTAssertEqual(fs.exitFullScreenCalls, 0)
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(s.isIdle)
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [1, 2], "the refused head is the head again")
+        tap(s, .escape); tap(s, .escape)
+        tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [2])
+        tap(s, .digit2)
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("1.3.2")])
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(w[0].focusCalls, 1, "the batch ends on its first window")
+    }
+}
+
+extension TargetFullScreenTests {
+    /// Important 2: the monitors a batch head is refused for, and the wildcard's 「not empty」, come from the same
+    /// judgement as a single placement — AX true = full screen; AX false = windowed; unreadable / unreachable =
+    /// unsure (not a refusal, but never an empty monitor either).
+    func testOneJudgementForBatchAndWildcard() {
+        let (r, _) = rig(.refuse)
+        let ordered = r.service.orderedDisplays()
+        // left and mid are filled: builtin is the only monitor the wildcard could pick
+        r.ax.add(id: 2, FakeWindow(frame: ordered[0].visibleFrame, pid: 200))
+        r.ax.add(id: 3, FakeWindow(frame: ordered[1].visibleFrame, pid: 300))
+        let fs = fullScreenApp(r)
+        let batch = r.ax.visibleWindows().filter { $0.id == 50 }
+        XCTAssertEqual(r.service.fullScreenMonitorIndices(pid: nil, frame: nil, displays: ordered), [3])
+        XCTAssertNil(r.service.emptyMonitorIndex(pid: nil, frame: nil, displays: ordered, currentIndex: 2, excluding: batch))
+        fs.isFullScreen = false
+        XCTAssertEqual(r.service.fullScreenMonitorIndices(pid: nil, frame: nil, displays: ordered), [])
+        XCTAssertEqual(r.service.emptyMonitorIndex(pid: nil, frame: nil, displays: ordered, currentIndex: 2,
+                                                   excluding: batch), 3, "a windowed batch window does not hold builtin")
+        fs.fullScreenReadable = false
+        XCTAssertEqual(r.service.fullScreenMonitorIndices(pid: nil, frame: nil, displays: ordered), [],
+                       "unsure is not a refusal (the service judges it: ZE307)")
+        XCTAssertNil(r.service.emptyMonitorIndex(pid: nil, frame: nil, displays: ordered, currentIndex: 2,
+                                                 excluding: batch), "an unsure monitor is never empty")
+    }
+}

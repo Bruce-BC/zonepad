@@ -91,8 +91,10 @@ public final class PlacementService {
     public func emptyMonitorIndex(pid: Int32?, frame: Rect?, displays: [DisplayInfo], currentIndex: Int?,
                                   excluding: [WindowSnapshot] = []) -> Int? {
         var i = occupancyInputs(pid: pid, frame: frame)
-        // §16.22: a monitor showing a full-screen app is never empty, even when that window is left out below
-        let fullScreen = Self.fullScreenMonitors(displays: displays, windows: i.windows, excludingPid: pid, excludingFrame: frame)
+        // §16.22: a monitor showing a full-screen app (or unsure) is never empty, even when that window is left out
+        // below; judged like a placement onto it
+        let fullScreen = Set(unclearMonitors(displays: displays, windows: i.windows, excludingPid: pid,
+                                             excludingFrame: frame).keys)
         if !excluding.isEmpty {
             let ids = Set(excluding.map(\.id))
             let frames = i.windows.filter { ids.contains($0.id) }.map(\.frame)  // current frames, not the listed ones
@@ -107,8 +109,8 @@ public final class PlacementService {
     func emptyMonitorIndices(target: WindowPort?) -> Set<Int> {
         let i = occupancyInputs(pid: target?.pid, frame: target?.frame)
         let displays = orderedDisplays()
-        let fullScreen = Self.fullScreenMonitors(displays: displays, windows: i.windows, excludingPid: target?.pid,
-                                                 excludingFrame: target?.frame)
+        let fullScreen = Set(unclearMonitors(displays: displays, windows: i.windows, excludingPid: target?.pid,
+                                             excludingFrame: target?.frame).keys)
         return Set(MonitorOccupancy.emptyMonitors(displays: displays, windows: i.windows, pinned: i.pinned,
                                                   target: i.target, unavailable: fullScreen))
     }

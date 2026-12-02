@@ -338,15 +338,16 @@ grid = ["123",
 
 ## 20. 다음 버전 (예정, 설치본에 없음)
 
-- 전체 화면 앱이 떠 있는 모니터로 매핑 (§16.22 ZP-59, 구현 전) — 창이 전체 화면 뒤로 넘어가지 않음
+- 전체 화면 앱이 떠 있는 모니터로 매핑 (§16.22 ZP-59, 구현 Task 3h · 설치 전 · 기기 미확인) — 창이 전체 화면 뒤로 넘어가지 않음
   - 대상 모니터에 전체 화면 앱이 떠 있으면 그 앱이 전체 화면에서 튕겨져 나옴 → 매핑한 창이 그 모니터 구역에 보이게 배치되고 focus 받음 · 튕겨 나온 앱은 macOS 가 놓는 자리 그대로
   - 3초 안에 전체 화면이 안 끝나거나 전체 화면인지 확실하지 않으면 창을 옮기지 않음 · 경고음 (안 보이는 곳으로 보내지 않음)
   - 와일드카드 (9절): 전체 화면 앱이 떠 있는 모니터는 빈 모니터로 고르지 않음
   - 다중 매핑 · 즐겨찾기 · CLI `place` 도 같음 · CLI 응답 `leaving full screen on monitor N, then placing <주소>`
   - 다중 매핑: 같은 모니터로 가는 창이 여럿이어도 전체 화면 해제 요청은 1회
+  - 해제를 기다리는 창에 새 배치 · 새 세션이 시작되면 이전 대기는 끝남 (그 창을 나중에 옮기지 않음)
   - 옮기는 창도 전체 화면이면 둘 다 끝난 뒤 배치
   - 설정 `[placement] target_fullscreen = "exit"` (기본) · `"refuse"` = 배치 거절 · 그 밖의 값 = 설정 오류 (줄 번호)
-  - `refuse`: 창은 제자리 · 대상 모니터 쪽으로 최대 24 pt 밀렸다 돌아오는 짧은 animation (`[animation] mode = "none"` · 「동작 줄이기」면 생략) + 경고음 · 전체 화면 앱은 그대로 · 다중 매핑에서는 그 창이 덱 맨 위에 남아 다른 모니터로 다시 고름 · CLI 응답 `target monitor N is showing a full-screen app (target_fullscreen = refuse)` (exit code 1)
+  - `refuse`: 창은 제자리 · 대상 모니터 쪽으로 최대 24 pt 밀렸다 돌아오는 짧은 animation (`[animation] mode = "none"` · 「동작 줄이기」면 생략) + 경고음 · 전체 화면 앱은 그대로 · 다중 매핑에서는 그 창이 덱 맨 위에 남아 다른 모니터로 다시 고름 (덱의 마지막 창은 예외 — 세션이 이미 끝나 창만 제자리) · CLI 응답 `target monitor N is showing a full-screen app (target_fullscreen = refuse)` (exit code 1)
   - 진단 (`placement_trace`): `target-fullscreen` 줄 — 모니터 번호 · display id · 전체 화면 앱 pid · 결과 (`exited` · `timeout` · `ambiguous` · `none` · `refused`) · 해제 실패 · 판정 애매 = `code=ZE307` · 창 제목 없음
 
 - Chromium 계열 (ego lite · Brave · Chrome) 배치 수정 (§16.21 ZP-58, 구현 Task 3g · 설치 전) — 모든 앱 같은 경로

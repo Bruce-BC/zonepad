@@ -775,6 +775,23 @@ public struct InputMachine: Sendable {
         return effects
     }
 
+    /// §16.22 해석 B: the effect side refused the head placed at `address` (its monitor turned full screen after the
+    /// context was read): it is the head again and its zones are free again; the zone screen is shown again when no
+    /// zone key is held. Nothing once the batch is over (the last window ended the session).
+    public mutating func returnBatchHead(_ ref: WindowRef, from address: ZoneAddress) -> [InputEffect] {
+        guard !batch.isEmpty, stage != .idle, !batch.contains(ref) else { return [] }
+        batch.insert(ref, at: 0)
+        batchPlaced -= 1
+        // without `allow_same_zone` no other window of the batch filled these zones on this screen
+        filledByScreen[ZoneScreen(monitor: address.monitor, preset: address.preset)]?.subtract(address.zones)
+        var effects: [InputEffect] = [.batchState(remaining: batch, filled: filled)]
+        if case .choosingZones(let monitor, let preset) = stage, gesture.held.isEmpty, gesture.decision == nil {
+            zoneCursor = nil
+            effects.append(.showZones(monitor, preset))
+        }
+        return effects
+    }
+
     /// The batch ran out: focus its first window when something was placed, else just end.
     private mutating func finishBatch() -> [InputEffect] {
         batchPlaced > 0 ? [.focusBatchFirst] + end(.placed) : end(.cancelled)

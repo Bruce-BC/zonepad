@@ -276,6 +276,7 @@ public final class SessionController {
         batchConfiguration = configuration
         var rejected: Set<Int>?
         var dropRest = false  // the session was abandoned mid-batch: later effects must not show anything again
+        var refusedHead: (ref: WindowRef, address: ZoneAddress)?  // §16.22: goes back to the deck after this batch
         for effect in effects {
             if dropRest { break }
             switch effect {
@@ -293,7 +294,10 @@ public final class SessionController {
                 wildcardMonitor = nil
                 dropPicker()
                 dropBatch()
-                context.update { $0.currentMonitor = nil; $0.locked = []; $0.batchCovered = []; $0.wildcardMonitor = nil }
+                context.update {
+                    $0.currentMonitor = nil; $0.locked = []; $0.batchCovered = []; $0.wildcardMonitor = nil
+                    $0.fullScreenMonitors = []
+                }
                 if displayCount.value != nil { refreshDisplayCount() }
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
@@ -318,6 +322,7 @@ public final class SessionController {
                 hidePlate(configuration)  // nothing pressed yet: session start, or right after a reject
                 pruneBatch(session: serial)  // §17.8: a window closed while the batch waited leaves the deck
                 if !inSession { dropRest = true; continue }  // …and the batch (so the session) may have ended with it
+                refreshFullScreenMonitors(configuration)  // §16.22: read again for each zone screen of a batch
                 guard let s = zonesScene(choice, preset, lit: [], pending: [], configuration: configuration) else {
                     abandon(session: serial); continue
                 }
@@ -380,7 +385,7 @@ public final class SessionController {
                 pruneBatch(session: serial)
                 if !inSession { dropRest = true }  // every remaining window was gone: the session ended inside
             case .placeBatchHead(let address):
-                placeBatchHead(address, configuration: configuration)
+                if let ref = placeBatchHead(address, configuration: configuration) { refusedHead = (ref, address) }
             case .focusBatchFirst:
                 if let ref = batchFirst, let window = batchPorts[ref] { service.focus(window: window) }
             case .pickWindow(let index):
@@ -427,6 +432,13 @@ public final class SessionController {
             pendingCapture = false
             captureTarget(configuration)
         }
+        // §16.22 해석 B: the service refused a head the machine had let through (the monitor turned full screen after
+        // the context was read): the machine puts it back on top of the deck, after this batch of effects
+        if let refusedHead, !dropRest {
+            performOnInputThread { [weak self] in
+                self?.returnBatchHead(refusedHead.ref, address: refusedHead.address, session: serial)
+            }
+        }
         // the red mark lands on the scene shown after the reject (the machine re-emits `.showZones`)
         if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption, let deck) = scene {
             show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected,
@@ -443,7 +455,10 @@ public final class SessionController {
     }
 
     /// Effect side: `window` becomes the session's target; everything derived from the old one is dropped.
+    /// Order rule (b): a full-screen wait of an earlier command for that window ends here (§16.22), so it never
+    /// moves the window under this session or after it.
     private func retarget(_ window: WindowPort?, configuration: ZonepadConfiguration) {
+        if let window { service.endWaits(for: window) }
         target = window
         targetGeometry = nil
         lockCache = [:]
@@ -466,11 +481,23 @@ public final class SessionController {
             ? service.emptyMonitorIndex(pid: pid, frame: frame, displays: displays, currentIndex: current,
                                         excluding: batchRemaining.compactMap { batchWindows[$0] }) : nil
         wildcardMonitor = wildcard
-        // §16.22 해석 B: the monitors a batch head is refused for (the machine keeps the head in the deck)
-        let fullScreen = inSession && !batchRemaining.isEmpty && configuration.targetFullScreen == .refuse
-            ? service.fullScreenMonitorIndices(pid: pid, frame: frame, displays: displays) : []
-        context.update { $0.wildcardMonitor = wildcard; $0.fullScreenMonitors = fullScreen }
+        context.update { $0.wildcardMonitor = wildcard }
+        refreshFullScreenMonitors(configuration, displays: displays, pid: pid, frame: frame)
         redrawObservationIfChanged(displays)
+    }
+
+    /// §16.22 해석 B: the monitors the batch head is refused for (the machine keeps the head in the deck), judged
+    /// like a single placement onto them; [] outside a batch or under `exit`.
+    private func refreshFullScreenMonitors(_ configuration: ZonepadConfiguration, displays: [DisplayInfo]? = nil,
+                                           pid: Int32? = nil, frame: Rect? = nil) {
+        guard inSession, !batchRemaining.isEmpty, configuration.targetFullScreen == .refuse else {
+            context.update { $0.fullScreenMonitors = [] }
+            return
+        }
+        let head = displays == nil ? target : nil  // a zone screen: the session's target is the head
+        let fullScreen = service.fullScreenMonitorIndices(pid: head?.pid ?? pid, frame: head?.frame ?? frame,
+                                                          displays: displays ?? service.orderedDisplays())
+        context.update { $0.fullScreenMonitors = fullScreen }
     }
 
     /// Orientation and frame of each monitor, for the preset tab fallback and the monitor arrows (§16.12, §16.13).
@@ -783,6 +810,16 @@ public final class SessionController {
     }
 
     /// Input thread: drops closed batch windows from the machine's batch of session `serial`.
+    /// Input thread: the head `ref` the service refused at `address` goes back on top of session `serial`'s batch.
+    private func returnBatchHead(_ ref: WindowRef, address: ZoneAddress, session serial: Int) {
+        guard serial == sessionSerial else { return }
+        let effects = machine.returnBatchHead(ref, from: address)
+        guard !effects.isEmpty else { return }
+        let config = machine.configuration
+        let at = clock()
+        schedule { [weak self] in self?.run(effects, configuration: config, session: serial, at: at) }
+    }
+
     private func dropFromBatch(_ refs: Set<WindowRef>, session serial: Int) {
         guard serial == sessionSerial else { return }
         let effects = machine.dropFromBatch(refs)
@@ -795,15 +832,16 @@ public final class SessionController {
     /// Places the head at `address`: immediately (the head's card flies to the zone instead of a ghost), except the
     /// last window, which ends the session and moves like a single placement. A native full-screen head leaves full
     /// screen and is placed later (§16.15); the deck does not wait. A head whose window went away is skipped quietly.
-    private func placeBatchHead(_ address: ZoneAddress, configuration: ZonepadConfiguration) {
-        guard let ref = batchRemaining.first else { return }
+    /// Returns the head when the service refused it (§16.22 `refuse`): it goes back to the deck.
+    private func placeBatchHead(_ address: ZoneAddress, configuration: ZonepadConfiguration) -> WindowRef? {
+        guard let ref = batchRemaining.first else { return nil }
         let last = batchRemaining.count == 1
         let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
         hidePlate(configuration)
         // review fix 1 (minor): the machine already dropped the head; beep so the user notices it left the batch
         // (`.noWindow` / `.failed` below beep inside the service; a fresh lock beeps here)
-        guard let window = batchPorts[ref], window.frame != nil else { feedback.beep(); return }
-        if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); return }
+        guard let window = batchPorts[ref], window.frame != nil else { feedback.beep(); return nil }
+        if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); return nil }
         let ordered = service.orderedDisplays()
         let planned = try? PlacementPlanner.target(for: address, displays: ordered,
                                                    currentIndex: service.currentMonitorIndex(of: window),
@@ -816,7 +854,8 @@ public final class SessionController {
         switch outcome {
         case .placed(let r), .movedOnly(let r): batchPlacedFrames.append((r, ref))
         case .exitingFullScreen, .exitingTargetFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
-        case .noWindow, .failed, .refusedTargetFullScreen: return
+        case .refusedTargetFullScreen: return ref  // the service beeped and bounced it
+        case .noWindow, .failed: return nil
         }
         let screen = Self.screenKey(address.monitor, address.preset)
         if let icon = batchViews[ref]?.icon {
@@ -828,6 +867,7 @@ public final class SessionController {
         }
         refreshRecentPresets()
         refreshFavorites(configuration)
+        return nil
     }
 
     /// The right-edge deck for the zone screen of `preset` on `display` (§17.8); nil outside a batch.
