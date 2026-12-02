@@ -99,6 +99,34 @@ struct MCProbeOverlay: Codable, Equatable {
     var aboveMissionControl: Bool?
 }
 
+/// §20.2 stage A: one thumbnail the bridge read (`mc.windows`), in label order, with the rule that matched it to a
+/// listed window. Title length only.
+struct MCProbeThumbnail: Codable, Equatable {
+    var label: Int
+    var frame: MCProbeRect
+    var titleLength: Int
+    var rule: MCMatchRule
+
+    /// The same matching and label order as the picker (`MissionControlMatcher`).
+    static func make(thumbnails: [(frame: Rect, title: String?)], windows: [PickerWindow], titles: [Int: String],
+                     displays: [DisplayInfo]) -> [MCProbeThumbnail] {
+        let matches = MissionControlMatcher.match(thumbnails: thumbnails, windows: windows, titles: titles, displays: displays)
+        let order = MissionControlMatcher.labelOrder(thumbnails.map(\.frame), displays: displays)
+        return order.enumerated().map { rank, i in
+            let f = thumbnails[i].frame
+            return MCProbeThumbnail(label: rank + 1, frame: MCProbeRect(x: f.x, y: f.y, width: f.width, height: f.height),
+                                    titleLength: thumbnails[i].title?.count ?? 0, rule: matches[i].rule)
+        }
+    }
+}
+
+/// What the probe matches thumbnails against: the picker's window list, AX titles and the displays in order.
+struct MCProbeWindowContext {
+    var windows: [PickerWindow]
+    var titles: [Int: String]
+    var displays: [DisplayInfo]
+}
+
 struct MCProbeCloseAttempt: Codable, Equatable {
     var method: String
     var issued: Bool
@@ -127,6 +155,8 @@ struct MCProbeReport: Codable, Equatable {
     var dockRootAttributes: [String] = []
     var elements: [MCProbeElement] = []
     var dockWindowsDuring: [MCProbeWindow] = []
+    /// §20.2 stage A: what the picker's bridge reads from the same tree, with the match rule per thumbnail.
+    var thumbnails: [MCProbeThumbnail] = []
     /// Dock windows present during Mission Control but not before.
     var missionControlWindows: [Int] = []
     var overlays: [MCProbeOverlay] = []
@@ -214,6 +244,8 @@ struct MCProbeSummary: Codable, Equatable {
     var overlayLines: [String]
     var closeTried: [String]
     var closedBy: String?
+    var bridgeThumbnails: Int
+    var thumbnailLines: [String]
     var notes: [String]
 
     static func make(_ r: MCProbeReport) -> MCProbeSummary {
@@ -235,7 +267,10 @@ struct MCProbeSummary: Codable, Equatable {
             dockWindowsBefore: r.dockWindowsBefore.count, dockWindowsDuring: r.dockWindowsDuring.count,
             missionControlWindowCount: r.missionControlWindows.count, overlayRun: r.options.overlay,
             overlayAbove: above, overlayLines: lines, closeTried: r.closeAttempts.map(\.method),
-            closedBy: r.closeAttempts.first(where: \.closed)?.method, notes: r.notes)
+            closedBy: r.closeAttempts.first(where: \.closed)?.method, bridgeThumbnails: r.thumbnails.count,
+            thumbnailLines: r.thumbnails.map { t in
+                "thumbnail \(t.label): \(Int(t.frame.width))×\(Int(t.frame.height)) · title length \(t.titleLength) · match \(t.rule.rawValue)"
+            }, notes: r.notes)
     }
 
     var text: String {
@@ -248,6 +283,8 @@ struct MCProbeSummary: Codable, Equatable {
         out.append("roles: " + (roles.isEmpty ? "none" : roles.map { "\($0.key) \($0.value)" }.joined(separator: ", ")))
         out.append("thumbnail candidates: \(thumbnailCandidates) (inside a display: \(thumbnailCandidatesInsideDisplays))"
                    + " · pressable > 80×50 any role: \(pressableLarge)")
+        out.append("bridge thumbnails (mc.windows): \(bridgeThumbnails)")
+        out += thumbnailLines
         out.append("Dock windows: before \(dockWindowsBefore) · during \(dockWindowsDuring) · new during MC \(missionControlWindowCount)")
         out += overlayRun ? (overlayLines.isEmpty ? ["overlay: no panel shown"] : overlayLines) : ["overlay: not run (add --overlay)"]
         let tried = closeTried.isEmpty ? "" : " (tried: \(closeTried.joined(separator: ", ")))"
@@ -280,6 +317,7 @@ final class MissionControlProbe {
 
     private let options: MCDumpOptions
     private let completion: (ZonepadResponse) -> Void
+    private let windows: (() -> MCProbeWindowContext)?
     private var report: MCProbeReport
     private var dockPid: pid_t = 0
     private var openedAt = Date()
@@ -287,37 +325,39 @@ final class MissionControlProbe {
     private var missionControl: Set<Int> = []
     private var panels: [(name: String, panel: NSPanel)] = []
 
-    static func run(options: MCDumpOptions, buildCommit: String?, completion: @escaping (ZonepadResponse) -> Void) {
+    /// `windows`: the picker's window list for the match rules (§20.2); nil = no thumbnail matching.
+    static func run(options: MCDumpOptions, buildCommit: String?, windows: (() -> MCProbeWindowContext)? = nil,
+                    completion: @escaping (ZonepadResponse) -> Void) {
         guard current == nil else {
             completion(ZonepadResponse(ok: false, message: "a Mission Control probe is already running")); return
         }
-        let probe = MissionControlProbe(options: options, buildCommit: buildCommit, completion: completion)
+        let probe = MissionControlProbe(options: options, buildCommit: buildCommit, windows: windows, completion: completion)
         current = probe
         probe.begin()
     }
 
-    private init(options: MCDumpOptions, buildCommit: String?, completion: @escaping (ZonepadResponse) -> Void) {
+    private init(options: MCDumpOptions, buildCommit: String?, windows: (() -> MCProbeWindowContext)?,
+                 completion: @escaping (ZonepadResponse) -> Void) {
         self.options = options
+        self.windows = windows
         self.completion = completion
         report = .empty(startedAt: ISO8601DateFormatter().string(from: Date()), options: options)
         report.buildCommit = buildCommit
     }
 
     private func begin() {
-        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+        guard let pid = MissionControlApp.dockPid() else {
             report.notes.append("Dock process not found")
             finish(); return
         }
-        dockPid = dock.processIdentifier
+        dockPid = pid
         report.dockPid = dockPid
         report.displays = Self.displays()
         report.dockWindowsBefore = dockWindows(Self.onScreenWindows())
         report.baselineElementCount = walk().elements.count
 
-        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.exposelauncher")
-            ?? URL(fileURLWithPath: "/System/Applications/Mission Control.app")
-        report.openMethod = "NSWorkspace.open(\(url.path))"
-        report.opened = NSWorkspace.shared.open(url)
+        report.openMethod = "NSWorkspace.open(\(MissionControlApp.url.path))"
+        report.opened = MissionControlApp.toggle()
         guard report.opened else {
             report.notes.append("NSWorkspace could not open Mission Control")
             finish(); return
@@ -341,6 +381,12 @@ final class MissionControlProbe {
         if report.stable || ms >= Self.pollLimitMs {
             if !report.stable { report.notes.append("element count did not settle within \(Self.pollLimitMs) ms") }
             report.dockRootAttributes = Self.attributeNames(AXUIElementCreateApplication(dockPid))
+            if let context = windows?() {
+                let found = MissionControlTree.thumbnails(SystemMCAXNode(AXUIElementCreateApplication(dockPid)))
+                report.thumbnails = MCProbeThumbnail.make(thumbnails: found.map { (frame: $0.frame, title: $0.title) },
+                                                          windows: context.windows, titles: context.titles,
+                                                          displays: context.displays)
+            }
             report.dockWindowsDuring = dockWindows(Self.onScreenWindows())
             missionControl = Set(MCProbeAnalysis.missionControlWindows(before: report.dockWindowsBefore,
                                                                       during: report.dockWindowsDuring).map(\.number))
@@ -413,9 +459,7 @@ final class MissionControlProbe {
         let issued: Bool
         switch method {
         case "toggle-app":
-            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.exposelauncher")
-                ?? URL(fileURLWithPath: "/System/Applications/Mission Control.app")
-            issued = NSWorkspace.shared.open(url)
+            issued = MissionControlApp.toggle()
         case "esc-to-dock":
             issued = postEscape { $0.postToPid(self.dockPid) }
         default:

@@ -259,6 +259,17 @@ final class ConfigurationTests: XCTestCase {
         }
     }
 
+    // MARK: - [look] native (spec §20.2 ZP-57)
+
+    func testConfigLookNative() throws {
+        XCTAssertTrue(ZonepadConfiguration.defaults.lookNative, "the real Mission Control by default")
+        XCTAssertTrue(try ConfigurationLoader.parse("").0.lookNative)
+        XCTAssertFalse(try ConfigurationLoader.parse("[look]\nnative = false\n").0.lookNative)
+        XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[look]\nnative = \"no\"\n")) {
+            XCTAssertEqual(($0 as? ConfigError)?.line, 3)
+        }
+    }
+
     // MARK: - [multi] (spec §17.8 ZP-55)
 
     func testMultiKeyClashIsConfigError() throws {

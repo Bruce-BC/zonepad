@@ -232,6 +232,13 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             }
         case .windowPicker:
             break  // §17.3: each card is its own layer (`PickerCardLayer`) so it can spring from its window
+        case .missionControl(let badges, _):
+            for b in badges {
+                let r = local(b.frame)
+                // each badge is drawn by the display holding the thumbnail's centre
+                guard bounds.contains(CGPoint(x: r.midX, y: r.midY)) else { continue }
+                MissionControlBadgeStyle.draw(b, in: r, style: style)
+            }
         }
     }
 
@@ -482,7 +489,7 @@ enum PickerCardStyle {
     }
 
     /// A bright circle (label white) with the number in dark gray: reads as "picked", unlike the dark label badge.
-    private static func drawOrder(_ n: Int, in r: CGRect, style: OverlayStyle) {
+    static func drawOrder(_ n: Int, in r: CGRect, style: OverlayStyle) {
         let circle = NSBezierPath(ovalIn: r)
         NSColor(white: style.labelWhite, alpha: 0.95 * style.labelAlpha).setFill()
         circle.fill()
@@ -509,6 +516,35 @@ enum PickerCardStyle {
             .paragraphStyle: paragraph, .shadow: shadow,
         ])
         text.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}
+
+/// §20.2 stage A look over a Mission Control thumbnail: the §16.6a label badge at its centre (the replica card's badge
+/// size), a picked thumbnail's border and order circle as on the replica cards (§17.8); a dimmed badge at 40 %.
+enum MissionControlBadgeStyle {
+    static let dimmedAlpha = PickerCardView.unlabeledAlpha
+    static let corner = 10.0
+
+    /// `r`: the thumbnail, display-local (flipped).
+    static func draw(_ b: MCBadgeView, in r: CGRect, style: OverlayStyle) {
+        if b.highlighted {
+            let w = 3 * style.borderScale
+            let ring = NSBezierPath(roundedRect: r.insetBy(dx: -w / 2, dy: -w / 2), xRadius: corner, yRadius: corner)
+            ring.lineWidth = w
+            NSColor(white: style.labelWhite, alpha: 0.95 * style.labelAlpha).setStroke()
+            ring.stroke()
+        }
+        if let label = b.label {
+            let side = PickerCardStyle.badgeSide(card: r)
+            let ctx = NSGraphicsContext.current?.cgContext
+            ctx?.saveGState()
+            if b.dimmed { ctx?.setAlpha(dimmedAlpha) }
+            ctx?.beginTransparencyLayer(auxiliaryInfo: nil)
+            LabelPainter.badge(label, center: CGPoint(x: r.midX, y: r.midY), side: side, style: style)
+            ctx?.endTransparencyLayer()
+            ctx?.restoreGState()
+        }
+        if let order = b.order { PickerCardStyle.drawOrder(order, in: PickerCardStyle.orderRect(card: r), style: style) }
     }
 }
 

@@ -1389,3 +1389,252 @@ final class MultiMappingSessionTests: XCTestCase {
         XCTAssertEqual(r.fb.beeps, 1)
     }
 }
+
+/// Records what the session asks of Mission Control (§20.2 stage A); `list` nil = the thumbnails never settle.
+final class FakeMissionControl: MissionControlPort {
+    var openResult = true
+    var list: [MCThumbnail]? = []
+    var pressResult = true
+    var events: [String] = []
+    var pressed: [Rect] = []
+    func open() -> Bool { events.append("open"); return openResult }
+    func thumbnails(timeout: TimeInterval) -> [MCThumbnail]? { events.append("thumbnails \(timeout)"); return list }
+    func press(_ thumbnail: MCThumbnail) -> Bool { events.append("press"); pressed.append(thumbnail.frame); return pressResult }
+    func close() { events.append("close") }
+}
+
+/// spec §20.2 ZP-57 stage A: the window picker's labels on the real Mission Control, replica fallback.
+final class MissionControlSessionTests: XCTestCase {
+    var now: Millis = 1_000
+    let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
+    /// Thumbnails as Mission Control lays them out (AX order b, c, a): c on left, a top of mid, b lower on mid.
+    let tb = Rect(x: 800, y: 500, width: 500, height: 400)
+    let tc = Rect(x: -1700, y: 100, width: 500, height: 400)
+    let ta = Rect(x: 200, y: 150, width: 500, height: 400)
+
+    func makeSession(_ r: Rig, _ o: FakeOverlay, _ mc: MissionControlPort?, config: ZonepadConfiguration = .defaults) -> SessionController {
+        let s = SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
+                                  configuration: config)
+        s.missionControl = mc
+        return s
+    }
+    func tap(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) {
+        now += 10; s.handle(.keyDown(KeyStroke(key: key, modifiers: mods), at: now))
+        now += 10; s.handle(.keyUp(key, at: now))
+    }
+    func openPicker(_ s: SessionController) { tap(s, .grave, .option) }
+
+    /// a (id 1) and b (id 2) on mid, c (id 3) on left — as `WindowPickerSessionTests.threeWindows`.
+    func threeWindows(_ r: Rig) -> (a: FakeWindow, b: FakeWindow, c: FakeWindow) {
+        func big(_ x: Double, _ y: Double, pid: Int32) -> FakeWindow {
+            FakeWindow(frame: Rect(x: x, y: y, width: 1000, height: 800), pid: pid)
+        }
+        let a = big(100, 100, pid: 100), b = big(900, 200, pid: 200), c = big(-1900, -150, pid: 300)
+        r.ax.focused = a
+        r.ax.add(id: 1, a); r.ax.add(id: 2, b); r.ax.add(id: 3, c)
+        return (a, b, c)
+    }
+
+    /// b and a carry their window titles (`t2`, `t1`); c has none (matched by order and aspect).
+    func thumbnails(extra: [MCThumbnail] = []) -> [MCThumbnail] {
+        [MCThumbnail(frame: tb, title: "t2", element: FakeMCNode("AXButton")),
+         MCThumbnail(frame: tc, title: nil, element: FakeMCNode("AXButton")),
+         MCThumbnail(frame: ta, title: "t1", element: FakeMCNode("AXButton"))] + extra
+    }
+
+    func badge(_ frame: Rect, _ label: String?, order: Int? = nil, highlighted: Bool = false, dimmed: Bool = false) -> MCBadgeView {
+        MCBadgeView(frame: frame, label: label, order: order, highlighted: highlighted, dimmed: dimmed)
+    }
+
+    func testThumbnailsGetLabelsInOrder() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (a, b, c) = threeWindows(r)
+        mc.list = thumbnails()
+        var log: [String] = []
+        o.onShow = { scene in if case .missionControl = scene { log.append("show badges") } }
+        o.onFlush = { log.append("flush") }
+        openPicker(s)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6"])
+        XCTAssertEqual(log.prefix(2), ["show badges", "flush"], "the badges are the session's first frame")
+        XCTAssertEqual(o.lastScene, .missionControl([badge(tc, "1"), badge(ta, "2"), badge(tb, "3")]),
+                       "monitor → top → bottom → left → right, by where the thumbnails are")
+        XCTAssertFalse(o.scenes.contains { if case .windowPicker = $0 { return true }; return false }, "no replica")
+        XCTAssertEqual(s.lastMissionControlMatch, [.orderAspect, .title, .title])
+        tap(s, .digit5)  // three thumbnails: the machine knows the count
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(s.isIdle)
+        tap(s, .digit2)  // a
+        XCTAssertEqual(mc.pressed, [ta], "AXPress on the thumbnail: macOS raises the window and closes Mission Control")
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "press"], "nothing left to close")
+        XCTAssertEqual(a.focusCalls, 0, "the press did the raise")
+        guard case .observation(let displays, _, nil) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(displays, ordered)
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(a.setFrameCalls, [r.expected("2.3.1")], "the picked window is the target")
+        XCTAssertFalse(b.touched || c.touched)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(r.fb.beeps, 1)
+        // c (no title, order + aspect) is reachable the same way
+        openPicker(s)
+        tap(s, .digit1)
+        tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(c.setFrameCalls, [r.expected("1.3.1")])
+    }
+
+    func testPressFailureFallsBackToRaise() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (a, b, _) = threeWindows(r)
+        mc.list = thumbnails()
+        mc.pressResult = false
+        openPicker(s)
+        tap(s, .digit3)  // b
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "press", "close"], "refused: zonepad closes Mission Control")
+        XCTAssertEqual(b.focusCalls, 1, "…and raises + focuses the matched window over AX")
+        guard case .observation = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(b.setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertFalse(a.touched)
+        XCTAssertEqual(r.fb.beeps, 0)
+        // a thumbnail no window matched, refused press: nothing to raise — beep and end
+        mc.events = []
+        mc.list = thumbnails(extra: [MCThumbnail(frame: Rect(x: 2000, y: 100, width: 300, height: 100), title: nil,
+                                                 element: FakeMCNode("AXButton"))])
+        openPicker(s)
+        XCTAssertEqual(s.lastMissionControlMatch, [.orderAspect, .title, .title, MCMatchRule.none])
+        tap(s, .digit4)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "press", "close"])
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+    }
+
+    func testUnmatchedThumbnailPressStillPicksFocusedWindow() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (a, b, _) = threeWindows(r)
+        // single pick of an unmatched thumbnail: AXPress works; the window macOS focused becomes the target
+        mc.list = [MCThumbnail(frame: Rect(x: 2000, y: 100, width: 300, height: 100), title: nil, element: FakeMCNode("AXButton"))]
+        openPicker(s)
+        r.ax.focused = b  // what the press brought forward
+        tap(s, .digit1)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "press"])
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(b.setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertFalse(a.touched)
+    }
+
+    func testThumbnailTimeoutFallsBackToReplica() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (_, b, _) = threeWindows(r)
+        mc.list = nil  // the thumbnails never settle within 0.6 s
+        openPicker(s)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"], "Mission Control closed before the replica")
+        guard case .windowPicker(let cards, multi: false) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(cards.map(\.id), [3, 1, 2], "the Task 5 replica picker")
+        tap(s, .digit3)
+        XCTAssertEqual(b.focusCalls, 1, "replica pick = AX raise")
+        XCTAssertFalse(mc.events.contains("press"))
+        tap(s, .escape)
+        // Mission Control.app cannot be opened: replica, nothing to close
+        mc.events = []
+        mc.openResult = false
+        openPicker(s)
+        XCTAssertEqual(mc.events, ["open"])
+        guard case .windowPicker = o.lastScene else { return XCTFail() }
+        tap(s, .escape)
+        // `[look] native = false`: the replica always, Mission Control untouched
+        var c = ZonepadConfiguration.defaults
+        c.lookNative = false
+        let mc2 = FakeMissionControl(); mc2.list = thumbnails()
+        let r2 = Rig(); let o2 = FakeOverlay(); let s2 = makeSession(r2, o2, mc2, config: c)
+        _ = threeWindows(r2)
+        openPicker(s2)
+        XCTAssertEqual(mc2.events, [])
+        guard case .windowPicker = o2.lastScene else { return XCTFail() }
+    }
+
+    func testMultiSelectionMarksOnMC() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (a, b, c) = threeWindows(r)
+        let tx = Rect(x: 2000, y: 100, width: 300, height: 100)  // builtin: no window there → unmatched
+        mc.list = thumbnails(extra: [MCThumbnail(frame: tx, title: nil, element: FakeMCNode("AXButton"))])
+        tap(s, .tab, .option); tap(s, .g)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6"])
+        XCTAssertEqual(o.lastScene, .missionControl([badge(tc, "1"), badge(ta, "2"), badge(tb, "3"), badge(tx, "4", dimmed: true)],
+                                                    multi: true), "an unmatched thumbnail cannot join a batch")
+        tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(o.lastScene, .missionControl([badge(tc, "1", order: 2, highlighted: true), badge(ta, "2"),
+                                                     badge(tb, "3", order: 1, highlighted: true), badge(tx, "4", dimmed: true)],
+                                                    multi: true), "order badge + border on the picked thumbnails")
+        XCTAssertEqual(r.fb.beeps, 0)
+        tap(s, .digit4)
+        XCTAssertEqual(r.fb.beeps, 1, "unmatched: beep, not selected")
+        guard case .missionControl(let marks, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(marks.map(\.order), [2, nil, 1, nil])
+        XCTAssertFalse(mc.events.contains("press"), "selecting presses nothing")
+        tap(s, .space)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"], "space: Mission Control closes")
+        guard case .observation(ordered, _, nil) = o.lastScene else { return XCTFail("then the monitor numbers") }
+        tap(s, .digit2); tap(s, .digit3)
+        guard case .zones(_, _, _, _, _, _, _, _, let deck?) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(deck.cards.map(\.id), [2, 3], "selection order, head first")
+        tap(s, .digit1)
+        XCTAssertEqual(b.setFrameCalls, [r.expected("2.3.1")])
+        tap(s, .digit2)
+        XCTAssertEqual(c.setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertTrue(s.isIdle)
+        XCTAssertFalse(a.touched)
+        XCTAssertEqual(b.focusCalls, 1, "the batch's first window gets the focus")
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testEscClosesMissionControl() {
+        let r = Rig(); let o = FakeOverlay(); let mc = FakeMissionControl()
+        let s = makeSession(r, o, mc)
+        let (a, b, c) = threeWindows(r)
+        mc.list = thumbnails()
+        openPicker(s)
+        tap(s, .escape)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"])
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertFalse(a.touched || b.touched || c.touched, "esc moves and focuses nothing")
+        // the multi picker too, and a timeout the same way
+        mc.events = []
+        tap(s, .tab, .option); tap(s, .g); tap(s, .digit1)
+        tap(s, .escape)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"])
+        XCTAssertTrue(s.isIdle)
+        mc.events = []
+        openPicker(s)
+        now += 5000
+        s.tick()
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"])
+    }
+
+    func testSpaceButtonsAreNeverLabelled() {
+        // the real bridge over a fake Dock AX tree with large pressable Space buttons
+        let r = Rig(); let o = FakeOverlay()
+        var open = false
+        let tree = FakeDockTree.open([(FakeDisplays.mid.frame, [FakeDockTree.thumb(tb, title: "t2"), FakeDockTree.thumb(ta, title: "t1")]),
+                                      (FakeDisplays.left.frame, [FakeDockTree.thumb(tc)])])
+        var t = 0.0
+        let bridge = MissionControlBridge(root: { open ? tree : FakeDockTree.closed() }, toggle: { open.toggle(); return true },
+                                          sleep: { t += $0 }, now: { t })
+        let s = makeSession(r, o, bridge)
+        _ = threeWindows(r)
+        openPicker(s)
+        guard case .missionControl(let marks, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(marks.map(\.frame), [tc, ta, tb])
+        XCTAssertEqual(marks.compactMap(\.label), ["1", "2", "3"])
+        let spaces = [FakeDisplays.mid.frame, FakeDisplays.left.frame].flatMap { d in (0..<2).map { FakeDockTree.spaceFrame(d, $0) } }
+        XCTAssertTrue(marks.allSatisfy { !spaces.contains($0.frame) }, "no badge on a Space button")
+        tap(s, .escape)
+        XCTAssertFalse(open, "esc closed the real (fake) Mission Control")
+    }
+}

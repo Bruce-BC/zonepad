@@ -203,6 +203,9 @@ skip_key = "x"               # 구역 화면에서 맨 위 창 건너뛰기 · �
 allow_same_zone = false
 visible_cards = 5            # 오른쪽 묶음에 보이는 카드 수 1–8
 
+[look]
+native = true                # 창 선택 화면 = 실제 Mission Control 위 label (§20.2 단계 A) · false = 항상 zonepad 카드 격자
+
 [debug]
 placement_trace = false      # true = ~/Library/Logs/Zonepad/placement.log (창 제목 없음)
 

@@ -106,6 +106,9 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var multi = MultiSettings()
     /// §20.1 ZP-56: `[keys]` left-hand keys of the session screens.
     public var keys = KeyMap()
+    /// §20.2 ZP-57: `[look] native` — the window picker labels the real Mission Control (stage A); false = always the
+    /// zonepad replica (stage C). The replica is also the fallback when Mission Control does not open or settle.
+    public var lookNative: Bool = true
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -162,9 +165,10 @@ private struct RawConfig: Decodable {
     var debug: RawDebug?
     var multi: RawMulti?
     var keys: RawKeys?
+    var look: RawLook?
 
     enum CodingKeys: String, CodingKey {
-        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys
+        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -209,6 +213,9 @@ private struct RawFavorites: Decodable { var list: [String]? }
 private struct RawPinning: Decodable { var enabled: Bool? }
 
 private struct RawWildcard: Decodable { var enabled: Bool? }
+
+/// §20.2: `[look]`.
+private struct RawLook: Decodable { var native: Bool? }
 
 private struct RawDebug: Decodable {
     var placementTrace: Bool?
@@ -429,6 +436,7 @@ public struct ConfigurationLoader {
 
         if let b = raw.pinning?.enabled { c.pinningEnabled = b }
         if let b = raw.wildcard?.enabled { c.wildcardEnabled = b }
+        if let b = raw.look?.native { c.lookNative = b }
         if let b = raw.debug?.placementTrace { c.placementTrace = b }
 
         if let text = raw.focusControl?.labels {

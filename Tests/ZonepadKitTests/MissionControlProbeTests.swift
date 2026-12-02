@@ -78,6 +78,33 @@ final class MissionControlProbeTests: XCTestCase {
         XCTAssertTrue(text.contains("AXButton/AXWindowThumbnail 3"), text)
     }
 
+    /// §20.2 stage A debug output: the bridge's thumbnails in label order with the rule that matched each to a window;
+    /// title lengths only, never the text.
+    func testThumbnailMatchRulesPrintLengthsOnly() throws {
+        let mid = DisplayInfo(id: "M", frame: Rect(x: 0, y: 0, width: 1920, height: 1080),
+                              visibleFrame: Rect(x: 0, y: 25, width: 1920, height: 1055))
+        let windows = [WindowSnapshot(id: 1, pid: 1, app: "A", title: "Secret plan.pdf", frame: Rect(x: 0, y: 0, width: 1000, height: 800)),
+                       WindowSnapshot(id: 2, pid: 2, app: "B", title: "", frame: Rect(x: 900, y: 100, width: 800, height: 800))]
+        let thumbs: [(frame: Rect, title: String?)] = [
+            (Rect(x: 900, y: 500, width: 400, height: 400), nil),
+            (Rect(x: 100, y: 100, width: 500, height: 400), "Secret plan.pdf"),
+            (Rect(x: 100, y: 700, width: 600, height: 100), nil),
+        ]
+        let rows = MCProbeThumbnail.make(thumbnails: thumbs, windows: windows, titles: [:], displays: [mid])
+        XCTAssertEqual(rows.map(\.label), [1, 2, 3], "label order: top → bottom")
+        XCTAssertEqual(rows.map(\.rule), [.title, .orderAspect, MCMatchRule.none])
+        XCTAssertEqual(rows.map(\.titleLength), [15, 0, 0])
+        var report = MCProbeReport.empty(startedAt: "t", options: MCDumpOptions())
+        report.thumbnails = rows
+        let text = MCProbeSummary.make(report).text
+        XCTAssertTrue(text.contains("bridge thumbnails (mc.windows): 3"), text)
+        XCTAssertTrue(text.contains("thumbnail 1: 500×400 · title length 15 · match title"), text)
+        XCTAssertTrue(text.contains("thumbnail 2: 400×400 · title length 0 · match order-aspect"), text)
+        XCTAssertTrue(text.contains("thumbnail 3: 600×100 · title length 0 · match none"), text)
+        let json = String(decoding: try MCProbeReport.encoder.encode(report), as: UTF8.self)
+        XCTAssertFalse(json.contains("Secret") || text.contains("Secret"))
+    }
+
     func testMissionControlWindowsAreTheDockWindowsThatAppeared() {
         let r = MCProbeRect(x: 0, y: 0, width: 10, height: 10)
         let before = [MCProbeWindow(number: 10, layer: 20, bounds: r, alpha: 1, order: 5),

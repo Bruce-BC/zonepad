@@ -56,15 +56,19 @@ public struct InputContext: Equatable, Sendable {
     /// §17.8 (review fix round 1): zones of the shown zone screen that windows placed earlier in the running batch
     /// cover (their pins); they count as filled — refused, skipped, not free — unless `allow_same_zone`.
     public var batchCovered: Set<Int>
+    /// §20.2 ZP-57 stage A: labels of the multi picker that cannot be picked (a Mission Control thumbnail no listed
+    /// window matched); the key beeps. [] = every label up to `pickerWindowCount` can be picked.
+    public var pickerUnselectable: Set<Int>
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
                 orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil,
-                batchCovered: Set<Int> = []) {
+                batchCovered: Set<Int> = [], pickerUnselectable: Set<Int> = []) {
         self.monitorCount = monitorCount; self.favorites = favorites; self.locked = locked; self.currentMonitor = currentMonitor
         self.recentPresets = recentPresets; self.lastPreset = lastPreset
         self.wildcardMonitor = wildcardMonitor; self.orientations = orientations; self.monitorFrames = monitorFrames
         self.pickerWindowCount = pickerWindowCount
         self.batchCovered = batchCovered
+        self.pickerUnselectable = pickerUnselectable
     }
 
     /// §16.9 (changed 2026-12-02, user bug): the preset tab picks on any preset screen (also the tile marked
@@ -676,7 +680,8 @@ public struct InputMachine: Sendable {
             return [.beginBatch(selected), .showObservation]
         }
         guard let i = configuration.focusControlLabels.firstIndex(of: key),
-              context.pickerWindowCount.map({ i < $0 }) ?? true else { return [.reject(.unexpectedKey)] }
+              context.pickerWindowCount.map({ i < $0 }) ?? true,
+              !context.pickerUnselectable.contains(i) else { return [.reject(.unexpectedKey)] }
         var next = selected
         if let j = next.firstIndex(of: i) { next.remove(at: j) } else { next.append(i) }
         stage = .choosingWindows(selected: next)

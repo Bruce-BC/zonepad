@@ -81,8 +81,9 @@ public enum WindowPicker {
         return Rect(x: cell.midX - w / 2, y: cell.midY - h / 2, width: w, height: h)
     }
 
-    /// 1-based monitor holding the frame's centre, else the display whose frame is nearest to it.
-    static func monitor(of frame: Rect, in displays: [DisplayInfo]) -> Int {
+    /// 1-based monitor holding the frame's centre, else the display whose frame is nearest to it. `displays` must not
+    /// be empty. Public for the Mission Control thumbnails (§20.2), which follow the same label order.
+    public static func monitor(of frame: Rect, in displays: [DisplayInfo]) -> Int {
         if let i = MonitorOrdering.index(containing: (frame.midX, frame.midY), in: displays) { return i }
         func distance(_ d: DisplayInfo) -> Double {
             let dx = max(d.frame.minX - frame.midX, 0, frame.midX - d.frame.maxX)

@@ -79,6 +79,15 @@ extension InputMachineTests {
         XCTAssertEqual(m.stage, .choosingWindows(selected: [2, 1, 0]))
     }
 
+    /// §20.2 stage A: a Mission Control thumbnail no listed window matched cannot join a batch.
+    func testUnselectableLabelBeeps() {
+        ctx.pickerUnselectable = [1]
+        openMulti(count: 3)
+        XCTAssertEqual(fx(down(.digit2, 20)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(down(.digit1, 21)), [.multiSelection([0])])
+        XCTAssertEqual(m.stage, .choosingWindows(selected: [0]))
+    }
+
     func testReturnWithNoneBeeps() {
         openMulti()
         XCTAssertEqual(fx(down(.returnKey, 20)), [.reject(.nothingSelected)])

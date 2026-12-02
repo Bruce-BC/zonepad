@@ -68,6 +68,9 @@ public final class OverlayController: OverlayPort {
         guard visible else { return }
         visible = false
         for p in panels.values { p.host.fadeOut(duration: Self.fade) }
+        // the fade starts now, not at the end of this run-loop turn: the picker may wait on main for Mission
+        // Control right after (§20.2), and the labels must not stay drawn over it meanwhile
+        CATransaction.flush()
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.visible else { return }

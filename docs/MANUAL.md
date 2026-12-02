@@ -326,6 +326,17 @@ grid = ["123",
   - 배치 진단 기록 (`placement_trace`) 의 0.2 · 0.5 · 1.0 초 읽기 → 위 확인 읽기로 대체 · `capture` / `capture-failed` (포착 결과 · 실패 이유) · `enhancedUI` · 요청 단계마다 읽은 frame (`step`) · `correct` · `settled` / `gave-up` 줄 추가
   - `zonepad debug window` = focus 된 창의 앱 이름 · pid · AXFocusedWindow / AXMainWindow 유무 · 표준 창 수 · 크기 · 위치 settable · `AXEnhancedUserInterface` · frame · 포착 경로 출력 · 창 제목 없음
 
+- 실제 Mission Control 위의 창 선택 (§20.2 ZP-57 단계 A, 구현 Task 5c · 설치 전 · 기기 미확인) — 창 선택 화면 (11.1절) · 다중 매핑 창 화면 (11.2절) 이 zonepad 카드 격자 대신 macOS Mission Control 을 그대로 열고 label 만 얹음
+  - ``alt+` `` · 모니터 번호 화면 `g` → Mission Control 열림 → 썸네일이 자리 잡으면 (최대 0.6초) 썸네일 가운데에 label (`12345qwertasdfgzxcvb`, 모니터 → 위 → 아래 → 왼쪽 → 오른쪽 순서) · 배경은 어둡게 하지 않음
+  - label 키 = 그 썸네일 누르기 (macOS 가 그 창을 앞으로 가져오고 Mission Control 을 닫음) → 그 창을 대상으로 모니터 번호 화면 · 누르기가 거절되면 zonepad 가 Mission Control 을 닫고 그 창을 앞으로
+  - 다중: label 키 = 고르기 (썸네일 테두리 + 오른쪽 위 순서 번호) · `space` (별칭 `return`) = 선택 끝 → Mission Control 닫고 모니터 번호 화면 · 창 목록과 짝을 못 찾은 썸네일 = 흐린 label · 누르면 경고음
+  - `esc` (별칭 `delete`) · 무입력 시간 초과 = Mission Control 닫고 종료
+  - Mission Control 이 안 열리거나 0.6초 안에 썸네일이 자리 잡지 않음 = Mission Control 닫고 지금의 카드 격자로
+  - Space 목록 (위쪽 데스크톱 줄) 에는 label 없음
+  - 설정 `[look] native = true` (기본) · `false` = 항상 지금의 카드 격자
+  - 권한: 손쉬운 사용만 (화면 기록 불필요)
+  - 진단: `zonepad debug mc-dump` 요약에 `bridge thumbnails (mc.windows): N` 과 썸네일마다 크기 · 제목 길이 · 짝 찾은 규칙 (`title` · `order-aspect` · `none`) 한 줄 · 창 제목 글자는 기록 안 함
+
 - 커스텀 분할: 프리셋 화면 `=` → 키보드로 격자 크기 · 구역을 그려 `z x c` 칸에 저장 (지금은 설정 파일 `[presets.<키>]` 로만)
 - 모니터 순서: 모니터 화면 `o` → 원하는 순서대로 번호 누르기 · menu · CLI (지금은 `[monitors] order` 로만)
 - 왼손 키 (§20.1 ZP-56, 구현 Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음

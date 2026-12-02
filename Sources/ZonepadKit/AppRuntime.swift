@@ -99,6 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         session.schedule = { DispatchQueue.main.async(execute: $0) }
         session.plate = plate
         session.pickerSource = SystemWindowPickerSource()  // §17.4: icons, AX titles, previews only if already allowed
+        session.missionControl = MissionControlBridge()  // §20.2 stage A: labels on the real Mission Control
         // runs on main whenever a configuration takes effect, which the session allows only while idle:
         // the window mover and the overlay's look (dim, label white, delay) never change mid-session
         session.configurationApplied = { [weak self] c in
@@ -267,8 +268,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
                        doctor: { [weak self] in self?.doctorResponse() ?? Self.gone },
                        quit: { DispatchQueue.main.async { NSApp.terminate(nil) } }, buildCommit: BuildInfo.current,
-                       missionControlDump: { options, reply in
-                           MissionControlProbe.run(options: options, buildCommit: BuildInfo.current, completion: reply)
+                       missionControlDump: { [weak self] options, reply in
+                           MissionControlProbe.run(options: options, buildCommit: BuildInfo.current, windows: {
+                               guard let self else { return MCProbeWindowContext(windows: [], titles: [:], displays: []) }
+                               let list = self.accessibility.visibleWindows()
+                               return MCProbeWindowContext(windows: list, titles: SystemWindowPickerSource().titles(for: list),
+                                                           displays: self.service.orderedDisplays())
+                           }, completion: reply)
                        })
     }
 

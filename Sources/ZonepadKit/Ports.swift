@@ -223,6 +223,20 @@ public struct PickerCardView: Equatable {
     public static let unlabeledAlpha = 0.4
 }
 
+/// §20.2 ZP-57 stage A: one label over a real Mission Control thumbnail (`frame`, AX coordinates). `label` nil = beyond
+/// the label keys; `order` = §17.8 selection order badge, `highlighted` = a picked thumbnail's border (multi picker);
+/// `dimmed` = cannot be picked (beyond the labels, or in the multi picker a thumbnail no listed window matched).
+public struct MCBadgeView: Equatable {
+    public var frame: Rect
+    public var label: String?
+    public var order: Int?
+    public var highlighted: Bool
+    public var dimmed: Bool
+    public init(frame: Rect, label: String?, order: Int? = nil, highlighted: Bool = false, dimmed: Bool = false) {
+        self.frame = frame; self.label = label; self.order = order; self.highlighted = highlighted; self.dimmed = dimmed
+    }
+}
+
 /// §17.8: the stacked cards at the right edge of the zone screen during a batch (AX coordinates). `cards` = the
 /// visible windows still to place, head first (frames from `DeckLayout`); `more` = windows behind them (`+N` in
 /// `badge`); `departing` = the card of the window just placed, flying to its zone (`frame` = the zone, `from` =
@@ -258,6 +272,9 @@ public enum OverlayScene: Equatable {
     /// §17 ZP-40: the focus-control window picker — every display dimmed, each display's cards on it. `multi` = the
     /// §17.8 multi picker (order badges, picked cards highlighted).
     case windowPicker([PickerCardView], multi: Bool = false)
+    /// §20.2 ZP-57 stage A: the labels over the real Mission Control — nothing dimmed (Mission Control is the picture),
+    /// only the badges and, in the multi picker, the selection marks.
+    case missionControl([MCBadgeView], multi: Bool = false)
 }
 
 public protocol OverlayPort: AnyObject {

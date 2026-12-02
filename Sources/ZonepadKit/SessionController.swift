@@ -38,6 +38,8 @@ public final class SessionContextCache: @unchecked Sendable {
         /// §17.8: zones of the zone screen shown last that windows placed earlier in the batch cover (their pins);
         /// [] outside a batch or with pinning off; the machine ignores it with `allow_same_zone`.
         public var batchCovered: Set<Int> = []
+        /// §20.2: labels of the shown multi picker that cannot be picked (Mission Control thumbnails no window matched).
+        public var pickerUnselectable: Set<Int> = []
         public init() {}
     }
     private let lock = NSLock()
@@ -57,7 +59,8 @@ public final class SessionContextCache: @unchecked Sendable {
         return InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
                             currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset,
                             wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames,
-                            pickerWindowCount: v.pickerWindowCount, batchCovered: v.batchCovered)
+                            pickerWindowCount: v.pickerWindowCount, batchCovered: v.batchCovered,
+                            pickerUnselectable: v.pickerUnselectable)
     }
 }
 
@@ -96,6 +99,13 @@ public final class SessionController {
     public var pickerSource: WindowPickerSourcePort?
     /// §17.3: how long the picker waits for previews before it stops looking for them.
     static let previewBudget: TimeInterval = 0.15
+    /// §20.2 ZP-57 stage A: the real Mission Control for the window picker (`[look] native`); nil = the replica
+    /// always (tests that do not look at it). Effect side.
+    public var missionControl: MissionControlPort?
+    /// §20.2: how long the picker waits for Mission Control's thumbnails to settle before it shows the replica.
+    static let missionControlTimeout: TimeInterval = 0.6
+    /// §20.2: how each thumbnail of the last Mission Control picker was matched to a window, in label order (debug).
+    public private(set) var lastMissionControlMatch: [MCMatchRule] = []
 
     private var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
@@ -136,6 +146,16 @@ public final class SessionController {
     /// §17.8: the shown picker is the multi picker; `multiSelection` = its picks in order (label indices).
     private var pickerMulti = false
     private var multiSelection: [WindowRef] = []
+    /// §20.2 stage A: the shown picker is the real Mission Control — its thumbnails in label order, the window each
+    /// one matched (nil = none) and its label; nil while the replica (or no picker) is shown.
+    private struct NativePicker {
+        var thumbnails: [MCThumbnail]
+        var windows: [PickerWindow?]
+        var labels: [String?]
+    }
+    private var native: NativePicker?
+    /// The multi selection as the machine last reported it (unmatched thumbnails included), to beep once per pick.
+    private var multiRaw: [WindowRef] = []
     /// §17.8 batch (effect side): each picked window as listed, its AX window (resolved once at `.beginBatch`, so a
     /// window that moves stays reachable) and its card; the refs still to place (head first) and the zones of the
     /// shown screen the batch filled, as the machine reported them last.
@@ -311,15 +331,28 @@ public final class SessionController {
             case .showWindowPicker:
                 hidePlate(configuration)
                 pendingCapture = false  // §17.3: the target is the window picked, read at `.pickWindow`
-                if !showWindowPicker(configuration) { abandon(session: serial); dropRest = true }
+                if !showPicker(configuration, multi: false) { abandon(session: serial); dropRest = true }
             case .showMultiPicker:
                 hidePlate(configuration)
                 dropBatch()  // review fix 1: `g` again during a batch starts over; the old deck must not linger
                 pendingCapture = false  // §17.8: the batch, not the focused window, is what gets placed
-                if !showWindowPicker(configuration, multi: true) { abandon(session: serial); dropRest = true }
+                if !showPicker(configuration, multi: true) { abandon(session: serial); dropRest = true }
             case .multiSelection(let refs):
-                multiSelection = refs
-                if case .windowPicker = scene { show(pickerScene()) }
+                if let native {
+                    // §20.2: a thumbnail no window matched never joins; the machine refuses it once it knows the
+                    // labels, this covers a key typed while Mission Control was still opening
+                    let blocked = { (i: WindowRef) in !native.windows.indices.contains(i) || native.windows[i] == nil }
+                    if refs.contains(where: { blocked($0) && !multiRaw.contains($0) }) { feedback.beep() }
+                    multiRaw = refs
+                    multiSelection = refs.filter { !blocked($0) }
+                } else {
+                    multiSelection = refs
+                }
+                switch scene {
+                case .windowPicker: show(pickerScene())
+                case .missionControl: show(missionControlScene())
+                default: break
+                }
             case .beginBatch(let refs):
                 beginBatch(refs, configuration: configuration, session: serial)
             case .batchState(let remaining, let filled):
@@ -484,6 +517,103 @@ public final class SessionController {
 
     // MARK: - window picker (§17 ZP-40)
 
+    /// The real Mission Control with labels (§20.2 stage A) when `[look] native` allows it and it opens and settles,
+    /// else the replica (Task 5). False when there is no window to pick.
+    private func showPicker(_ configuration: ZonepadConfiguration, multi: Bool) -> Bool {
+        if showMissionControlPicker(configuration, multi: multi) { return true }
+        return showWindowPicker(configuration, multi: multi)
+    }
+
+    /// §20.2 stage A: opens Mission Control, waits (on this thread, at most `missionControlTimeout`) for its
+    /// thumbnails to settle, matches each to a listed window and labels them in the picker's order. False — with
+    /// Mission Control closed again — when the look is off, there is no bridge, it does not open or does not settle.
+    private func showMissionControlPicker(_ configuration: ZonepadConfiguration, multi: Bool) -> Bool {
+        guard configuration.lookNative, let mc = missionControl else { return false }
+        if scene != nil { hide() }  // the monitor numbers (multi key) must not stay over Mission Control
+        guard mc.open() else { return false }
+        guard let found = mc.thumbnails(timeout: Self.missionControlTimeout) else { mc.close(); return false }
+        let displays = service.orderedDisplays()
+        let windows = service.accessibility.visibleWindows()
+        let titles = pickerSource?.titles(for: windows) ?? [:]
+        let matches = MissionControlMatcher.match(thumbnails: found.map { (frame: $0.frame, title: $0.title) }, windows: windows,
+                                                  titles: titles, displays: displays)
+        let order = MissionControlMatcher.labelOrder(found.map(\.frame), displays: displays)
+        let keys = configuration.focusControlLabels
+        let picker = NativePicker(thumbnails: order.map { found[$0] }, windows: order.map { matches[$0].window },
+                                  labels: order.indices.map { $0 < keys.count ? keys[$0].name : nil })
+        native = picker
+        lastMissionControlMatch = order.map { matches[$0].rule }
+        pickerToken += 1
+        pickerMulti = multi
+        multiSelection = []
+        multiRaw = []
+        let labelled = min(found.count, keys.count)
+        let unselectable = multi ? Set((0..<labelled).filter { picker.windows[$0] == nil }) : []
+        context.update { $0.pickerWindowCount = labelled; $0.pickerUnselectable = unselectable }
+        // §17.8: the cards the batch deck shows for the picked windows
+        pickerViews = picker.thumbnails.indices.map { i in
+            let thumb = picker.thumbnails[i]
+            guard let w = picker.windows[i] else {
+                return PickerCardView(id: -(i + 1), frame: thumb.frame, from: thumb.frame, label: picker.labels[i], title: "",
+                                      icon: nil, preview: nil)
+            }
+            return PickerCardView(id: w.id, frame: thumb.frame, from: w.frame, label: picker.labels[i],
+                                  title: Self.cardTitle(ax: titles[w.id], window: w), icon: pickerSource?.icon(pid: w.pid),
+                                  preview: nil)
+        }
+        show(missionControlScene())
+        return true
+    }
+
+    /// The badges over Mission Control: the multi picker marks the picks (order badge, border) and dims the
+    /// thumbnails it cannot take; a thumbnail beyond the labels is dimmed in both.
+    private func missionControlScene() -> OverlayScene {
+        guard let native else { return .missionControl([], multi: pickerMulti) }
+        let badges = native.thumbnails.indices.map { i in
+            let position = pickerMulti ? multiSelection.firstIndex(of: i) : nil
+            return MCBadgeView(frame: native.thumbnails[i].frame, label: native.labels[i], order: position.map { $0 + 1 },
+                               highlighted: position != nil,
+                               dimmed: native.labels[i] == nil || (pickerMulti && native.windows[i] == nil))
+        }
+        return .missionControl(badges, multi: pickerMulti)
+    }
+
+    /// The window behind label `index` of the shown picker (a replica card, or the window a thumbnail matched).
+    private func pickerWindow(_ index: Int) -> PickerWindow? {
+        if let native {
+            return native.labels.indices.contains(index) && native.labels[index] != nil ? native.windows[index] : nil
+        }
+        return pickerCards.indices.contains(index) && pickerCards[index].label != nil ? pickerCards[index].window : nil
+    }
+
+    /// §20.2: the pick on Mission Control — AXPress on the thumbnail (macOS raises its window and closes Mission
+    /// Control); refused → zonepad closes Mission Control and raises the matched window over AX. False (beeped) when
+    /// the label has no thumbnail, or the press was refused and no window matched.
+    private func pickMissionControlWindow(_ index: Int, configuration: ZonepadConfiguration) -> Bool {
+        guard let picker = native, let mc = missionControl, picker.labels.indices.contains(index),
+              picker.labels[index] != nil else {
+            dropPicker()  // closes Mission Control
+            feedback.beep()
+            return false
+        }
+        let thumbnail = picker.thumbnails[index], window = picker.windows[index]
+        native = nil  // this pick closes Mission Control itself (or the press does): `dropPicker` must not
+        dropPicker()
+        service.mover.settleAll()  // a running window animation ends before the target's frame is read (§5.10)
+        if mc.press(thumbnail) {
+            // an unmatched thumbnail's window is the one macOS just focused
+            retarget(window.flatMap { service.accessibility.window(for: $0) } ?? service.captureFocusedWindow(),
+                     configuration: configuration)
+        } else {
+            mc.close()
+            guard let window else { feedback.beep(); return false }
+            guard let port = service.focusWindow(window) else { return false }  // focusWindow beeped
+            retarget(port, configuration: configuration)
+        }
+        refreshRecentPresets()
+        return true
+    }
+
     /// Lists the windows, labels them and shows their cards (the session's first frame, so the latency is timed
     /// here); then, after that frame, the AX titles and — with Screen Recording already allowed — the previews.
     /// False when there is no window to pick.
@@ -559,6 +689,7 @@ public final class SessionController {
     /// Raises + focuses the window with label `index`, which becomes the session's target (the next effect
     /// shows the monitor numbers for it). False when that label has no window or AX cannot reach it (beeped).
     private func pickWindow(_ index: Int, configuration: ZonepadConfiguration) -> Bool {
+        if native != nil { return pickMissionControlWindow(index, configuration: configuration) }
         let card = pickerCards.indices.contains(index) && pickerCards[index].label != nil ? pickerCards[index] : nil
         dropPicker()
         guard let card else { feedback.beep(); return false }
@@ -572,11 +703,16 @@ public final class SessionController {
 
     private func dropPicker() {
         if !pickerCards.isEmpty || !pickerViews.isEmpty { pickerToken += 1 }
+        if native != nil {
+            native = nil
+            missionControl?.close()  // §20.2: esc, timeout, the batch's confirm
+        }
         pickerCards = []
         pickerViews = []
         pickerMulti = false
         multiSelection = []
-        context.update { $0.pickerWindowCount = nil }
+        multiRaw = []
+        context.update { $0.pickerWindowCount = nil; $0.pickerUnselectable = [] }
     }
 
     // MARK: - multi-mapping batch (§17.8 ZP-55)
@@ -585,15 +721,15 @@ public final class SessionController {
     /// once it moved), the head becomes the session's target without being raised, the picker goes.
     private func beginBatch(_ refs: [WindowRef], configuration: ZonepadConfiguration, session serial: Int) {
         dropBatch()
-        for ref in refs where pickerCards.indices.contains(ref) && pickerCards[ref].label != nil {
-            let window = pickerCards[ref].window
+        for ref in refs {
+            guard let window = pickerWindow(ref) else { continue }  // §20.2: an unmatched thumbnail is left out
             batchWindows[ref] = window
             if pickerViews.indices.contains(ref) { batchViews[ref] = pickerViews[ref] }
             if let port = service.accessibility.window(for: window) { batchPorts[ref] = port }
         }
         batchFirst = refs.first
         batchRemaining = refs
-        dropPicker()
+        dropPicker()  // §20.2: closes Mission Control
         service.mover.settleAll()  // the head's frame is read below
         retargetBatchHead(configuration)
         pruneBatch(session: serial)
