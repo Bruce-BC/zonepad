@@ -31,6 +31,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var favorites: [ZoneAddress]
     /// §16.6: lock zones overlapping windows zonepad placed.
     public var pinningEnabled: Bool
+    /// §16.4 / §17.6: window hint label keys (`[focus_control] labels`), front-to-back order, 1–20 distinct keys.
+    public var focusControlLabels: [PhysicalKey] = HintLabels.keys
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -81,9 +83,11 @@ private struct RawConfig: Decodable {
     var presets: [String: RawPresetResult]?
     var favorites: RawFavorites?
     var pinning: RawPinning?
+    var focusControl: RawFocusControl?
 
     enum CodingKeys: String, CodingKey {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning
+        case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
         case overlayDelayMs = "overlay_delay_ms"
@@ -125,6 +129,9 @@ private struct RawOverlay: Decodable {
 private struct RawFavorites: Decodable { var list: [String]? }
 
 private struct RawPinning: Decodable { var enabled: Bool? }
+
+/// §17.3: `prefix` lands with the window picker (Task 5); unknown keys are ignored until then.
+private struct RawFocusControl: Decodable { var labels: String? }
 
 private struct RawAnimation: Decodable {
     var mode: String?
@@ -307,6 +314,13 @@ public struct ConfigurationLoader {
         }
 
         if let b = raw.pinning?.enabled { c.pinningEnabled = b }
+
+        if let text = raw.focusControl?.labels {
+            do { c.focusControlLabels = try HintLabels.parse(text) } catch {
+                throw err("focus_control.labels \(error.message) (1–\(HintLabels.maxCount) distinct keys, e.g. \"\(HintLabels.defaultText)\")",
+                          "focus_control", "labels")
+            }
+        }
 
         if let a = raw.animation {
             if let m = a.mode {

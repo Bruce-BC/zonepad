@@ -5,11 +5,13 @@ import ZonepadCore
 /// One borderless, non-activating, click-through panel per screen, on all Spaces (§5.5).
 /// Lock-on: black dim at `overlay.dim` with an even-odd hole for the lit area; labels white at
 /// `label_white` with a 1 px dark shadow; rejected cells get a red border.
-/// Transitions (§5.10): the dim fades in/out over 150 ms, the lit hole springs whole display → zones,
+/// Transitions (§5.10): the dim fades in over 60 ms (§16.2) and out over 150 ms, the lit hole springs whole display → zones,
 /// labels grow 0.9 → 1.0 on a stage change; Reduce Motion → fades only. Nothing here blocks input, and
 /// `hide()` makes the dim transparent at once (model value) before the panels are ordered out.
 public final class OverlayController: OverlayPort {
     static let fade: TimeInterval = 0.15
+    /// §16.2: the overlay appears faster than it leaves or changes stage (150 ms → 60 ms).
+    static let appearFade: TimeInterval = 0.06
 
     public var configuration: ZonepadConfiguration
     public var motion: MotionSettings = SystemMotionSettings()
@@ -23,8 +25,31 @@ public final class OverlayController: OverlayPort {
 
     public var isPresented: Bool { visible }
 
-    /// Call on `didChangeScreenParametersNotification`; panels are rebuilt at the next show.
+    /// Call on `didChangeScreenParametersNotification`; panels are rebuilt at the next show (or `prepare()`).
     public func screensChanged() { screensDirty = true }
+
+    /// §16.2: builds one panel per screen without showing it, so the first prefix only draws. Call at launch and
+    /// after `screensChanged()`; while the overlay is on screen it waits for the next show instead.
+    public func prepare() {
+        guard !visible else { return }
+        _ = syncPanels()
+    }
+
+    /// Screens with their panels, rebuilt when the screen set changed.
+    private func syncPanels() -> [(screen: NSScreen, id: String, panel: OverlayPanel)] {
+        let screens = NSScreen.screens
+        let ids = screens.map(SystemDisplays.identifier(of:))
+        if screensDirty || Set(ids) != Set(panels.keys) {
+            for p in panels.values { p.orderOut(nil) }
+            panels = [:]
+            screensDirty = false
+        }
+        return zip(screens, ids).map { screen, id in
+            let panel = panels[id] ?? OverlayPanel(frame: screen.frame)
+            panels[id] = panel
+            return (screen, id, panel)
+        }
+    }
 
     public func show(_ scene: OverlayScene) {
         delay.request(scene, delayMs: configuration.overlayDelayMs, showNow: visible) { [weak self] in self?.render($0) }
@@ -47,21 +72,13 @@ public final class OverlayController: OverlayPort {
     private func render(_ scene: OverlayScene) {
         hideWork?.cancel()
         hideWork = nil
-        let screens = NSScreen.screens
-        guard let primary = screens.first else { return }
-        let ids = screens.map(SystemDisplays.identifier(of:))
-        if screensDirty || Set(ids) != Set(panels.keys) {
-            for p in panels.values { p.orderOut(nil) }
-            panels = [:]
-            screensDirty = false
-        }
+        guard let primary = NSScreen.screens.first else { return }
+        let all = syncPanels()
         let style = OverlayStyle(configuration: configuration)
         let reduceMotion = motion.reduceMotion
         let settling = Double(configuration.animationDurationMs) / 1000
         let h = Double(primary.frame.height)
-        for (screen, id) in zip(screens, ids) {
-            let panel = panels[id] ?? OverlayPanel(frame: screen.frame)
-            panels[id] = panel
+        for (screen, id, panel) in all {
             panel.setFrame(screen.frame, display: false)
             panel.host.apply(scene: scene, displayID: id,
                              displayFrame: Coordinates.axRect(fromCocoa: screen.frame, primaryHeight: h), style: style,
@@ -149,7 +166,7 @@ final class OverlayHostView: NSView {
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = fadeFrom
             a.toValue = 1
-            a.duration = OverlayController.fade
+            a.duration = OverlayController.appearFade
             root.add(a, forKey: "fade")
         }
         if case .spring = plan.hole, let fromPath, settling > 0 {
@@ -166,7 +183,7 @@ final class OverlayHostView: NSView {
             let o = CABasicAnimation(keyPath: "opacity")
             o.fromValue = 0
             o.toValue = 1
-            o.duration = OverlayController.fade
+            o.duration = plan.fadeIn ? OverlayController.appearFade : OverlayController.fade
             content.add(o, forKey: "labels.opacity")
         }
     }

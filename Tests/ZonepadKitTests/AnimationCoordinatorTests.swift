@@ -332,10 +332,14 @@ final class AnimationCoordinatorTests: XCTestCase {
         XCTAssertEqual(state(presets, display), OverlayPanelState(stage: .presets, hole: full))
         XCTAssertEqual(state(presets, other), OverlayPanelState(stage: .presets, hole: nil))
         XCTAssertEqual(state(zonesScene(lit: []), display), OverlayPanelState(stage: .zones, hole: full))
-        guard case .zones(_, _, let frames, _, _, _) = zonesScene(lit: [1]) else { return XCTFail() }
+        guard case .zones(_, _, let frames, _, _, _, _, _) = zonesScene(lit: [1]) else { return XCTFail() }
         XCTAssertEqual(state(zonesScene(lit: [1]), display), OverlayPanelState(stage: .zones, hole: frames[1]))
         let union12 = Rect(x: frames[1]!.x, y: frames[1]!.y, width: frames[2]!.maxX - frames[1]!.x, height: frames[1]!.height)
         XCTAssertEqual(state(zonesScene(lit: [1, 2]), display).hole, union12)
+        // window hints (§16.4) dim every display whole
+        let hints = OverlayScene.hints([HintMark(label: "1", frame: Rect(x: 10, y: 10, width: 100, height: 100))])
+        XCTAssertEqual(state(hints, display), OverlayPanelState(stage: .hints, hole: nil))
+        XCTAssertEqual(state(hints, other), OverlayPanelState(stage: .hints, hole: nil))
     }
 
     func testOverlayTransitionSpringsHoleAndPopsLabels() {

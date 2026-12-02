@@ -71,6 +71,35 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [landed])
     }
 
+    /// Task 2 review M(3): the immediate path pins the reached frame only when it is the target; a transient
+    /// frame (the app still resizing) is kept as the planned target and the landed frame adopted later.
+    func testImmediatePathDoesNotPinTransientFrame() {
+        let r = Rig(); let w = win(100, 100)
+        let target = r.expected("2.3.1")
+        w.onSetFrame = { [unowned w] t in w.frame = Rect(x: t.x, y: t.y, width: t.width + 50, height: t.height) }
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        let landed = Rect(x: target.x, y: target.y, width: target.width + 80, height: target.height + 60)
+        w.frame = landed  // the app finishes its own resize after the AX call returned
+        r.ax.add(id: 1, w)
+        XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [landed])
+    }
+
+    /// Task 2 review M(2): `isMoving` is read before the window list, so a move that lands in between is not
+    /// judged against the pre-move list.
+    func testPinChecksReadIsMovingBeforeWindows() {
+        final class LoggingMover: WindowMover {
+            var log: [String] = []
+            func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?) { window.setFrame(target) }
+            func settleAll() {}
+            var isMoving: Bool { log.append("isMoving"); return false }
+        }
+        let r = Rig(); let mover = LoggingMover(); r.service.mover = mover
+        r.ax.onVisibleWindows = { mover.log.append("windows") }
+        _ = r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil)
+        _ = r.service.livePinCount()
+        XCTAssertEqual(mover.log, ["isMoving", "windows", "isMoving", "windows"])
+    }
+
     /// M1: a status query never removes records.
     func testLivePinCountDoesNotMutate() {
         let r = Rig(); let w = win(100, 100)

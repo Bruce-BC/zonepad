@@ -44,7 +44,7 @@ final class OverlayDelay {
 /// What one display's panel shows, for transition planning. `hole` is display-local (AX, y down):
 /// nil = the whole display dimmed, the full display = nothing dimmed.
 struct OverlayPanelState: Equatable {
-    enum Stage: Equatable { case observation, presets, zones }
+    enum Stage: Equatable { case observation, presets, zones, hints }
     var stage: Stage
     var hole: Rect?
 
@@ -57,7 +57,7 @@ struct OverlayPanelState: Equatable {
             self.init(stage: .observation, hole: nil)
         case .presets(let display, _, _):
             self.init(stage: .presets, hole: display.id == displayID ? full : nil)
-        case .zones(let display, _, let frames, let lit, _, _):
+        case .zones(let display, _, let frames, let lit, _, _, _, _):
             guard display.id == displayID else { self.init(stage: .zones, hole: nil); return }
             let rects = lit.compactMap { frames[$0] }
             guard !rects.isEmpty else { self.init(stage: .zones, hole: full); return }
@@ -65,6 +65,8 @@ struct OverlayPanelState: Equatable {
             let maxX = rects.map(\.maxX).max()!, maxY = rects.map(\.maxY).max()!
             self.init(stage: .zones, hole: Rect(x: minX - displayFrame.x, y: minY - displayFrame.y,
                                                 width: maxX - minX, height: maxY - minY))
+        case .hints:
+            self.init(stage: .hints, hole: nil)  // every display dimmed whole; the labels mark the windows
         }
     }
 }

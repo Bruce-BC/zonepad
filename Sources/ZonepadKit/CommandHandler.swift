@@ -12,6 +12,11 @@ public final class CommandHandler {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
     }
 
+    /// §16.2 doctor line: the last prefix's event → overlay time.
+    public static func prefixLatencyLine(_ ms: Int?) -> String {
+        "prefix → overlay: " + (ms.map { "\($0) ms" } ?? "not measured yet")
+    }
+
     private static let notTrusted = ZonepadResponse(
         ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility")
 

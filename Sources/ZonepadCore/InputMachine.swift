@@ -17,6 +17,13 @@ public enum InputEvent: Equatable, Sendable {
     case tick(at: Millis)
     /// Modifier state after a flagsChanged event; never swallowed (§16.3: releasing the prefix modifier commits).
     case modifiers(Modifiers, at: Millis)
+
+    /// The event's timestamp.
+    public var at: Millis {
+        switch self {
+        case .keyDown(_, let t), .keyUp(_, let t), .tick(let t), .modifiers(_, let t): t
+        }
+    }
 }
 
 /// What the effect side knows at the moment of an event (spec §16). The machine reads it per event and
@@ -112,7 +119,7 @@ public struct InputMachine: Sendable {
     /// Keys whose keyDown was swallowed and whose keyUp has not arrived yet.
     private var swallowedDown: Set<PhysicalKey> = []
     private var gesture = ZoneGesture()
-    /// Set when a favourites cycle starts: releasing the prefix modifiers then commits (cmd+tab style).
+    /// Set when a favourites cycle starts (grave with the prefix modifiers held): releasing them commits (cmd+tab style).
     private var commitOnRelease = false
     /// Zone stage: zone the tab cursor is on (§16.5); nil until tab is pressed or after a zone digit.
     private var zoneCursor: Int?
@@ -216,7 +223,7 @@ public struct InputMachine: Sendable {
         case .idle:
             return []
         case .hinting:
-            guard let i = HintLabels.index(of: key) else { return [.reject(.unexpectedKey)] }
+            guard let i = configuration.focusControlLabels.firstIndex(of: key) else { return [.reject(.unexpectedKey)] }
             return [.focusHint(index: i)] + end(.focusedWindow)
         case .armed:
             if key == configuration.prefix.key {
@@ -225,7 +232,8 @@ public struct InputMachine: Sendable {
             }
             return monitorKey(key, at: t, context: context)
         case .observing:
-            if key == .tab { return startCycle(stroke, backwards: backwards, at: t, context: context) }
+            // §16.14: grave starts the favourites cycle; tab stays free for the monitor cursor (plan Task 3c)
+            if key == .grave { return startCycle(stroke, backwards: backwards, at: t, context: context) }
             if key == configuration.prefix.key { return [] }
             if let dir = observationDirection(for: key) {
                 enter(.observing, at: t)  // the session stays; the next placement targets the new focus
@@ -305,7 +313,7 @@ public struct InputMachine: Sendable {
         let favs = context.favorites
         guard !favs.isEmpty else { return [.reject(.noFavorites)] }
         let prefixMods = configuration.prefix.modifiers
-        // only a tab pressed while the prefix modifiers are still down commits on their release
+        // only a grave pressed while the prefix modifiers are still down commits on their release
         commitOnRelease = !prefixMods.isEmpty && stroke.modifiers.isSuperset(of: prefixMods)
         let i = backwards ? favs.count - 1 : 0
         enter(.cyclingFavorites(index: i), at: t)

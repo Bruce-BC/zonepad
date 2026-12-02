@@ -8,7 +8,9 @@ final class FakeOverlay: OverlayPort {
     var events: [Event] = []
     /// false = the overlay is still held back by `overlay_delay_ms`.
     var isPresented = true
-    func show(_ scene: OverlayScene) { events.append(.show(scene)) }
+    /// Runs inside `show` (e.g. to advance a fake clock as drawing would, or to log call order).
+    var onShow: ((OverlayScene) -> Void)?
+    func show(_ scene: OverlayScene) { events.append(.show(scene)); onShow?(scene) }
     func hide() { events.append(.hide) }
     var scenes: [OverlayScene] { events.compactMap { if case .show(let s) = $0 { return s }; return nil } }
     var lastScene: OverlayScene? { scenes.last }
@@ -470,6 +472,228 @@ final class SessionControllerTests: XCTestCase {
         let zero = MonotonicClock.eventMillis(timestamp: 0, cached: .machTicks, machNow: m, nanosNow: n)
         XCTAssertEqual(zero.millis, now)
         XCTAssertEqual(zero.unit, .machTicks)
+    }
+
+    // MARK: - v1.1 session effects (plan Task 3: spec §16.2–16.6, §17.6)
+
+    func favConfig(_ list: [String], pinning: Bool = true) -> ZonepadConfiguration {
+        var c = ZonepadConfiguration.defaults
+        c.favorites = list.map { ZoneAddress.parse($0)! }
+        c.pinningEnabled = pinning
+        return c
+    }
+
+    /// Places `w` at `address` through the service (records a pin) and lists it as visible.
+    func pinned(_ r: Rig, _ w: FakeWindow, at address: String, id: Int) {
+        _ = r.service.place(.parse(address)!, window: w)
+        r.ax.add(id: id, w)
+    }
+
+    func testPrefixShowsObservationBeforeCapturingTarget() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        var log: [String] = []
+        o.onShow = { scene in if case .observation = scene { log.append("show observation") } }
+        r.ax.onFocusedWindow = { log.append("focusedWindow") }
+        down(s, .tab, .option)
+        XCTAssertEqual(log, ["show observation", "focusedWindow"], "the numbers are drawn before any AX query")
+        // the target is still the window focused at the prefix
+        tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual((r.ax.focused!).setFrameCalls, [r.expected("2.3.1")])
+    }
+
+    func testSilentArmedStillCapturesTarget() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmed)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s)
+        XCTAssertTrue(o.scenes.isEmpty)
+        r.ax.focused = win(500, 500)
+        prefix(s); tap(s, .digit0); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.1")], "captured at the first prefix even with nothing shown")
+    }
+
+    func testFavoritePreviewSceneAndPlate() {
+        let r = Rig(); let o = FakeOverlay()
+        let s = makeSession(r, o, config: favConfig(["1.3.12", "2.q.1"]))
+        let plate = FakePlate(); s.plate = plate
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s)
+        tap(s, .grave)
+        let three = DefaultPresets.all[.three]!
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: three, frames: zoneFrames(FakeDisplays.left, three),
+                                           lit: [1, 2], pending: [], rejected: [], locked: [], caption: "★1 1.3.12"))
+        XCTAssertEqual(plate.shownFrames.last, r.expected("1.3.12"))
+        tap(s, .tab)
+        let q = DefaultPresets.all[.q]!
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.mid, grid: q, frames: zoneFrames(FakeDisplays.mid, q),
+                                           lit: [1], pending: [], rejected: [], locked: [], caption: "★2 2.q.1"))
+        XCTAssertEqual(plate.shownFrames.last, r.expected("2.q.1"))
+        XCTAssertFalse(w.touched, "a preview never moves the window")
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testFavoriteCommitPlaces() {
+        let r = Rig(); let o = FakeOverlay()
+        let s = makeSession(r, o, config: favConfig(["1.3.12", "2.q.1"]))
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .grave); tap(s, .tab); tap(s, .returnKey)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.1")])
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertTrue(s.isIdle)
+        // cmd+tab style: grave with alt still held, then alt released
+        down(s, .tab, .option); up(s, .tab)
+        down(s, .grave, .option); up(s, .grave)
+        now += 10; s.handle(.modifiers([], at: now))
+        XCTAssertEqual(w.setFrameCalls.last, r.expected("1.3.12"))
+        XCTAssertTrue(s.isIdle)
+    }
+
+    func testFavoritesWithLockedZoneLeaveTheCycle() {
+        let r = Rig(); let o = FakeOverlay()
+        let s = makeSession(r, o, config: favConfig(["2.3.1", "2.q.6"]))
+        let other = FakeWindow(frame: Rect(x: 10, y: 10, width: 300, height: 200), pid: 200)
+        pinned(r, other, at: "2.3.1", id: 9)
+        let w = win(1000, 600); r.ax.focused = w
+        prefix(s); tap(s, .grave)
+        guard case .zones(_, _, _, _, _, _, _, let caption) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(caption, "★2 2.q.6", "2.3.1 is covered by a pinned window; the caption keeps the list number")
+        tap(s, .returnKey)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.6")])
+    }
+
+    func testHintsSceneLabelsAndFocus() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let a = win(100, 100), b = win(900, 100)
+        r.ax.focused = a
+        r.ax.add(id: 1, a); r.ax.add(id: 2, b)
+        prefix(s); tap(s, .f)
+        XCTAssertEqual(o.lastScene, .hints([HintMark(label: "1", frame: a.frame!), HintMark(label: "2", frame: b.frame!)]))
+        tap(s, .digit2)
+        XCTAssertEqual(b.focusCalls, 1)
+        XCTAssertEqual(a.focusCalls, 0)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(r.fb.beeps, 0)
+        // at most `labels.count` windows get a label, in label order
+        for i in 3...25 { r.ax.add(id: i, win(Double(i) * 10, 400)) }
+        prefix(s); tap(s, .f)
+        guard case .hints(let marks) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(marks.count, 20)
+        XCTAssertEqual(marks.map(\.label).joined(), "12345qwertasdfgzxcvb")
+    }
+
+    func testHintOutOfRangeBeeps() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let a = win(100, 100), b = win(900, 100)
+        r.ax.focused = a
+        r.ax.add(id: 1, a); r.ax.add(id: 2, b)
+        prefix(s); tap(s, .f)
+        tap(s, .digit3)  // a configured label, but only two windows
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(a.touched); XCTAssertFalse(b.touched)
+        XCTAssertTrue(s.isIdle)
+    }
+
+    func testInSessionFocusRetargets() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let source = win(100, 100)  // on mid (monitor 2)
+        let west = win(-1000, 100)  // on left (monitor 1)
+        r.ax.focused = source
+        r.ax.add(id: 1, source); r.ax.add(id: 2, west)
+        prefix(s); tap(s, .h)
+        XCTAssertEqual(west.focusCalls, 1)
+        XCTAssertFalse(s.isIdle, "the session stays")
+        // `0` now means the newly focused window's monitor, and placement moves that window
+        tap(s, .digit0)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets, recent: nil))
+        tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(west.setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertTrue(source.setFrameCalls.isEmpty)
+    }
+
+    func testLockedZonesShownAndPassedToMachine() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let other = FakeWindow(frame: Rect(x: 10, y: 10, width: 300, height: 200), pid: 200)
+        pinned(r, other, at: "2.3.1", id: 9)
+        let w = win(1000, 600); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        let three = DefaultPresets.all[.three]!
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.mid, grid: three, frames: zoneFrames(FakeDisplays.mid, three),
+                                           lit: [], pending: [], rejected: [], locked: [1], caption: nil))
+        tap(s, .digit1)
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(w.touched)
+        XCTAssertFalse(s.isIdle)
+        tap(s, .digit2)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.2")])
+    }
+
+    func testOwnPinNotLocked() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(1000, 600)
+        pinned(r, w, at: "2.3.1", id: 1)
+        r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        guard case .zones(_, _, _, _, _, _, let locked, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(locked, [], "the window being moved does not lock its own zone")
+        tap(s, .digit1)
+        XCTAssertEqual(r.fb.beeps, 0)
+        XCTAssertEqual(w.setFrameCalls.count, 2)
+    }
+
+    func testPinningOffNoLocks() {
+        var c = ZonepadConfiguration.defaults; c.pinningEnabled = false
+        let r = Rig(config: c); let o = FakeOverlay(); let s = makeSession(r, o, config: c)
+        let other = FakeWindow(frame: Rect(x: 10, y: 10, width: 300, height: 200), pid: 200)
+        pinned(r, other, at: "2.3.1", id: 9)
+        let w = win(1000, 600); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        guard case .zones(_, _, _, _, _, _, let locked, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(locked, [])
+        tap(s, .digit1)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testPlaceRechecksLocks() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(1000, 600); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        // a window lands on zone 1 after the zones were shown (e.g. a CLI place)
+        let other = FakeWindow(frame: Rect(x: 10, y: 10, width: 300, height: 200), pid: 200)
+        pinned(r, other, at: "2.3.1", id: 9)
+        down(s, .digit1); up(s, .digit1)
+        XCTAssertEqual(r.fb.beeps, 1, "the placement re-checks the locks")
+        XCTAssertFalse(w.touched)
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(o.events.last, .hide)
+    }
+
+    func testPlaceFullScreenStillWorksWithPinning() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); w.isFullScreen = true
+        w.onExitFullScreen = { [unowned w] in w.isFullScreen = false }
+        r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(w.exitFullScreenCalls, 1)
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testLatencyMeasured() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        XCTAssertNil(s.lastPrefixLatencyMs)
+        o.onShow = { [unowned self] _ in self.now += 7 }
+        down(s, .tab, .option); up(s, .tab)
+        XCTAssertEqual(s.lastPrefixLatencyMs, 7)
+        tap(s, .digit1)  // later scenes of the same session do not count
+        XCTAssertEqual(s.lastPrefixLatencyMs, 7)
+        tap(s, .escape); tap(s, .escape)
+        o.onShow = { [unowned self] _ in self.now += 3 }
+        down(s, .tab, .option)
+        XCTAssertEqual(s.lastPrefixLatencyMs, 3, "the last prefix")
     }
 }
 

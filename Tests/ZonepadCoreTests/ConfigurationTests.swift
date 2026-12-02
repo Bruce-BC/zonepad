@@ -193,4 +193,27 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(line("gap = 1\n[overlay]\nshow_on_prefix = \"yes\"\n"), 3)
         XCTAssertEqual(line("[pinning]\nenabled = 1\n"), 2)
     }
+
+    // MARK: - [focus_control] labels (spec §17.3, §17.6)
+
+    func testFocusControlLabelsDefaultAndParse() throws {
+        let d = ZonepadConfiguration.defaults.focusControlLabels
+        XCTAssertEqual(d.map(\.name).joined(), "12345qwertasdfgzxcvb")
+        XCTAssertEqual(try ConfigurationLoader.parse("").0.focusControlLabels, d)
+        let c = try ConfigurationLoader.parse("[focus_control]\nlabels = \"JKl;`\"\n").0
+        XCTAssertEqual(c.focusControlLabels, [.j, .k, .l, .semicolon, .grave])
+    }
+
+    func testFocusControlLabelsInvalidCarryLine() {
+        func error(_ labels: String) -> ConfigError? {
+            do { _ = try ConfigurationLoader.parse("gap = 1\n[focus_control]\nlabels = \"\(labels)\"\n"); return nil }
+            catch { return error as ConfigError }
+        }
+        for bad in ["", "abca", "aA", "12345qwertasdfgzxcvbn", "ab c", "a+"] {
+            let e = error(bad)
+            XCTAssertNotNil(e, "'\(bad)' must be rejected")
+            XCTAssertEqual(e?.line, 3, bad)
+            XCTAssertTrue(e?.message.contains("focus_control.labels") == true, bad)
+        }
+    }
 }

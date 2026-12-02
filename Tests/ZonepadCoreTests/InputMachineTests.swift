@@ -47,10 +47,10 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.stage, .armed)
         XCTAssertEqual(fx(down(.tab, 10, .option)), [.showObservation])
         XCTAssertEqual(m.stage, .observing)
-        // §16.3: tab on the monitor numbers now cycles favourites (none here)
+        // §16.14: the favourites cycle starts on grave; the prefix key again (tab) does nothing until Task 3c
         let again = send(down(.tab, 15, .option))
         XCTAssertTrue(again.swallow)
-        XCTAssertEqual(again.effects, [.reject(.noFavorites)])
+        XCTAssertEqual(again.effects, [])
         XCTAssertEqual(m.stage, .observing)
         XCTAssertEqual(fx(down(.digit1, 20)), [.showPresets(.index(1))])
         XCTAssertEqual(m.stage, .choosingPreset(.index(1)))
@@ -477,10 +477,10 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.stage, .observing)
     }
 
-    func testTabCyclesFavorites() {
+    func testGraveStartsFavoritesThenTabCycles() {  // §16.14 (was testTabCyclesFavorites: tab started the cycle)
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        XCTAssertEqual(fx(down(.tab, 10)), [.previewFavorite(index: 0, fav1)])
+        XCTAssertEqual(fx(down(.grave, 10)), [.previewFavorite(index: 0, fav1)])
         XCTAssertEqual(m.stage, .cyclingFavorites(index: 0))
         XCTAssertEqual(m.deadline, 10 + 3000)
         XCTAssertEqual(fx(down(.tab, 20)), [.previewFavorite(index: 1, fav2)])
@@ -490,16 +490,16 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.deadline, 40 + 3000)
     }
 
-    func testShiftTabFromObservationStartsAtLast() {
+    func testShiftGraveFromObservationStartsAtLast() {  // §16.14 (was shift+tab)
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        XCTAssertEqual(fx(down(.tab, 10, [.option, .shift])), [.previewFavorite(index: 1, fav2)])
+        XCTAssertEqual(fx(down(.grave, 10, [.option, .shift])), [.previewFavorite(index: 1, fav2)])
         XCTAssertEqual(m.stage, .cyclingFavorites(index: 1))
     }
 
-    func testTabWithNoFavoritesRejects() {
+    func testGraveWithNoFavoritesRejects() {  // §16.14 (was tab)
         send(down(.tab, 0, .option))
-        let r = send(down(.tab, 10))
+        let r = send(down(.grave, 10))
         XCTAssertTrue(r.swallow)
         XCTAssertEqual(r.effects, [.reject(.noFavorites)])
         XCTAssertEqual(m.stage, .observing)
@@ -509,7 +509,7 @@ final class InputMachineTests: XCTestCase {
     func testReturnCommitsFavorite() {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        send(down(.tab, 10))
+        send(down(.grave, 10))
         send(down(.tab, 20))
         XCTAssertEqual(fx(down(.returnKey, 30)), [.place(fav2), .endSession(.placed)])
         XCTAssertEqual(m.stage, .idle)
@@ -519,8 +519,8 @@ final class InputMachineTests: XCTestCase {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
         send(up(.tab, 5))
-        XCTAssertEqual(fx(down(.tab, 10, .option)), [.previewFavorite(index: 0, fav1)])
-        send(up(.tab, 15))
+        XCTAssertEqual(fx(down(.grave, 10, .option)), [.previewFavorite(index: 0, fav1)])
+        send(up(.grave, 15))
         let r = send(.modifiers([], at: 20))
         XCTAssertFalse(r.swallow)
         XCTAssertEqual(r.effects, [.place(fav1), .endSession(.placed)])
@@ -530,7 +530,7 @@ final class InputMachineTests: XCTestCase {
     func testModifierEventWithAltStillHeldDoesNotCommit() {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        send(down(.tab, 10, .option))
+        send(down(.grave, 10, .option))
         let shiftDown = send(.modifiers([.option, .shift], at: 15))
         XCTAssertFalse(shiftDown.swallow)
         XCTAssertEqual(shiftDown.effects, [])
@@ -547,7 +547,7 @@ final class InputMachineTests: XCTestCase {
         XCTAssertFalse(altUp.swallow)
         XCTAssertEqual(altUp.effects, [])
         XCTAssertEqual(m.stage, .observing)
-        XCTAssertEqual(fx(down(.tab, 10)), [.previewFavorite(index: 0, fav1)])
+        XCTAssertEqual(fx(down(.grave, 10)), [.previewFavorite(index: 0, fav1)])
         XCTAssertEqual(fx(.modifiers([], at: 20)), [])
         XCTAssertEqual(fx(.modifiers([.option], at: 25)), [])
         XCTAssertEqual(fx(.modifiers([], at: 30)), [])
@@ -567,7 +567,7 @@ final class InputMachineTests: XCTestCase {
     func testDigitDuringCycleGoesToPresets() {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        send(down(.tab, 10, .option))
+        send(down(.grave, 10, .option))
         XCTAssertEqual(fx(down(.digit2, 20)), [.showPresets(.index(2))])
         XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
         // the cycle is gone: releasing alt now does not place
@@ -577,7 +577,7 @@ final class InputMachineTests: XCTestCase {
     func testDeleteDuringCycleBackToObservation() {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        send(down(.tab, 10, .option))
+        send(down(.grave, 10, .option))
         XCTAssertEqual(fx(down(.delete, 20)), [.showObservation])
         XCTAssertEqual(m.stage, .observing)
         XCTAssertEqual(m.deadline, 20 + 3000)
@@ -604,24 +604,56 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.f, 10)), [.showHints])
         XCTAssertEqual(m.stage, .hinting)
         XCTAssertEqual(m.deadline, 10 + 3000)
-        XCTAssertEqual(fx(down(.a, 20)), [.focusHint(index: 9), .endSession(.focusedWindow)])
+        XCTAssertEqual(fx(down(.a, 20)), [.focusHint(index: 10), .endSession(.focusedWindow)])  // §17.6 labels (was 9)
         XCTAssertEqual(m.stage, .idle)
         send(down(.tab, 100, .option))
         send(down(.f, 110))
         XCTAssertEqual(fx(down(.digit1, 120)), [.focusHint(index: 0), .endSession(.focusedWindow)])
     }
 
-    func testHintLabels() {
-        XCTAssertEqual(HintLabels.keys.count, 35)
+    func testHintLabels() {  // §17.6: default `12345qwertasdfgzxcvb` (was 1-9 then a-z, 35 keys)
+        XCTAssertEqual(HintLabels.keys.count, 20)
+        XCTAssertEqual(HintLabels.keys, ZonepadConfiguration.defaults.focusControlLabels)
         XCTAssertEqual(HintLabels.index(of: .digit1), 0)
-        XCTAssertEqual(HintLabels.index(of: .digit9), 8)
-        XCTAssertEqual(HintLabels.index(of: .a), 9)
-        XCTAssertEqual(HintLabels.index(of: .z), 34)
+        XCTAssertEqual(HintLabels.index(of: .digit5), 4)
+        XCTAssertEqual(HintLabels.index(of: .q), 5)
+        XCTAssertEqual(HintLabels.index(of: .a), 10)
+        XCTAssertEqual(HintLabels.index(of: .z), 15)
+        XCTAssertEqual(HintLabels.index(of: .b), 19)
+        XCTAssertNil(HintLabels.index(of: .digit6))
         XCTAssertNil(HintLabels.index(of: .digit0))
         XCTAssertNil(HintLabels.index(of: .space))
         XCTAssertEqual(HintLabels.text(at: 0), "1")
-        XCTAssertEqual(HintLabels.text(at: 9), "a")
-        XCTAssertEqual(HintLabels.text(at: 34), "z")
+        XCTAssertEqual(HintLabels.text(at: 5), "q")
+        XCTAssertEqual(HintLabels.text(at: 19), "b")
+        XCTAssertEqual(HintLabels.text(at: 20), "")
+    }
+
+    func testHintStageUsesConfiguredLabels() {
+        var c = ZonepadConfiguration.defaults
+        c.focusControlLabels = [.j, .k]
+        m = InputMachine(configuration: c)
+        send(down(.tab, 0, .option))
+        send(down(.f, 10))
+        XCTAssertEqual(fx(down(.digit1, 20)), [.reject(.unexpectedKey)], "not in the configured list")
+        XCTAssertEqual(fx(down(.k, 30)), [.focusHint(index: 1), .endSession(.focusedWindow)])
+    }
+
+    func testTabOnMonitorNumbersNoLongerStartsFavorites() {  // §16.14: tab is reserved for the monitor cursor (Task 3c)
+        ctx.favorites = [fav1, fav2]
+        send(down(.tab, 0, .option))
+        let plain = send(down(.tab, 10))
+        XCTAssertTrue(plain.swallow)
+        XCTAssertEqual(plain.effects, [])
+        XCTAssertEqual(fx(down(.tab, 20, .shift)), [])
+        XCTAssertEqual(m.stage, .observing)
+        // with another prefix key, tab on the numbers is just an unexpected key
+        var c = ZonepadConfiguration.defaults
+        c.prefix = KeyChord(modifiers: .control, key: .semicolon)
+        m = InputMachine(configuration: c)
+        send(down(.semicolon, 100, .control))
+        XCTAssertEqual(fx(down(.tab, 110)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(m.stage, .observing)
     }
 
     func testEscapeInHintingReturnsToObservation() {
@@ -798,7 +830,7 @@ final class InputMachineTests: XCTestCase {
     func testEscapeInFavoriteCycleReturnsToMonitorNumbers() {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        XCTAssertEqual(fx(down(.tab, 10, .option)), [.previewFavorite(index: 0, fav1)])
+        XCTAssertEqual(fx(down(.grave, 10, .option)), [.previewFavorite(index: 0, fav1)])
         let r = send(down(.escape, 20, .option))
         XCTAssertTrue(r.swallow)
         XCTAssertEqual(r.effects, [.showObservation])
@@ -827,7 +859,7 @@ final class InputMachineTests: XCTestCase {
     func testHeldAltCycleDoesNotTimeOut() {
         ctx.favorites = [fav1, fav2]
         send(down(.tab, 0, .option))
-        XCTAssertEqual(fx(down(.tab, 10, .option)), [.previewFavorite(index: 0, fav1)])
+        XCTAssertEqual(fx(down(.grave, 10, .option)), [.previewFavorite(index: 0, fav1)])
         XCTAssertNil(m.deadline)
         XCTAssertEqual(fx(down(.tab, 20, .option)), [.previewFavorite(index: 1, fav2)])
         XCTAssertNil(m.deadline)
@@ -836,7 +868,7 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(.modifiers([], at: 10_030)), [.place(fav2), .endSession(.placed)])
         // a digit leaves the cycle: the preset stage times out again
         send(down(.tab, 20_000, .option))
-        send(down(.tab, 20_010, .option))
+        send(down(.grave, 20_010, .option))
         send(down(.digit2, 20_020))
         XCTAssertEqual(m.deadline, 20_020 + 3000)
     }
@@ -916,7 +948,7 @@ final class InputMachineTests: XCTestCase {
 
     func testMonitorCountOverloadForwardsWithEmptyContext() {
         XCTAssertEqual(m.handle(down(.tab, 0, .option), monitorCount: 2).effects, [.beginSession, .showObservation])
-        XCTAssertEqual(m.handle(down(.tab, 10), monitorCount: 2).effects, [.reject(.noFavorites)])
+        XCTAssertEqual(m.handle(down(.grave, 10), monitorCount: 2).effects, [.reject(.noFavorites)])
         XCTAssertEqual(m.handle(down(.digit3, 20), monitorCount: 2).effects, [.reject(.monitorOutOfRange(3))])
     }
 
@@ -929,9 +961,9 @@ final class InputMachineTests: XCTestCase {
         XCTAssertTrue(again.swallow)
         XCTAssertEqual(again.effects, [])
         XCTAssertEqual(m.stage, .observing)
-        // tab still cycles; with ctrl held at cycle start, releasing ctrl commits
+        // grave starts the cycle (§16.14); with ctrl held at cycle start, releasing ctrl commits
         ctx.favorites = [fav1]
-        XCTAssertEqual(fx(down(.tab, 20, .control)), [.previewFavorite(index: 0, fav1)])
+        XCTAssertEqual(fx(down(.grave, 20, .control)), [.previewFavorite(index: 0, fav1)])
         XCTAssertEqual(fx(.modifiers([], at: 30)), [.place(fav1), .endSession(.placed)])
     }
 

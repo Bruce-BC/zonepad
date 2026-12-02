@@ -51,6 +51,17 @@ enum RecentTileStyle {
     }
 }
 
+/// Locked zone look (§16.6): heavier dim than the overlay's, and a lock glyph sized to the zone.
+enum LockedZoneStyle {
+    static func dim(base: Double) -> Double { min(0.85, base + 0.3) }
+    static func glyphSize(zone r: CGRect) -> Double { (min(r.width, r.height) * 0.12).clamped(to: 14...48) }
+}
+
+/// Window hint badge (§16.4): a square with rounded corners, 5 % of the display's shorter side (36...72 pt).
+enum HintBadgeStyle {
+    static func side(display: CGRect) -> Double { (min(display.width, display.height) * 0.05).clamped(to: 36...72) }
+}
+
 /// Draws labels, zone borders and the preset card into the content layer (flipped, display-local).
 final class OverlayPainter: NSObject, CALayerDelegate {
     private var scene: OverlayScene?
@@ -92,11 +103,19 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         case .presets(let display, let presets, let recent):
             guard display.id == displayID else { return }
             drawPresetCard(presets, recent: recent)
-        case .zones(let display, let grid, let frames, _, let pending, let rejected):
+        case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption):
             guard display.id == displayID else { return }
             for zone in grid.zones {
                 guard let f = frames[zone] else { continue }
                 let r = local(f)
+                if locked.contains(zone) {
+                    // §16.6: a pinned window holds it — dimmer than the rest, a lock instead of the number
+                    NSColor(white: 0, alpha: LockedZoneStyle.dim(base: style.dim)).setFill()
+                    NSBezierPath(rect: r).fill()
+                    stroke(r, color: NSColor(white: style.labelWhite, alpha: 0.3), width: style.borderScale)
+                    drawLock(center: CGPoint(x: r.midX, y: r.midY), size: LockedZoneStyle.glyphSize(zone: r))
+                    continue
+                }
                 if rejected.contains(zone) {
                     stroke(r, color: .systemRed, width: 3 * style.borderScale)
                 } else if pending.contains(zone) {
@@ -106,7 +125,63 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 }
                 label("\(zone)", in: r, size: (min(r.width, r.height) * 0.3).clamped(to: 18...160))
             }
+            if let caption { drawCaption(caption) }
+        case .hints(let marks):
+            let size = HintBadgeStyle.side(display: bounds)
+            for mark in marks {
+                let r = local(mark.frame)
+                // each badge is drawn by the display holding the window's centre
+                guard bounds.contains(CGPoint(x: r.midX, y: r.midY)) else { continue }
+                drawHintBadge(mark.label, center: CGPoint(x: r.midX, y: r.midY), side: size)
+            }
         }
+    }
+
+    /// §16.3: the favourite name plate (`★1 1.3.12`) in a dark capsule at the top centre of the display.
+    private func drawCaption(_ text: String) {
+        let size = (min(bounds.width, bounds.height) * 0.04).clamped(to: 16...44)
+        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+        let textWidth = NSAttributedString(string: text, attributes: [.font: font]).size().width
+        let h = size * 1.8, w = textWidth + size * 1.6
+        let cap = CGRect(x: bounds.midX - w / 2, y: bounds.height * 0.06, width: w, height: h)
+        let pill = NSBezierPath(roundedRect: cap, xRadius: h / 2, yRadius: h / 2)
+        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
+        pill.fill()
+        pill.lineWidth = 0.75 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.45 * style.labelAlpha).setStroke()
+        pill.stroke()
+        label(text, in: cap, size: size)
+    }
+
+    /// §16.4: a rounded dark badge with a thin label-white border, the label key in the label white on top.
+    private func drawHintBadge(_ text: String, center c: CGPoint, side: Double) {
+        let r = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
+        let badge = NSBezierPath(roundedRect: r, xRadius: side * 0.22, yRadius: side * 0.22)
+        NSColor(white: 0.10, alpha: 0.85 * style.labelAlpha).setFill()
+        badge.fill()
+        badge.lineWidth = 1.5 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.7 * style.labelAlpha).setStroke()
+        badge.stroke()
+        label(text, in: r, size: side * 0.58)
+    }
+
+    /// Small padlock (shackle + body) in the label white at `labelAlpha`, one transparency layer.
+    private func drawLock(center c: CGPoint, size s: Double) {
+        let ctx = NSGraphicsContext.current?.cgContext
+        ctx?.saveGState()
+        ctx?.setAlpha(0.8 * style.labelAlpha)
+        ctx?.beginTransparencyLayer(auxiliaryInfo: nil)
+        NSColor(white: style.labelWhite, alpha: 1).set()
+        let body = CGRect(x: c.x - s / 2, y: c.y - s * 0.1, width: s, height: s * 0.6)  // y grows downwards
+        let shackleW = s * 0.6
+        let shackle = NSBezierPath(roundedRect: CGRect(x: c.x - shackleW / 2, y: body.minY - s * 0.45,
+                                                       width: shackleW, height: s * 0.75),
+                                   xRadius: shackleW / 2, yRadius: shackleW / 2)
+        shackle.lineWidth = s * 0.12
+        shackle.stroke()
+        NSBezierPath(roundedRect: body, xRadius: s * 0.1, yRadius: s * 0.1).fill()
+        ctx?.endTransparencyLayer()
+        ctx?.restoreGState()
     }
 
     private func stroke(_ r: CGRect, color: NSColor, width: Double, dashed: Bool = false) {

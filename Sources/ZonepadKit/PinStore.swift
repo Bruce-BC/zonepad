@@ -35,6 +35,9 @@ public final class PinStore: @unchecked Sendable {
     /// record of the window being moved. Gone or moved-away records are forgotten, and an unsettled record
     /// adopts the nearest window of its pid as its real frame, but only when `isMoving` is false: a record
     /// is never judged against a transient frame (while moving, unsettled records are kept as planned).
+    /// Adoption radius: the window's centre must lie within half the planned frame's diagonal of the planned
+    /// centre (a minimum-size clamp or cell snapping moves it far less; another window of the app elsewhere
+    /// is not adopted and the record is dropped). Records that end on the same pid and frame are kept once.
     public func pinnedFrames(windows: [WindowSnapshot], excludingPid: Int32?, excludingFrame: Rect?,
                              isMoving: Bool = false) -> [Rect] {
         lock.lock(); defer { lock.unlock() }
@@ -52,20 +55,35 @@ public final class PinStore: @unchecked Sendable {
     }
 
     private func evaluate(windows: [WindowSnapshot], isMoving: Bool) -> [Record] {
-        records.compactMap { r in
+        let live: [Record] = records.compactMap { r in
             if !r.settled {
                 if isMoving { return r }
                 let mine = windows.filter { $0.pid == r.pid }
-                guard let w = mine.min(by: { Self.distance($0.frame, r.frame) < Self.distance($1.frame, r.frame) })
+                guard let w = mine.min(by: { Self.distance($0.frame, r.frame) < Self.distance($1.frame, r.frame) }),
+                      Self.centreDistance(w.frame, r.frame) <= Self.adoptionRadius(r.frame)
                 else { return nil }
                 return Record(pid: r.pid, frame: w.frame, settled: true)
             }
             return windows.contains { $0.pid == r.pid && Self.near($0.frame, r.frame) } ? r : nil
         }
+        var out: [Record] = []
+        for r in live where !out.contains(where: { $0.pid == r.pid && $0.frame == r.frame }) {
+            out.append(r)
+        }
+        return out
     }
 
     private static func distance(_ a: Rect, _ b: Rect) -> Double {
         abs(a.midX - b.midX) + abs(a.midY - b.midY)
+    }
+
+    private static func centreDistance(_ a: Rect, _ b: Rect) -> Double {
+        ((a.midX - b.midX) * (a.midX - b.midX) + (a.midY - b.midY) * (a.midY - b.midY)).squareRoot()
+    }
+
+    /// Half the planned frame's diagonal, never below the edge tolerance.
+    static func adoptionRadius(_ planned: Rect) -> Double {
+        max(tolerance, (planned.width * planned.width + planned.height * planned.height).squareRoot() / 2)
     }
 
     static func near(_ a: Rect, _ b: Rect) -> Bool {

@@ -13,14 +13,20 @@ public final class DisplayCountCache: @unchecked Sendable {
 }
 
 /// What the effect side knows about the running session, read by `handle()` on the input thread (spec §16).
-/// The effect side writes it: the current monitor once the target is captured at `.beginSession`, the recent
-/// presets (§16.9) at `.beginSession` and after each placement. Later v1.1 tasks extend it.
+/// The effect side writes it: the current monitor once the target is captured at `.beginSession` (and again
+/// after an in-session focus move), the recent presets (§16.9) and the favourites (§16.3) at capture and after
+/// each placement (favourites also when a configuration takes effect), the locked zones (§16.6) whenever a
+/// zone screen is shown.
 public final class SessionContextCache: @unchecked Sendable {
     public struct Values: Equatable, Sendable {
         /// 1-based index of the monitor holding the captured window; nil before capture or without a window.
         public var currentMonitor: Int?
         public var recentPresets: [Int: PresetKey] = [:]
         public var lastPreset: PresetKey?
+        /// Favourites in cycle order; with pinning on, those covering a locked zone are left out.
+        public var favorites: [ZoneAddress] = []
+        /// Zones of the zone screen shown last that a pinned window covers; [] when pinning is off.
+        public var locked: Set<Int> = []
         public init() {}
     }
     private let lock = NSLock()
@@ -37,14 +43,15 @@ public final class SessionContextCache: @unchecked Sendable {
     }
     public func context(monitorCount: Int) -> InputContext {
         let v = value
-        return InputContext(monitorCount: monitorCount, currentMonitor: v.currentMonitor,
-                            recentPresets: v.recentPresets, lastPreset: v.lastPreset)
+        return InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
+                            currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset)
     }
 }
 
 /// Runs the keyboard flow: `InputMachine` decides synchronously (swallow or pass), the resulting
 /// effects (AX, overlay, beeps) run through `schedule` so an event-tap callback never blocks on them.
-/// The target window is captured once at `.beginSession` and never re-queried during a session (§5.2).
+/// The target window is captured once per session, right after the first scene of `.beginSession`'s batch is
+/// shown (§16.2: no AX call before the numbers are drawn), and changes only by an in-session focus move (§16.4).
 ///
 /// Threading: `handle`, `tick`, `reset` and `updateConfiguration` are confined to one thread (the tap
 /// thread in the app); effect blocks run wherever `schedule` sends them (main in the app). `handle`
@@ -83,6 +90,16 @@ public final class SessionController {
     private var scene: OverlayScene?
     /// Frame this session last gave the plate; nil = the session shows no plate.
     private var plateTarget: Rect?
+    /// True from `.beginSession` until `.endSession` (an idle focus chord also emits `.focus`).
+    private var inSession = false
+    /// Whether this session has shown a scene yet (the first one is timed for `lastPrefixLatencyMs`).
+    private var sessionShown = false
+    /// Timestamp of the event whose effects are running.
+    private var batchEventTime: Millis = 0
+    /// Windows behind the shown hint labels, in label order (§16.4).
+    private var hintWindows: [WindowSnapshot] = []
+    /// Locked zones per display id + preset for this target; cleared when the target or the session changes.
+    private var lockCache: [String: Set<Int>] = [:]
 
     public init(service: PlacementService, overlay: OverlayPort, feedback: FeedbackPort,
                 clock: @escaping () -> Millis, configuration: ZonepadConfiguration) {
@@ -91,6 +108,10 @@ public final class SessionController {
         self.latest = configuration
         service.configuration = configuration
     }
+
+    /// §16.2: ms from the prefix event's timestamp to the end of the session's first `overlay.show` (the last
+    /// session that showed something); nil until then. Effect side.
+    public private(set) var lastPrefixLatencyMs: Int?
 
     public var deadline: Millis? { machine.deadline }
     public var isIdle: Bool { machine.stage == .idle }
@@ -107,7 +128,8 @@ public final class SessionController {
             let effects = result.effects
             let config = machine.configuration
             let serial = sessionSerial
-            schedule { [weak self] in self?.run(effects, configuration: config, session: serial) }
+            let at = event.at
+            schedule { [weak self] in self?.run(effects, configuration: config, session: serial, at: at) }
         }
         return result.swallow
     }
@@ -143,7 +165,8 @@ public final class SessionController {
         let effects = machine.cancel()
         guard !effects.isEmpty else { return }
         let config = machine.configuration
-        schedule { [weak self] in self?.run(effects, configuration: config, session: serial) }
+        let at = clock()
+        schedule { [weak self] in self?.run(effects, configuration: config, session: serial, at: at) }
     }
 
     // MARK: - effects
@@ -156,26 +179,33 @@ public final class SessionController {
         performOnInputThread { [weak self] in self?.cancel(session: serial) }
     }
 
-    private func run(_ effects: [InputEffect], configuration: ZonepadConfiguration, session serial: Int) {
+    private func run(_ effects: [InputEffect], configuration: ZonepadConfiguration, session serial: Int, at eventTime: Millis) {
+        batchEventTime = eventTime
         var rejected: Set<Int>?
+        /// §16.2: the target is read only after the first scene of the session's opening batch is on screen
+        var captureAfterShow = false
         for effect in effects {
+            let shownBefore = sessionShown
             switch effect {
             case .beginSession:
-                // a running window animation ends at its final state before the new target is read (§5.10)
-                service.mover.settleAll()
                 hidePlate(configuration)
                 service.plateReservedBySession = true
-                target = service.accessibility.focusedWindow()
+                inSession = true
+                sessionShown = false
+                target = nil
                 targetGeometry = nil
                 scene = nil
+                hintWindows = []
+                lockCache = [:]
+                context.update { $0.currentMonitor = nil; $0.locked = [] }
                 if displayCount.value != nil { refreshDisplayCount() }
-                let current = target.flatMap { service.currentMonitorIndex(of: $0) }
-                context.update { $0.currentMonitor = current }
-                refreshRecentPresets()
+                captureAfterShow = true
+                continue
             case .showObservation:
                 show(.observation(displays: service.orderedDisplays()))
             case .showPresets(let choice):
                 hidePlate(configuration)
+                context.update { $0.locked = [] }  // until the next zone screen computes its own
                 guard let display = display(for: choice) else { abandon(session: serial); continue }
                 // the tile marked `(tab)` is the preset the machine picks on tab (same rule, same context)
                 let recent = context.context(monitorCount: 0).recentPreset(for: choice, presets: configuration.presets)
@@ -192,6 +222,23 @@ public final class SessionController {
                 }
                 show(s)
                 updatePlate(choice, preset, zones: zones, configuration: configuration)
+            case .previewFavorite(let index, let address):
+                // the name plate keeps the number `zonepad list favorites` prints, even when locks shortened the cycle
+                let number = (service.favorites().firstIndex(of: address) ?? index) + 1
+                guard let s = zonesScene(address.monitor, address.preset, lit: address.zones, pending: [],
+                                         configuration: configuration, caption: "★\(number) \(address.text)") else {
+                    hidePlate(configuration); continue
+                }
+                show(s)
+                updatePlate(address.monitor, address.preset, zones: address.zones, configuration: configuration)
+            case .showHints:
+                hidePlate(configuration)
+                let labels = configuration.focusControlLabels
+                hintWindows = Array(service.accessibility.visibleWindows().prefix(labels.count))
+                show(.hints(zip(labels, hintWindows).map { HintMark(label: $0.name, frame: $1.frame) }))
+            case .focusHint(let index):
+                guard hintWindows.indices.contains(index) else { feedback.beep(); continue }
+                _ = service.focusWindow(hintWindows[index])
             case .hideOverlay:
                 hidePlate(configuration)
                 hide()
@@ -203,22 +250,49 @@ public final class SessionController {
                 let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
                 hidePlate(configuration)
                 service.plateReservedBySession = false  // the session's own move: the plate is free to travel
+                // §16.6: a lock may have appeared after the zone screen was computed (the machine saw an old set)
+                if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); continue }
                 _ = service.place(address, window: target, visualFrom: visualFrom)
                 refreshRecentPresets()
+                refreshFavorites(configuration)
             case .focusMonitor(let choice):
                 _ = service.focusMonitor(choice, from: target)
             case .focus(let direction):
-                _ = service.focus(direction)
-            case .previewFavorite, .showHints, .focusHint:
-                break  // v1.1 scenes and hint focus land with plan Task 3 (spec §16.3, §16.4)
+                // §16.4: inside a session the focus moves from the target, and the new window becomes the target
+                guard let focused = service.focusNeighbor(direction, from: inSession ? target : nil) else { continue }
+                if inSession { retarget(focused, configuration: configuration) }
             case .endSession:
                 endSession(configuration: configuration)
             }
+            if captureAfterShow, !shownBefore, sessionShown {
+                captureAfterShow = false
+                captureTarget(configuration)
+            }
         }
+        if captureAfterShow { captureTarget(configuration) }  // nothing shown (silent armed stage)
         // the red mark lands on the scene shown after the reject (the machine re-emits `.showZones`)
-        if let rejected, case .zones(let d, let g, let f, let lit, let pending, _) = scene {
-            show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected))
+        if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption) = scene {
+            show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected,
+                        locked: locked, caption: caption))
         }
+    }
+
+    /// Effect side: reads the session's target once the first scene is up (§16.2).
+    private func captureTarget(_ configuration: ZonepadConfiguration) {
+        // a running window animation ends at its final state before the new target is read (§5.10)
+        service.mover.settleAll()
+        retarget(service.accessibility.focusedWindow(), configuration: configuration)
+        refreshRecentPresets()
+    }
+
+    /// Effect side: `window` becomes the session's target; everything derived from the old one is dropped.
+    private func retarget(_ window: WindowPort?, configuration: ZonepadConfiguration) {
+        target = window
+        targetGeometry = nil
+        lockCache = [:]
+        let current = window.flatMap { service.currentMonitorIndex(of: $0) }
+        context.update { $0.currentMonitor = current }
+        refreshFavorites(configuration)
     }
 
     /// Effect side: copies the service's recent presets (§16.9), keyed by the current monitor order.
@@ -227,18 +301,33 @@ public final class SessionController {
         context.update { $0.recentPresets = snapshot.byIndex; $0.lastPreset = snapshot.last }
     }
 
+    /// Effect side: the favourites the cycle may preview (§16.3); with pinning on, those that cover a zone a
+    /// pinned window holds are left out (§16.6). Without a session no lock is checked (no target to exclude).
+    private func refreshFavorites(_ configuration: ZonepadConfiguration) {
+        var list = service.favorites()
+        if inSession, service.pins.isEnabled(configuration) {
+            list = list.filter { !coversLockedZone($0, configuration: configuration, fresh: false) }
+        }
+        context.update { $0.favorites = list }
+    }
+
     private func endSession(configuration: ZonepadConfiguration) {
-        context.update { $0.currentMonitor = nil }  // the next session's window is not captured yet
+        // the next session's window is not captured yet
+        context.update { $0.currentMonitor = nil; $0.locked = [] }
         hidePlate(configuration)
         service.plateReservedBySession = false
+        inSession = false
         target = nil
         targetGeometry = nil
+        hintWindows = []
+        lockCache = [:]
         hide()
         apply(configuration)
     }
 
     private func apply(_ configuration: ZonepadConfiguration) {
         service.configuration = configuration
+        refreshFavorites(configuration)
         configurationApplied?(configuration)
     }
 
@@ -287,6 +376,10 @@ public final class SessionController {
     private func show(_ s: OverlayScene) {
         scene = s
         overlay.show(s)
+        if inSession, !sessionShown {
+            sessionShown = true
+            lastPrefixLatencyMs = max(0, clock() - batchEventTime)
+        }
     }
 
     private func hide() {
@@ -306,13 +399,44 @@ public final class SessionController {
     }
 
     private func zonesScene(_ choice: MonitorChoice, _ preset: PresetKey, lit: Set<Int>, pending: Set<Int>,
-                            configuration: ZonepadConfiguration) -> OverlayScene? {
+                            configuration: ZonepadConfiguration, caption: String? = nil) -> OverlayScene? {
         guard let display = display(for: choice), let grid = configuration.presets[preset] else { return nil }
+        let frames = zoneFrames(grid, on: display, configuration: configuration)
+        let locked = lockedZones(display: display, preset: preset, frames: frames, configuration: configuration, fresh: false)
+        context.update { $0.locked = locked }  // §16.6: the machine rejects these zone keys
+        return .zones(display: display, grid: grid, frames: frames, lit: lit, pending: pending, rejected: [],
+                      locked: locked, caption: caption)
+    }
+
+    private func zoneFrames(_ grid: PresetGrid, on display: DisplayInfo, configuration: ZonepadConfiguration) -> [Int: Rect] {
         var frames: [Int: Rect] = [:]
         for zone in grid.zones {
             guard let cells = grid.cells(of: zone) else { continue }
             frames[zone] = LayoutEngine.frame(for: cells, in: grid, usable: display.visibleFrame, gap: configuration.gap)
         }
-        return .zones(display: display, grid: grid, frames: frames, lit: lit, pending: pending, rejected: [])
+        return frames
+    }
+
+    /// §16.6: zones of `preset` on `display` that a pinned window covers, the target's own pin excluded; [] when
+    /// pinning is off. Cached per display and preset for the current target unless `fresh`.
+    private func lockedZones(display: DisplayInfo, preset: PresetKey, frames: [Int: Rect],
+                             configuration: ZonepadConfiguration, fresh: Bool) -> Set<Int> {
+        guard service.pins.isEnabled(configuration) else { return [] }
+        let key = "\(display.id)|\(preset.rawValue)"
+        if !fresh, let cached = lockCache[key] { return cached }
+        let pinned = service.pinnedFrames(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
+        let locked = ZoneLocking.locked(zoneFrames: frames, pinned: pinned)
+        lockCache[key] = locked
+        return locked
+    }
+
+    /// Whether `address` includes a locked zone (pinning on only); an address that does not resolve is not locked
+    /// here (placement reports it).
+    private func coversLockedZone(_ address: ZoneAddress, configuration: ZonepadConfiguration, fresh: Bool) -> Bool {
+        guard service.pins.isEnabled(configuration), let display = display(for: address.monitor),
+              let grid = configuration.presets[address.preset] else { return false }
+        let frames = zoneFrames(grid, on: display, configuration: configuration)
+        let locked = lockedZones(display: display, preset: address.preset, frames: frames, configuration: configuration, fresh: fresh)
+        return !locked.isDisjoint(with: address.zones)
     }
 }

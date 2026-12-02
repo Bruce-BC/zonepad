@@ -42,14 +42,17 @@ public final class PlacementService {
     /// once their move has landed.
     public func pinnedFrames(excludingPid: Int32?, excludingFrame: Rect?) -> [Rect] {
         guard pins.isEnabled(configuration) else { return [] }
+        // `isMoving` first: a move that lands after the list was read must not judge records against that list
+        let moving = mover.isMoving
         return pins.pinnedFrames(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
-                                 excludingFrame: excludingFrame, isMoving: mover.isMoving)
+                                 excludingFrame: excludingFrame, isMoving: moving)
     }
 
     /// Records that are still live; never changes the store.
     public func livePinCount() -> Int {
         guard accessibility.isTrusted() else { return pins.count }
-        return pins.liveCount(windows: accessibility.visibleWindows(), isMoving: mover.isMoving)
+        let moving = mover.isMoving
+        return pins.liveCount(windows: accessibility.visibleWindows(), isMoving: moving)
     }
 
     public func orderedDisplays() -> [DisplayInfo] {
@@ -110,11 +113,12 @@ public final class PlacementService {
         let activeMover: WindowMover = plateReservedBySession ? immediate : mover
         activeMover.move(window, to: target, from: current, visualFrom: visualFrom)
         recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
-        // Pin the frame the window actually reached (it may clamp: minimum size, cell snapping). While an
-        // animation is still in flight that frame is not final: store the planned frame unsettled and let
-        // `PinStore` adopt the real one at the first liveness check after the move has landed.
+        // Pin the frame the window actually reached only when it is final: the mover is idle and the window is
+        // where it was sent (within the pin tolerance). Otherwise (an animation in flight, or an app still
+        // resizing / clamping to its minimum size) store the planned frame unsettled and let `PinStore` adopt
+        // the real one at the first liveness check after the move has landed.
         let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
-        if !activeMover.isMoving, let reached = window.frame {
+        if !activeMover.isMoving, let reached = window.frame, PinStore.near(reached, final) {
             pins.record(pid: window.pid, frame: reached, settled: true)
         } else {
             pins.record(pid: window.pid, frame: final, settled: false)
@@ -133,18 +137,31 @@ public final class PlacementService {
     }
 
     @discardableResult
-    public func focus(_ direction: Direction) -> Bool {
+    public func focus(_ direction: Direction) -> Bool { focusNeighbor(direction) != nil }
+
+    /// Focuses the nearest window in `direction` from `source` (nil = the focused window) and returns it;
+    /// beeps and returns nil when there is none. In a key session `source` is the session's target (§16.4).
+    @discardableResult
+    public func focusNeighbor(_ direction: Direction, from source: WindowPort? = nil) -> WindowPort? {
         mover.settleAll()  // frames read below must be final
-        guard let source = accessibility.focusedWindow(), let sf = source.frame else {
-            feedback.beep(); return false
+        guard let source = source ?? accessibility.focusedWindow(), let sf = source.frame else {
+            feedback.beep(); return nil
         }
         let candidates = accessibility.visibleWindows().filter { !($0.frame == sf && $0.pid == source.pid) }
         guard let chosen = FocusEngine.best(from: sf, direction: direction, candidates: candidates),
               let target = accessibility.window(for: chosen) else {
-            feedback.beep(); return false
+            feedback.beep(); return nil
         }
         activate(target, at: chosen.frame)
-        return true
+        return target
+    }
+
+    /// Focuses the window of a hint label (§16.4); beeps and returns nil when it is gone.
+    @discardableResult
+    public func focusWindow(_ snapshot: WindowSnapshot) -> WindowPort? {
+        guard let target = accessibility.window(for: snapshot) else { feedback.beep(); return nil }
+        activate(target, at: snapshot.frame)
+        return target
     }
 
     @discardableResult

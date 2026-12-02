@@ -8,12 +8,12 @@ public struct PhysicalKey: Hashable, Codable, Sendable {
         ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17),
         ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46),
         ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("5", 23), ("6", 22), ("7", 26), ("8", 28), ("9", 25), ("0", 29),
-        ("tab", 48), ("space", 49), ("escape", 53), ("return", 36), ("delete", 51), (";", 41),
+        ("tab", 48), ("space", 49), ("escape", 53), ("return", 36), ("delete", 51), (";", 41), ("`", 50),
         ("left", 123), ("right", 124), ("down", 125), ("up", 126),
     ]
     private static let byName: [String: UInt16] = {
         var m = Dictionary(uniqueKeysWithValues: table)
-        m["esc"] = 53; m["enter"] = 36; m["backspace"] = 51
+        m["esc"] = 53; m["enter"] = 36; m["backspace"] = 51; m["grave"] = 50
         return m
     }()
     private static let byCode: [UInt16: String] = Dictionary(uniqueKeysWithValues: table.map { ($0.1, $0.0) })
@@ -31,6 +31,8 @@ public struct PhysicalKey: Hashable, Codable, Sendable {
     public static let returnKey = PhysicalKey(code: 36)
     public static let space = PhysicalKey(code: 49)
     public static let semicolon = PhysicalKey(code: 41)
+    /// The `` ` `` key left of 1 (kVK_ANSI_Grave): starts the favourites cycle on the monitor numbers (§16.14).
+    public static let grave = PhysicalKey(code: 50)
     public static let digit0 = PhysicalKey(code: 29)
     public static let digit1 = PhysicalKey(code: 18)
     public static let digit2 = PhysicalKey(code: 19)
@@ -157,17 +159,30 @@ public func monitorNumber(for key: PhysicalKey) -> Int? { digitKeys.firstIndex(o
 public enum Direction: String, CaseIterable, Codable, Sendable { case west, south, north, east }
 public enum AnimationMode: String, Codable, Sendable { case ghost, live, none }
 
-/// Window hint labels (§16.4): `1`–`9`, then `a`–`z`, assigned front-to-back; 35 at most.
+/// Window hint labels (§16.4, §17.6): the keys of `[focus_control] labels`, assigned front-to-back. The
+/// static API describes the default list `12345qwertasdfgzxcvb`; the machine uses the configured list.
 public enum HintLabels {
-    public static let keys: [PhysicalKey] = [
-        .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
-        .a, .b, .c, .d, .e, .f, .g, .h, .i, .j, .k, .l, .m, .n, .o, .p, .q, .r, .s, .t, .u, .v, .w, .x, .y, .z,
-    ]
+    public static let defaultText = "12345qwertasdfgzxcvb"
+    public static let maxCount = 20
+    public static let keys: [PhysicalKey] = defaultText.map { PhysicalKey(name: String($0))! }
 
     public static func index(of key: PhysicalKey) -> Int? { keys.firstIndex(of: key) }
 
     /// The label drawn for hint `index`; "" outside `keys`.
     public static func text(at index: Int) -> String {
         keys.indices.contains(index) ? keys[index].name : ""
+    }
+
+    /// `text` → one key per character (case-insensitive), 1–`maxCount` distinct keys; the error says why not.
+    public static func parse(_ text: String) throws(ConfigError) -> [PhysicalKey] {
+        guard !text.isEmpty else { throw ConfigError(message: "must not be empty") }
+        guard text.count <= maxCount else { throw ConfigError(message: "has \(text.count) keys, at most \(maxCount)") }
+        var out: [PhysicalKey] = []
+        for ch in text {
+            guard let key = PhysicalKey(name: String(ch)) else { throw ConfigError(message: "'\(ch)' is not a key zonepad knows") }
+            guard !out.contains(key) else { throw ConfigError(message: "'\(ch)' appears twice") }
+            out.append(key)
+        }
+        return out
     }
 }

@@ -75,6 +75,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                    mover: ImmediateMover(), configuration: config)
         applyAnimation(config)
         overlay = OverlayController(configuration: config)
+        overlay.prepare()  // §16.2: panels exist before the first prefix
         session = SessionController(service: service, overlay: overlay, feedback: service.feedback,
                                     clock: MonotonicClock.now, configuration: config)
         session.schedule = { DispatchQueue.main.async(execute: $0) }
@@ -107,6 +108,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                                object: nil, queue: .main) { [weak self] _ in
             // displays themselves are re-read at every action (ZP-03); the count feeds the tap thread
             self?.overlay.screensChanged()
+            self?.overlay.prepare()
             self?.plate.screensChanged()
             self?.session.refreshDisplayCount()
         }
@@ -240,6 +242,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append("Accessibility: \(AXIsProcessTrusted() ? "trusted" : "not trusted")")
         lines.append("Secure Input: \(IsSecureEventInputEnabled() ? "on" : "off")")
         lines.append("event tap: \(tap.isRunning ? "running" : "stopped")")
+        lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs))
         if let e = store.lastError {
             lines.append("config: \(AppStatus.configErrorText(e)): \(e.message) (\(store.url.path)) — previous configuration in use")
         } else {

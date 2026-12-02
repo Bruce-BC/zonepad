@@ -67,11 +67,23 @@ public final class ImmediateMover: WindowMover {
     public func settleAll() {}  // nothing ever runs
 }
 
+/// One window hint label (§16.4): `label` drawn at the centre of `frame` (AX coordinates).
+public struct HintMark: Equatable {
+    public var label: String
+    public var frame: Rect
+    public init(label: String, frame: Rect) { self.label = label; self.frame = frame }
+}
+
 /// What the overlay shows (AX coordinates). `lit` empty = the whole selected display is lit (§5.5 table).
+/// Zones: `locked` = zones covered by a pinned window (§16.6, drawn dimmer with a lock instead of the number);
+/// `caption` = the favourite name plate at the top of the display (§16.3, e.g. `★1 1.3.12`).
 public enum OverlayScene: Equatable {
     case observation(displays: [DisplayInfo])
     case presets(display: DisplayInfo, presets: [PresetKey: PresetGrid], recent: PresetKey?)
-    case zones(display: DisplayInfo, grid: PresetGrid, frames: [Int: Rect], lit: Set<Int>, pending: Set<Int>, rejected: Set<Int>)
+    case zones(display: DisplayInfo, grid: PresetGrid, frames: [Int: Rect], lit: Set<Int>, pending: Set<Int>, rejected: Set<Int>,
+               locked: Set<Int> = [], caption: String? = nil)
+    /// Window hint labels over every display (§16.4).
+    case hints([HintMark])
 }
 
 public protocol OverlayPort: AnyObject {

@@ -119,4 +119,9 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertTrue(resp.ok)
         XCTAssertEqual(resp.message, "leaving full screen, then placing 2.3.12")
     }
+
+    func testDoctorPrefixLatencyLine() {  // spec §16.2
+        XCTAssertEqual(CommandHandler.prefixLatencyLine(nil), "prefix → overlay: not measured yet")
+        XCTAssertEqual(CommandHandler.prefixLatencyLine(12), "prefix → overlay: 12 ms")
+    }
 }
