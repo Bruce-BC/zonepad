@@ -967,8 +967,8 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
 | 0 | v1 인수: §8.1 실행 경로 3개를 사용자가 직접 통과 | 사용자 | 인수 기록 |
 | 1 | 결정: 결제 업체 · 가격 · 판매 형태 · 기기 수 (§18.7) · 이름 · 도메인 | 사용자 | DIRECTIVES 기록 |
 | 2 | 이름 · 상표 검색 · 도메인 구매 | 사용자 (조사는 Claude 보조) | 도메인 소유 |
-| 3 | Apple Developer Program 가입 (연회비) → Developer ID 인증서 | 사용자 | 인증서 발급 |
-| 4 | CI 에 Developer ID 서명 + notarization + staple 추가 · 인증서 · 암호는 GitHub Actions secret 만 | Claude (secret 입력은 사용자) | 다른 Mac 에서 경고 없이 열림 |
+| 3 | ~~Apple Developer Program 가입~~ → 가입 안 함 (2026-12-02 사용자 결정) · 고정 자체 서명 인증서 `zonepad-dev` 유지 (권한 유지용) | — | — |
+| 4 | 설치 script (§19.8) + CI 에서 `zonepad-dev` 서명 (인증서 · 암호는 GitHub Actions secret 만) | Claude (secret 입력은 사용자) | 깨끗한 Mac 에서 script 설치 시 경고 없이 열림 · 업데이트 뒤 손쉬운 사용 유지 |
 | 5 | 결제 업체 판매자 등록 (사업자 · 세금 · 정산 계좌는 사용자가 직접 입력) → 상품 · 라이선스 키 · test mode | 사용자 | test mode 상품 존재 |
 | 6 | 앱: 7일 무료 + 라이선스 (§18 · §18.8) 구현 · test mode 로 구매 → 키 → 활성화 → 취소 전 과정 | Claude | 자동 시험 + test mode 실측 |
 | 7 | 법적 문서 3종: 업체 template 기반 초안 → 사용자 확인 | Claude 초안 · 사용자 확정 | 게시 |
@@ -980,7 +980,7 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
 
 - 외부 계정 생성 · 결제 · 도메인 구매 · 공개 배포는 매 단계 사용자 확인 뒤 (Claude 는 대신 가입 · 결제하지 않음)
 - 업데이트: v1 은 사이트 · release 에서 새 dmg 다운로드 · 자동 업데이트 (Sparkle 등 의존성 추가) 는 결정 필요
-- 판매 전 필수 조건: 단계 0 · 2 · 4 · 6 · 7 통과 — 하나라도 빠지면 공개 판매 안 함
+- 판매 전 필수 조건: 단계 0 · 2 · 4 · 6 · 7 통과 — 하나라도 빠지면 공개 판매 안 함 (단계 4 = 설치 script 실측)
 
 ### 19.6 결정 필요
 
@@ -990,3 +990,62 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
 4. 아이콘: Claude SVG 시안 · 디자이너 의뢰
 5. 방문 통계: 없음 (추천) · 개인정보 없는 통계 도구
 6. 자동 업데이트: v1 없음 (추천) · Sparkle
+
+### 19.7 결정 (2026-12-02 사용자) · 조사 결과
+
+| 항목 | 결정 | 상태 |
+|---|---|---|
+| 결제 업체 | 수수료 싼 곳 | 조사 결과 1순위 Dodo Payments · 2순위 Polar.sh — 가입 전 사용자 확인 |
+| 가격 | 평생 라이선스 1회 $30 + 구독 $2.99/년 둘 다 | 확정 |
+| 기기 수 | 2대 | 확정 |
+| 이름 | subagent 조사 | 아래 「이름」 — 상표 DB 직접 검색 남음 |
+| 사이트 | GitHub Pages · Cloudflare Pages 중 관리 쉽고 무료 | GitHub Pages 선택 — 이미 쓰는 GitHub 계정 · `gh` 로 관리 · 공개 저장소 무료 · 사용자 도메인 + HTTPS 무료 · 새 계정 불필요 |
+| 아이콘 | Claude SVG 시안 | 시안 3종 `design/icon/drafts/` (`e4a73a3`) — 사용자 선택 대기 |
+| 방문 통계 | 없음 | 확정 |
+| 자동 업데이트 | v1 없음 | 확정 |
+| Apple Developer Program | 가입 안 함 · 경고 없는 설치 방법 조사 | §19.8 |
+
+#### 결제 업체 조사 (2026-12-02 각 업체 공식 page · 수수료 계산은 조사자 계산)
+
+| 업체 | 기본 수수료 | $30 수수료 | $2.99 수수료 · 순수익 | MoR | 라이선스 키 (기기 한도 · API · 수동 발급 · 취소) | 한국 판매자 · 정산 |
+|---|---|---|---|---|---|---|
+| Dodo Payments | 4 % + $0.40 (해외 카드 +1.5 % · 구독 +0.5 %) | $1.60 (5.3 %) | $0.54 · $2.46 | 예 | 모두 문서화 | 한국 명시 |
+| Creem | 3.9 % + $0.40 · 정산 수수료 별도 | $1.57 (5.2 %) | $0.52 · $2.47 | 예 | API 있음 · 수동 발급 · 기기 한도 [미확인] | 한국 명시 |
+| Polar.sh | 5 % + $0.50 (해외 +1.5 %) | $2.00 (6.7 %) | $0.65 · $2.34 | 예 | API · 한도 · 취소 문서화 · 수동 발급 [미확인] | 한국 명시 |
+| Paddle | 5 % + $0.50 · $10 미만 상품은 별도 협의 | $2.00 | — | 예 | 내장 키 없음 [미확인] | [미확인] |
+| Gumroad | 10 % + $0.50 | $3.50 (11.7 %) | $0.80 · $2.19 | 예 | 일부 | 한국 명시 |
+| Stripe + Keygen | 2.9 % + $0.30 + Tax 0.5 % | $1.32 | $0.40 · $2.59 | 아니오 (세금 신고 판매자 몫) | 별도 도구 | [미확인] |
+| Lemon Squeezy | — | — | — | — | — | 신규 가입 중단 · 2027-03-31 종료 공지 → 제외 |
+
+- 선정 [제안]: Dodo Payments — 요구 (MoR · 한국 정산 · 기기 2대 한도 · 활성화 API · 테스트 키 수동 발급 · 취소 · 1회 + 구독) 를 모두 문서로 확인한 유일한 곳 · Creem 은 수수료가 0.1 %p 낮으나 수동 키 · 기기 한도 미확인
+- 가입 전 확인 [확인 필요]: 정산 수수료 (가격표 「무료」 와 FAQ 「$1,000 미만 $5」 가 서로 다름) · 최소 상품 가격 · 한국 신분증 KYC
+- $2.99/년 참고: 순수익 약 $2.41–2.46 (80–82 %) · 환불 1건 $1 · 분쟁 1건 $30 (구독 약 12건분) · 정산은 드물게 묶어서 · 가격은 사용자 결정대로 유지
+- 키 동작 연결 (§18.3): 구독 키는 구독이 끊기면 업체가 비활성화 → 앱 다음 확인 때 「라이선스 없음」 · 평생 키는 만료 없음 · 테스트 키 = 업체 대시보드 · API 수동 발급 (§18.4)
+
+#### 이름 `zonepad` (subagent 조사, 2026-12-02)
+
+- App Store (iOS · Mac) · 웹 · GitHub · Product Hunt: 같은 이름 앱 없음 · Google Play · Setapp · Homebrew 는 직접 확인 안 함
+- 상표: USPTO · EUIPO · WIPO · KIPRIS 직접 검색 못 함 (미러 검색만) · ZONEPAD 출원 안 보임 · 비슷한 것 WONZEPAD (2019 출원, 상태 불명확) · ZONEPAN · ZPAD (소멸)
+- 도메인: `zonepad.com` 은 2003 년 등록 · 「Zonepad – Development in progress」 page 운영 중 (소유자 미상, 이름 선점 가능성) · `getzonepad.com` 미등록으로 보임 · `zonepad.app` · `zonepad.dev` DNS 없음 (등록 여부 미확정)
+- 판정: 충돌 위험 낮음–중간 · 상표 DB 직접 검색 (tmsearch.uspto.gov · WIPO Global Brand Database · kipris.or.kr) 이 깨끗하기 전에는 도메인 구매 · 공개 판매 안 함
+- 대안 이름 (App Store 검색만 한 1차 확인): Gridpaw · Tilewise · Tilekit · Zonekey · Snapkey
+
+### 19.8 Apple Developer Program 없이 설치 (2026-12-02 조사)
+
+- 결론: 브라우저 · AirDrop · 메시지로 받은 파일은 `com.apple.quarantine` 표시가 붙어 notarization 없이는 macOS 15 · 26 에서 Gatekeeper 경고 (또는 차단) 가 반드시 뜸 · 경고 없는 길은 이 표시가 붙지 않는 설치 방법뿐
+- 근거: Eclectic Light (2026-08-11, macOS 26.6.1 시험) — ad-hoc 서명 + quarantine 없음 = 경고 없이 실행 · ad-hoc + quarantine = 차단 · 서명 없음 = 항상 차단 · Apple 「Sequoia 에서 Control-클릭 열기 우회 제거」 공지 · Homebrew 5.0 (`--no-quarantine` 폐지 예정 · Gatekeeper 통과 못 하는 공식 cask 2026-09 비활성화)
+
+| 순위 | 방법 | 사용자 단계 | 경고 | 비고 |
+|---|---|---|---|---|
+| 1 | 설치 script `curl -fsSL https://<사이트>/install.sh \| bash` | 한 줄 붙여넣기 → 손쉬운 사용 승인 | 없음 (quarantine 안 붙음) | 주 경로 · script 공개 · SHA-256 확인 · 판 고정 · 다시 실행 = 업데이트 |
+| 2 | 소스에서 빌드 (`scripts/build-app.sh` · `install-local.sh`) | 개발 도구 필요 | 없음 | 신뢰 최소화 대안 · 소스 공개 여부는 별도 결정 |
+| 3 | 브라우저로 dmg 받기 + 「그래도 열기」 | 실행 → 차단 → 시스템 설정 › 개인정보 보호 및 보안 › 「그래도 열기」 → 확인 → 인증 | 있음 (3단계) | 업데이트마다 반복 예상 · 매뉴얼에 절차 안내 |
+| — | Homebrew 자체 tap | — | 있을 가능성 큼 | quarantine 우회 flag 폐지 중이라 v1 에서 제외 |
+
+- 설치 script 규칙 [제안]:
+  - curl 로 zip 받기 → SHA-256 확인 → `/Applications/Zonepad.app` 교체 → 실행 · 실패하면 아무것도 바꾸지 않음
+  - `xattr -d com.apple.quarantine` · `spctl` · Gatekeeper 끄기 등 보안 기능 우회 명령은 쓰지 않음 (필요 없음 · 사용자 기기 보호) · 매뉴얼의 `xattr -dr` 안내도 설치 script 도입 때 제거
+  - 서명: CI 가 고정 자체 서명 인증서 `zonepad-dev` 로 서명 (GitHub Actions secret) → designated requirement 가 인증서 기준이라 업데이트 뒤에도 손쉬운 사용 승인 유지 · 인증서 · 비밀키 분실 시 모든 사용자 재승인 → 백업은 사용자 보관
+  - 사이트에 script 원문 · checksum 공개 · 「무엇을 하는지」 5줄 설명
+- 시험: 깨끗한 macOS 15 · 26 사용자 계정에서 script 설치 → `xattr -l` 에 quarantine 없음 · 첫 실행 경고 없음 · 새 판 설치 뒤 손쉬운 사용 유지 · 브라우저 dmg 경로의 「그래도 열기」 절차 화면 확인
+- 남은 위험: Apple 이 curl 다운로드에도 검사를 넓히면 경로 1 이 막힘 → 그때 Developer Program 재검토
