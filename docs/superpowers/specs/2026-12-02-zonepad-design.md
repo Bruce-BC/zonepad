@@ -710,3 +710,70 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 - 자동: 각 ZP-30번대 항목의 Core · fake port 시험 통과 · 기존 시험 전부 통과
 - 실기: `doctor` 의 `prefix → overlay` ≤ 50 ms · CLI `list favorites` · `pin` 동작
 - 판정: 키 입력 · 화면 체감은 사용자가 직접 해 본 뒤에만 완료
+
+## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
+
+- 상태: 정책 기록 (2026-12-02 사용자 지시) · 구현 미착수 — §17.5 착수 조건 · 결정 항목 확인 후
+- 위치: 0단계, prefix(관찰) 전 — 「어느 창을 옮길지」 를 마우스 없이 고르는 단계 (개발 목적: 키보드만으로 모든 tiling)
+- §15 오버뷰와 차이: §15 는 Spaces bar(데스크탑) 선택, §17 은 Mission Control 안의 창 선택
+
+### 17.1 사용자 요구 [사용자]
+
+- prefix 같은 별도 키 → Mission Control 화면으로 전환
+- 떠 있는 창마다 키 매핑: `1 2 3 4 5 q w e r t a s d f g z x c v b` (20개) · 한영 무관
+- 키를 누르면 Mission Control 이 닫히고 그 창이 가장 위 layer 로 올라오며 focus
+- 이어서 매핑(배치) 단계로 넘어가는 전 단계
+
+### 17.2 흐름 [제안]
+
+```
+대기 ──focus-control 키──▶ Mission Control 열기 ──▶ 창 썸네일마다 label (20개 키)
+                                                  │ label 키
+                                                  ▼
+                         Mission Control 닫힘 · 그 창 raise + focus
+                                                  ▼
+                         모니터 번호 화면 (§16.2) ──▶ 번호 → 프리셋 → 구역
+```
+
+- label 순서: 모니터 번호 순 → 각 모니터 안에서 위 → 아래, 왼쪽 → 오른쪽 · 키 순서는 위 20개 그대로 (숫자 줄 → q 줄 → a 줄 → z 줄)
+- 21번째 창부터 label 없음 (2글자 label 은 결정 필요)
+- 키 판정: 물리 키 코드 (`PhysicalKey`) — 한글 입력 상태에서도 같은 키 · v1 키 계층 재사용
+- label 키만 삼키고 그 외 키(방향키 등)는 Mission Control 로 통과 · esc = Mission Control 닫고 종료 (§16.10 「첫 단계 esc = 종료」)
+- 창 선택 후 자동으로 모니터 번호 화면 진입 · 이후 esc = §16.10 규칙 · 「focus 만 하고 끝」 이 필요하면 모니터 번호 화면에서 esc
+- 표현: label 은 §16.6a 규칙 (얇은 회색 테두리 · `label_alpha`) · 썸네일 중앙 위 badge
+
+### 17.3 키 설정 [제안 · 결정 필요]
+
+- 설정 `[focus_control] prefix` · `labels = "12345qwertasdfgzxcvb"` (변경 가능)
+- 기본 prefix 후보: ① `alt+grave` (alt+`) — 현재 prefix `alt+tab` 옆, 충돌 낮음 ② Mission Control 이 열린 사실 감지 (F3 · trackpad · `ctrl+↑` 어느 쪽으로 열어도 label) ③ 둘 다
+- 추천: ③ — 키로 열면 zonepad 가 Mission Control 을 열고, 다른 방법으로 열려도 label 표시
+
+### 17.4 구현 경로 후보 [제안 · 전부 미검증]
+
+| 필요한 것 | 후보 경로 | 위험 |
+|---|---|---|
+| Mission Control 열기 | `/System/Applications/Mission Control.app` 실행 (공개) | 열림 완료 시점 감지 필요 |
+| 창 썸네일 위치 · 대응 창 | Dock 의 Accessibility tree 의 Mission Control 항목 (§15.4 와 같은 경로) | 썸네일이 AX 로 노출되는지 macOS 26.6.1 미확인 · macOS 27 에서 Mission Control 이 Dock 밖으로 옮겨진다는 보고 |
+| 창 선택 · 닫기 | 썸네일 항목에 AX press → Mission Control 이 닫히며 그 창 활성 · 이어서 AX raise + `kAXFrontmostAttribute` | press 가 지원되는지 미확인 |
+| label 표시 | Mission Control 위 overlay (§15.4 와 같은 창 level 문제) | 필요한 창 level 미확인 |
+| 키 입력 | v1 event tap | Mission Control 중 키 수신 보고만 있음 |
+
+- 대안 A (Mission Control 경로가 안 될 때): zonepad 자체 화면 — 현재 Space 의 창 위치에 그대로 label (§16.4 창 hint 와 같은 방식, 추가 권한 없음)
+- 대안 B: zonepad 자체 썸네일 격자 — 화면 기록 권한 필요 (권한 추가는 사용자 결정)
+- 반목표 유지: SIP 해제 · Dock 에 code 주입 금지
+
+### 17.5 착수 조건
+
+1. 사용자 결정: 착수 시점 (지금 / v1.1 인수 뒤) · 기본 prefix (§17.3) · 21개 이상 창 처리
+2. 버리는 시험 (spike) 으로 §17.4 경로를 macOS 26.6.1 에서 확인 — zonepad 앱의 진단 명령으로 Dock AX tree 조회 (터미널에는 권한 없음) · Mission Control 을 실제로 여는 시험이라 사용자 화면에 보임
+3. 경로 실패 시 대안 A 로 진행 (§16.4 와 key 집합만 통일)
+
+### 17.6 §16.4 창 hint 와의 관계
+
+- §16.4 (`f` → 창 hint) 는 label `1–9 a–z` · 이 절의 label 은 20개 키 → 같은 집합으로 통일할지 결정 필요 · 추천: 통일 (`12345qwertasdfgzxcvb`, 손이 왼쪽 키보드에 머무름)
+
+### 17.7 완료 기준 (예약)
+
+- 실행 경로: focus-control 키 → label 표시 → label 키 → 그 창이 최상단 · focus → 모니터 번호 → 프리셋 → 구역으로 배치까지 마우스 없이 한 번에
+- 한글 입력 상태에서도 같은 결과
+- 판정: 사용자가 직접 해 본 뒤에만 완료
