@@ -834,7 +834,7 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
 - CLI: `leaving full screen, then placing <주소>` (성공 응답) · 배치는 그 뒤 비동기
 - 미리보기 판 (§5.10) 은 전체 화면 창에서 생략 · 배치만
 - 시험: 끝난 뒤 배치 · 늦게 끝나도 기다림 · `0` 은 이전 모니터 · 끝나지 않으면 경고음 + 미이동 · CLI 문구
-- 실기 미확인: 앱마다 전체 화면 해제 animation 시간 차이 · Space 전환 중 이동 무시 여부
+- 실기 미확인: 앱마다 전체 화면 해제 animation 시간 차이 · Space 전환 중 이동 무시 여부 → 사용자 보고로 문제 확인, §16.19 ZP-48
 
 ### 16.16 ZP-38 수정 — 최근 분할은 모니터와 무관 (2026-12-02 사용자 버그 보고)
 
@@ -887,6 +887,34 @@ enabled = true     # false = 모니터 번호 화면 tab 은 즐겨찾기 순환
 - 자동: 각 ZP-30번대 항목의 Core · fake port 시험 통과 · 기존 시험 전부 통과
 - 실기: `doctor` 의 `prefix → overlay` ≤ 50 ms · CLI `list favorites` · `pin` 동작
 - 판정: 키 입력 · 화면 체감은 사용자가 직접 해 본 뒤에만 완료
+
+### 16.19 ZP-48 전체 화면 해제 뒤 배치가 구역에 정확히 맞지 않음 (2026-12-02 사용자 버그 보고)
+
+- 증상: 브라우저의 YouTube 전체 화면 창을 다른 모니터 4분할 구역으로 매핑하면 창이 구역에 정확히 맞지 않음 [사용자]
+- 현재 동작 (§16.15, 설치본 `4dbcd4c`): `AXFullScreen = false` → 0.35 초 뒤부터 0.1 초 간격으로 읽어 전체 화면이 아니고 창 크기가 3번 연속 같으면 (≈ 0.55 초) 한 번 `setFrame` (size → position → size) · 배치 뒤 다시 읽어 확인하는 단계 없음 [코드 확인 `PlacementService.swift` `awaitWindowedThenPlace` · `SystemAccessibility.swift` `setFrame`]
+- 원인 가설 (기기 기록 전, 단정 안 함):
+  - H1 브라우저 (Chromium 계열 · Safari) 가 전체 화면 해제 뒤 이전 창 크기 복원을 늦게 적용 → zonepad 의 `setFrame` 뒤에 덮어씀 · 3번 연속 같음 판정이 복원 전 중간 크기에서 성립할 수 있음
+  - H2 전체 화면 Space → 원래 desktop Space 전환 animation (≈ 0.5–1 초) 중의 위치 · 크기 변경이 무시되거나 원래 모니터 안으로 잘림
+  - H3 앱의 최소 창 크기가 구역보다 커서 크기가 잘리고, 위치는 크기 변경 전 기준으로 남음
+  - H4 YouTube 페이지 자체의 전체 화면 해제 (fullscreenchange) 가 창 크기 변경을 한 번 더 일으킴
+- 진단 먼저 (systematic debugging · 수정 전 필수):
+  - `[debug] placement_trace = true` (기본 false) → `~/Library/Logs/Zonepad/placement.log` 에 배치 1건마다 시간 · 앱 이름 · 전체 화면 여부 · 읽은 창 frame 열 · 목표 frame · 배치 뒤 0.2 · 0.5 · 1.0 초 frame 기록 · Space 변경 알림 시각
+  - 사용자 재현 1회 (브라우저 이름 기록) → 기록에서 H1–H4 중 어느 것인지 판정 → 그 원인만 고침 · 개인정보: 창 제목은 기록 안 함
+- 수정 방향 [제안 — 진단 결과로 확정]:
+  1. 전체 화면 해제 대기 강화: `NSWorkspace.activeSpaceDidChangeNotification` 을 받은 뒤 0.15 초 + 기존 안정 판정 (3번 연속) 둘 다 만족할 때 배치 · 알림이 없으면 기존 규칙 · 최대 대기 3 초 유지 (H2)
+  2. 배치 뒤 확인 · 보정 (모든 배치 공통): 배치 0.25 초 · 0.6 초 뒤 frame 을 다시 읽어 목표와 2 px 넘게 다르면 `setFrame` 재적용 · 최대 2회 · 그 뒤에도 다르면 그대로 둠 (H1 · H4)
+  3. 최소 크기 대응: 재적용 뒤에도 크기가 구역보다 크면 구역 왼쪽 위에 맞추고 모니터 밖으로 나가지 않게 위치만 조정 · CLI 응답에 `app minimum size` 표기 (H3)
+  4. 구역 고정 (ZP-35) 기록은 보정이 끝난 뒤의 실제 frame 기준
+  5. 전체 화면 해제 경로는 animation 없이 바로 이동 (ghost 미리보기도 생략, §16.15 그대로)
+- 범위 밖: 브라우저 안 「창 안 전체 화면」 (native 전체 화면 아님, `AXFullScreen = false`) 은 일반 창과 같음 · 보정 단계 2 만 적용
+- 시험 (fake 창 · 시계):
+  - 배치 0.3 초 뒤 이전 frame 으로 되돌아가는 창 → 보정 1회로 목표 frame
+  - 계속 되돌아가는 창 → 2회 뒤 멈춤 · 경고음 없음
+  - 최소 크기 창 → 구역 왼쪽 위 정렬 · 모니터 안 · CLI 문구
+  - Space 변경 알림이 늦게 오는 경우 → 알림 뒤 배치 · 알림 없음 → 기존 안정 판정
+  - trace 기록 줄 형식 · 꺼짐이면 파일 안 만듦 · 창 제목 미기록
+  - §16.15 시험 4건 유지 (`0` = 이전 모니터 포함)
+- 실기: Brave · Chrome · Safari 각각 YouTube 전체 화면 → `alt+tab` → 다른 모니터 번호 → `2` → `1` 이 구역 ±1 px 로 맞는지 사용자 확인 · 3개 모니터 배율이 다른 조합 포함
 
 ## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
 
