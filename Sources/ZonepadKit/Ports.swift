@@ -34,13 +34,21 @@ public protocol FeedbackPort: AnyObject {
 }
 
 public protocol WindowMover: AnyObject {
-    func move(_ window: WindowPort, to target: Rect, from: Rect?)
+    /// `from`: the window's frame now. `visualFrom`: where the move starts on screen when that is not the
+    /// window itself (the preview plate, §5.10 「손가락을 떼면 판이 있는 자리로 창 이동」); nil = `from`.
+    func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?)
+}
+
+extension WindowMover {
+    public func move(_ window: WindowPort, to target: Rect, from: Rect?) {
+        move(window, to: target, from: from, visualFrom: nil)
+    }
 }
 
 /// Applies the size rule at once: resizable → one `setFrame`; non-resizable → origin only.
 public final class ImmediateMover: WindowMover {
     public init() {}
-    public func move(_ window: WindowPort, to target: Rect, from: Rect?) {
+    public func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?) {
         if window.isResizable {
             window.setFrame(target)
         } else {
@@ -59,4 +67,21 @@ public enum OverlayScene: Equatable {
 public protocol OverlayPort: AnyObject {
     func show(_ scene: OverlayScene)
     func hide()
+    /// Whether the overlay is on screen now (false while `overlay_delay_ms` still holds it back).
+    var isPresented: Bool { get }
+}
+
+/// The translucent window-shaped plate shared by the zone preview (§5.4 미리보기 판) and the `ghost`
+/// travel (§5.10). AX coordinates. Main thread only.
+public protocol PlatePort: AnyObject {
+    /// Where the plate is on screen now (mid-spring included); nil when hidden.
+    var plateFrame: Rect? { get }
+    /// Zone preview, ordered just below the overlay so zone labels stay on top: springs to `frame` from
+    /// where the plate is on screen or, when hidden, from `appearFrom`. `settling` 0 = set at once.
+    func showPlate(_ frame: Rect, appearFrom: Rect?, settling: TimeInterval)
+    /// Ghost travel, ordered above the fading overlay: springs `from` → `to`; `completion` once at the
+    /// spring's end (at once when `settling` is 0); dropped if the plate is hidden or taken over first.
+    func travel(from: Rect, to: Rect, settling: TimeInterval, completion: @escaping () -> Void)
+    /// Fades out over `fade` seconds; 0 = hidden at once.
+    func hidePlate(fade: TimeInterval)
 }

@@ -27,7 +27,8 @@ public final class PlacementService {
         return MonitorOrdering.index(containing: (f.midX, f.midY), in: orderedDisplays())
     }
 
-    public func place(_ address: ZoneAddress, window: WindowPort?) -> PlacementOutcome {
+    /// `visualFrom`: where the move starts on screen when that is not the window (the preview plate).
+    public func place(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
         if window.isFullScreen { feedback.beep(); return .refusedFullScreen }
         let target: Rect
@@ -40,7 +41,7 @@ public final class PlacementService {
             return .failed(Self.message(for: error))
         }
         let resizable = window.isResizable
-        mover.move(window, to: target, from: current)
+        mover.move(window, to: target, from: current, visualFrom: visualFrom)
         return resizable
             ? .placed(target)
             : .movedOnly(Rect(x: target.x, y: target.y, width: current.width, height: current.height))

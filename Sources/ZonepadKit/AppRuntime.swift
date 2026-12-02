@@ -38,6 +38,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var accessibility = SystemAccessibility()
     private var service: PlacementService!
     private var overlay: OverlayController!
+    /// The preview / ghost plate; outlives window-mover rebuilds (main thread).
+    private let plate = PlateController()
     private var session: SessionController!
     private var tap: EventTapController!
     private var listener: SocketListener?
@@ -64,6 +66,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         session = SessionController(service: service, overlay: overlay, feedback: service.feedback,
                                     clock: MonotonicClock.now, configuration: config)
         session.schedule = { DispatchQueue.main.async(execute: $0) }
+        session.plate = plate
         // runs on main whenever a configuration takes effect, which the session allows only while idle
         session.configurationApplied = { [weak self] c in self?.applyAnimation(c) }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
@@ -83,6 +86,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                                object: nil, queue: .main) { [weak self] _ in
             // displays themselves are re-read at every action (ZP-03); the count feeds the tap thread
             self?.overlay.screensChanged()
+            self?.plate.screensChanged()
             self?.session.refreshDisplayCount()
         }
         tap.perform { [weak self] in
@@ -146,7 +150,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         animationSetting = (c.animationMode, c.animationDurationMs)
         service.mover = AnimationCoordinator(mode: c.animationMode, motion: SystemMotionSettings(),
                                              immediate: ImmediateMover(),
-                                             ghost: GhostWindowAnimator(durationMs: c.animationDurationMs),
+                                             ghost: GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate),
                                              live: LiveWindowAnimator(durationMs: c.animationDurationMs))
     }
 

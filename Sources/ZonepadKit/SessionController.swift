@@ -31,13 +31,21 @@ public final class SessionController {
     public let displayCount = DisplayCountCache()
     /// Effect side (main in the app): runs each time a configuration takes effect, i.e. only while idle.
     public var configurationApplied: ((ZonepadConfiguration) -> Void)?
+    /// Zone preview plate (§5.4 미리보기 판); nil = no plate (tests that do not look at it). Effect side.
+    public var plate: PlatePort?
+    /// macOS 「동작 줄이기」 for the plate (read at each use). Effect side.
+    public var motion: MotionSettings = SystemMotionSettings()
 
     private var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
     private var latest: ZonepadConfiguration
     // effect-side state: touched only inside scheduled blocks
     private var target: WindowPort?
+    /// The captured window's frame, resizability and full-screen state, read once per session at the first preview.
+    private var targetGeometry: (frame: Rect, resizable: Bool, fullScreen: Bool)??
     private var scene: OverlayScene?
+    /// Frame this session last gave the plate; nil = the session shows no plate.
+    private var plateTarget: Rect?
 
     public init(service: PlacementService, overlay: OverlayPort, feedback: FeedbackPort,
                 clock: @escaping () -> Millis, configuration: ZonepadConfiguration) {
@@ -97,29 +105,40 @@ public final class SessionController {
             case .beginSession:
                 // a running window animation ends at its final state before the new target is read (§5.10)
                 (service.mover as? AnimationCoordinator)?.settleAll()
+                hidePlate(configuration)
                 target = service.accessibility.focusedWindow()
+                targetGeometry = nil
                 scene = nil
                 if displayCount.value != nil { refreshDisplayCount() }
             case .showObservation:
                 show(.observation(displays: service.orderedDisplays()))
             case .showPresets(let choice):
+                hidePlate(configuration)
                 guard let display = display(for: choice) else { feedback.beep(); hide(); continue }
                 show(.presets(display: display, presets: configuration.presets))
             case .showZones(let choice, let preset):
+                hidePlate(configuration)  // nothing pressed yet: session start, or right after a reject
                 guard let s = zonesScene(choice, preset, lit: [], pending: [], configuration: configuration) else {
                     feedback.beep(); hide(); continue
                 }
                 show(s)
             case .preview(let choice, let preset, let zones, let pending):
-                guard let s = zonesScene(choice, preset, lit: zones, pending: pending, configuration: configuration) else { continue }
+                guard let s = zonesScene(choice, preset, lit: zones, pending: pending, configuration: configuration) else {
+                    hidePlate(configuration); continue
+                }
                 show(s)
+                updatePlate(choice, preset, zones: zones, configuration: configuration)
             case .hideOverlay:
+                hidePlate(configuration)
                 hide()
             case .reject(let reason):
                 feedback.beep()
                 if case .notRectangle(let zones) = reason { rejected = zones }
             case .place(let address):
-                _ = service.place(address, window: target)
+                // the window goes where the plate is on screen now (§5.10); a ghost travel takes the plate over
+                let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
+                hidePlate(configuration)
+                _ = service.place(address, window: target, visualFrom: visualFrom)
             case .focusMonitor(let choice):
                 _ = service.focusMonitor(choice, from: target)
             case .focus(let direction):
@@ -135,7 +154,9 @@ public final class SessionController {
     }
 
     private func endSession(configuration: ZonepadConfiguration) {
+        hidePlate(configuration)
         target = nil
+        targetGeometry = nil
         hide()
         apply(configuration)
     }
@@ -143,6 +164,48 @@ public final class SessionController {
     private func apply(_ configuration: ZonepadConfiguration) {
         service.configuration = configuration
         configurationApplied?(configuration)
+    }
+
+    // MARK: - preview plate (§5.4, §5.10)
+
+    /// Spring only when the window move animates: `none` or Reduce Motion → set at once, hidden at once.
+    private func platesSpring(_ configuration: ZonepadConfiguration) -> Bool {
+        configuration.animationMode != .none && !motion.reduceMotion
+    }
+
+    /// The plate sits exactly where placement would put the window: the planner's target for the shown
+    /// (rectangular) zones, or for a window that cannot be resized the target origin with its own size.
+    /// Not shown while the overlay is held back by `overlay_delay_ms`.
+    private func updatePlate(_ choice: MonitorChoice, _ preset: PresetKey, zones: Set<Int>,
+                             configuration: ZonepadConfiguration) {
+        guard let plate else { return }
+        guard overlay.isPresented, !zones.isEmpty, let g = geometry(), !g.fullScreen else {
+            hidePlate(configuration); return
+        }
+        let ordered = service.orderedDisplays()
+        let current = MonitorOrdering.index(containing: (g.frame.midX, g.frame.midY), in: ordered)
+        guard let t = try? PlacementPlanner.target(
+            for: ZoneAddress(monitor: choice, preset: preset, zones: zones), displays: ordered,
+            currentIndex: current, configuration: configuration).frame
+        else { hidePlate(configuration); return }
+        let frame = g.resizable ? t : Rect(x: t.x, y: t.y, width: g.frame.width, height: g.frame.height)
+        if frame == plateTarget, plate.plateFrame != nil { return }  // same shape (e.g. a pending key); still on screen
+        plateTarget = frame
+        let settling = platesSpring(configuration) ? Double(configuration.animationDurationMs) / 1000 : 0
+        plate.showPlate(frame, appearFrom: g.frame, settling: settling)
+    }
+
+    private func hidePlate(_ configuration: ZonepadConfiguration) {
+        guard plateTarget != nil else { return }
+        plateTarget = nil
+        plate?.hidePlate(fade: platesSpring(configuration) ? 0.1 : 0)
+    }
+
+    private func geometry() -> (frame: Rect, resizable: Bool, fullScreen: Bool)? {
+        if let cached = targetGeometry { return cached }
+        let g = target.flatMap { w in w.frame.map { (frame: $0, resizable: w.isResizable, fullScreen: w.isFullScreen) } }
+        targetGeometry = .some(g)
+        return g
     }
 
     private func show(_ s: OverlayScene) {

@@ -79,3 +79,26 @@ struct Rig {
                                             currentIndex: 2, configuration: service.configuration).frame
     }
 }
+
+/// Records plate calls. `plateFrame` is the last frame set (a settled plate) unless `presented` overrides it
+/// (a plate caught mid-spring).
+final class FakePlate: PlatePort {
+    enum Event: Equatable {
+        case show(Rect, appearFrom: Rect?, settling: TimeInterval)
+        case travel(from: Rect, to: Rect)
+        case hide(fade: TimeInterval)
+    }
+    var events: [Event] = []
+    var presented: Rect?
+    private var current: Rect?
+    private(set) var travelCompletion: (() -> Void)?
+    var plateFrame: Rect? { current == nil ? nil : (presented ?? current) }
+    func showPlate(_ frame: Rect, appearFrom: Rect?, settling: TimeInterval) {
+        events.append(.show(frame, appearFrom: appearFrom, settling: settling)); current = frame
+    }
+    func travel(from: Rect, to: Rect, settling: TimeInterval, completion: @escaping () -> Void) {
+        events.append(.travel(from: from, to: to)); current = to; presented = nil; travelCompletion = completion
+    }
+    func hidePlate(fade: TimeInterval) { events.append(.hide(fade: fade)); current = nil; presented = nil }
+    var shownFrames: [Rect] { events.compactMap { if case .show(let r, _, _) = $0 { return r }; return nil } }
+}

@@ -6,6 +6,8 @@ import ZonepadCore
 final class FakeOverlay: OverlayPort {
     enum Event: Equatable { case show(OverlayScene), hide }
     var events: [Event] = []
+    /// false = the overlay is still held back by `overlay_delay_ms`.
+    var isPresented = true
     func show(_ scene: OverlayScene) { events.append(.show(scene)) }
     func hide() { events.append(.hide) }
     var scenes: [OverlayScene] { events.compactMap { if case .show(let s) = $0 { return s }; return nil } }

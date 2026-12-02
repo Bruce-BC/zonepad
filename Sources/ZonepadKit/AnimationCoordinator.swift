@@ -24,6 +24,8 @@ public protocol Animator: AnyObject {
 ///   at the animation's end or when settled early.
 /// - `settleAll()` ends a running animation at its final state at once (a new prefix never waits).
 /// - Reduce Motion is read at each move → immediate.
+/// - `ghost` starts from `visualFrom` (the preview plate) when given; a plate already within half a pixel of
+///   the target means nothing is left to travel → immediate. `live` always slides the window from its own frame.
 public final class AnimationCoordinator: WindowMover {
     public let mode: AnimationMode
     private let motion: MotionSettings
@@ -42,7 +44,7 @@ public final class AnimationCoordinator: WindowMover {
         self.mode = mode; self.motion = motion; self.immediate = immediate; self.ghost = ghost; self.live = live
     }
 
-    public func move(_ window: WindowPort, to target: Rect, from: Rect?) {
+    public func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?) {
         settleAll()
         let animator: Animator?
         switch mode {
@@ -56,11 +58,12 @@ public final class AnimationCoordinator: WindowMover {
         }
         // a window that cannot be resized only travels; its size stays
         let visual = window.isResizable ? target : Rect(x: target.x, y: target.y, width: from.width, height: from.height)
-        guard visual != from else { immediate.move(window, to: target, from: from); return }
+        let start = (mode == .ghost ? visualFrom : nil) ?? from
+        guard !Self.nearlyEqual(visual, start) else { immediate.move(window, to: target, from: from); return }
         let immediate = self.immediate
         let run = Run(animator: animator) { immediate.move(window, to: target, from: from) }
         running = run
-        animator.animate(window: window, from: from, to: visual) { [weak self, weak run] in
+        animator.animate(window: window, from: start, to: visual) { [weak self, weak run] in
             guard let run else { return }
             self?.complete(run)
         }
@@ -70,6 +73,11 @@ public final class AnimationCoordinator: WindowMover {
         guard let run = running else { return }
         run.animator.finishNow()
         complete(run)  // guarantees the final frame even if the animator did not call back
+    }
+
+    /// Within half a pixel on every edge (an on-screen plate frame goes through AX ↔ Cocoa conversions).
+    static func nearlyEqual(_ a: Rect, _ b: Rect) -> Bool {
+        abs(a.x - b.x) < 0.5 && abs(a.y - b.y) < 0.5 && abs(a.width - b.width) < 0.5 && abs(a.height - b.height) < 0.5
     }
 
     private func complete(_ run: Run) {
