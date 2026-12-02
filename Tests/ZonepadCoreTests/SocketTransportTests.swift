@@ -1,4 +1,5 @@
 import XCTest
+import Darwin
 @testable import ZonepadCore
 
 final class SocketTransportTests: XCTestCase {
@@ -33,14 +34,39 @@ final class SocketTransportTests: XCTestCase {
 
     func testStaleSocketFileIsReplaced() throws {
         let path = tmpPath()
-        let first = SocketListener(path: path) { _ in ZonepadResponse(ok: true, message: "", json: nil) }
-        try first.start()
-        // simulate crash: close fd without unlinking by copying nothing; instead leave a plain stale file
-        first.stop()
-        FileManager.default.createFile(atPath: path, contents: Data())
+        var addr = try SocketTransport.makeAddress(path)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        let rc = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        XCTAssertEqual(rc, 0)
+        close(fd) // leaves a socket file nobody listens on
+        XCTAssertThrowsError(try SocketTransport.send(.reload, path: path)) { XCTAssertEqual($0 as? SocketError, .notRunning(path: path)) }
         let l = SocketListener(path: path) { _ in ZonepadResponse(ok: true, message: "new", json: nil) }
         try l.start(); defer { l.stop() }
         XCTAssertEqual(try SocketTransport.send(.quit, path: path).message, "new")
+    }
+
+    func testClientTimesOutAgainstSlowHandler() throws {
+        let path = tmpPath()
+        let l = SocketListener(path: path) { _ in Thread.sleep(forTimeInterval: 1.5); return ZonepadResponse(ok: true, message: "", json: nil) }
+        try l.start(); defer { l.stop() }
+        XCTAssertThrowsError(try SocketTransport.send(.reload, path: path, timeoutSeconds: 0.3)) {
+            if case .io = $0 as? SocketError {} else { XCTFail("\($0)") }
+        }
+    }
+
+    func testMalformedRequestGetsBadRequestResponse() throws {
+        let path = tmpPath()
+        let l = SocketListener(path: path) { _ in ZonepadResponse(ok: true, message: "handler", json: nil) }
+        try l.start(); defer { l.stop() }
+        let fd = try SocketTransport.connectFD(path: path, timeoutSeconds: 2)
+        defer { close(fd) }
+        XCTAssertTrue(SocketTransport.writeAll(fd, Data("{not json\n".utf8)))
+        let line = try XCTUnwrap(SocketTransport.readLine(fd))
+        let resp = try JSONDecoder().decode(ZonepadResponse.self, from: line)
+        XCTAssertEqual(resp, ZonepadResponse(ok: false, message: "bad request", json: nil))
     }
 
     func testSecondListenerRefusedWhileFirstLive() throws {

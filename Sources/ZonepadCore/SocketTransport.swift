@@ -16,6 +16,7 @@ public enum SocketTransport {
     static func makeAddress(_ path: String) throws(SocketError) -> sockaddr_un {
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
+        addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         let bytes = Array(path.utf8)
         let cap = MemoryLayout.size(ofValue: addr.sun_path)
         guard bytes.count < cap else { throw .io("socket path too long (\(bytes.count) >= \(cap)): \(path)") }
@@ -107,19 +108,7 @@ public final class SocketListener: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard fd < 0 else { return }
         var addr = try SocketTransport.makeAddress(path)
-        if FileManager.default.fileExists(atPath: path) {
-            do {
-                let probe = try SocketTransport.connectFD(path: path, timeoutSeconds: 1)
-                close(probe)
-                throw SocketError.io("already running")
-            } catch SocketError.notRunning {
-                unlink(path)
-            } catch SocketError.io(let m) where m == "already running" {
-                throw SocketError.io(m)
-            } catch {
-                unlink(path)
-            }
-        }
+        try Self.clearStalePath(path)
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { throw .io("socket: \(String(cString: strerror(errno)))") }
         let rc = withUnsafePointer(to: &addr) {
@@ -145,11 +134,30 @@ public final class SocketListener: @unchecked Sendable {
         t.start()
     }
 
+    /// Removes a leftover file at `path` only when it is provably stale.
+    private static func clearStalePath(_ path: String) throws(SocketError) {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return }
+        if (st.st_mode & S_IFMT) != S_IFSOCK { unlink(path); return }
+        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard probe >= 0 else { throw .io("socket: \(String(cString: strerror(errno)))") }
+        defer { close(probe) }
+        SocketTransport.setTimeout(probe, 1)
+        var addr = try SocketTransport.makeAddress(path)
+        let rc = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(probe, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        if rc == 0 { throw .io("already running") }
+        let e = errno
+        if e == ECONNREFUSED || e == ENOENT { unlink(path); return }
+        throw .io("cannot probe existing socket \(path): \(String(cString: strerror(e)))")
+    }
+
     private static func serve(_ c: Int32, _ handler: @Sendable (ZonepadRequest) -> ZonepadResponse) {
         defer { close(c) }
         var one: Int32 = 1
         setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-        SocketTransport.setTimeout(c, 5)
+        SocketTransport.setTimeout(c, 1)
         guard let line = SocketTransport.readLine(c) else { return }
         let resp: ZonepadResponse
         if let req = try? JSONDecoder().decode(ZonepadRequest.self, from: line) {
