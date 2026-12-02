@@ -1,15 +1,32 @@
 import Foundation
 import ZonepadCore
 
+/// §16.6b: the commit `scripts/build-app.sh` stamps into Info.plist as `ZonepadBuildCommit`.
+public enum BuildInfo {
+    public static let plistKey = "ZonepadBuildCommit"
+    /// The stamped commit, or nil when the bundle has none (`swift run`, tests).
+    public static func commit(_ info: [String: Any]?) -> String? {
+        guard let c = info?[plistKey] as? String, !c.isEmpty else { return nil }
+        return c
+    }
+    /// The running bundle's stamp.
+    public static var current: String? { commit(Bundle.main.infoDictionary) }
+    /// The doctor's first line.
+    public static func line(_ commit: String?) -> String { "build: \(commit ?? "unknown")" }
+}
+
 public final class CommandHandler {
     let service: PlacementService
     let reload: () -> ZonepadResponse
     let doctor: () -> ZonepadResponse
     let quit: () -> Void
+    /// Injected so tests never read `Bundle.main`; nil → `build: unknown`.
+    let buildCommit: String?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
-                doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void) {
+                doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil) {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
+        self.buildCommit = buildCommit
     }
 
     /// §16.2 doctor line: the last prefix's event → first overlay frame committed. `delayedMs` > 0: the overlay
@@ -29,7 +46,10 @@ public final class CommandHandler {
     public func handle(_ request: ZonepadRequest) -> ZonepadResponse {
         switch request {
         case .reload: return reload()
-        case .doctor: return doctor()
+        case .doctor:  // §16.6b: `build: <commit>` always heads the output
+            var r = doctor()
+            r.message = BuildInfo.line(buildCommit) + "\n" + r.message
+            return r
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
         case .list(.presets): return list(.presets)  // configuration only: no permission needed
         case .list(.favorites): return list(.favorites)

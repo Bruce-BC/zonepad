@@ -67,7 +67,8 @@
 - `zonepad list monitors|presets|windows|favorites [--json]` — `monitors` 에 방향 (`landscape` · `portrait`) 과 `empty` 열
 - `zonepad pin on|off|status|clear` — 배치 구역 고정 켜기 · 끄기 · 상태 (켜짐 여부 · 값 출처 `config` 또는 `menu/cli` · 고정 개수) · 기록 전부 지우기
 - `zonepad reload` · `zonepad doctor` · `zonepad quit`
-- `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off` · 설치본 build commit 은 `doctor` 에 아직 없음 → `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
+- `doctor` 첫 줄: `build: <commit>` (실행 중인 bundle 의 Info.plist `ZonepadBuildCommit` · 없으면 `build: unknown`, 예: `swift run`) — app 응답 · app 미실행 때 local 출력 모두 (§16.6b) · 대안: `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
+- `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off`
 
 ## 8. 키 흐름
 

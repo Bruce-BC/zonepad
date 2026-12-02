@@ -130,6 +130,22 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(resp.message, "leaving full screen, then placing 2.3.12")
     }
 
+    func testDoctorFirstLineIsBuild() {  // spec §16.6b: the installed commit heads the doctor output
+        let r = Rig()
+        let stamped = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                                     doctor: { ZonepadResponse(ok: true, message: "zonepad doctor (app)\nconfig: ok") },
+                                     quit: {}, buildCommit: "e48b17c-dirty")
+        let lines = stamped.handle(.doctor).message.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines, ["build: e48b17c-dirty", "zonepad doctor (app)", "config: ok"])
+        XCTAssertEqual(r.handler().handle(.doctor).message.split(separator: "\n").first, "build: unknown")  // swift run / tests
+        XCTAssertEqual(BuildInfo.commit(["ZonepadBuildCommit": "abc1234"]), "abc1234")
+        XCTAssertNil(BuildInfo.commit(["ZonepadBuildCommit": ""]))
+        XCTAssertNil(BuildInfo.commit(nil))
+        XCTAssertNil(BuildInfo.commit(["CFBundleName": "Zonepad"]))
+        XCTAssertEqual(BuildInfo.line(nil), "build: unknown")
+        XCTAssertEqual(BuildInfo.line("abc1234"), "build: abc1234")
+    }
+
     func testDoctorPrefixLatencyLine() {  // spec §16.2
         XCTAssertEqual(CommandHandler.prefixLatencyLine(nil), "prefix → overlay: not measured yet")
         XCTAssertEqual(CommandHandler.prefixLatencyLine(12), "prefix → overlay: 12 ms")

@@ -31,7 +31,7 @@ open ~/Applications/Zonepad.app
 
 - `zonepad-dev` 인증서로 서명하면 다시 빌드 · 설치해도 손쉬운 사용 승인이 유지됨
 - 설치본이 임시 서명이면 `install-local.sh` 가 경고를 출력
-- 설치본의 build commit 확인: `/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist` (`zonepad doctor` 의 `build:` 줄은 아직 없음)
+- 설치본의 build commit 확인: `/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist` (설치본 `e48b17c` 의 `zonepad doctor` 에는 `build:` 줄 없음 · 다음 설치본부터 첫 줄 `build: <commit>`, 20절)
 
 ## 2. 권한 — 손쉬운 사용
 
@@ -282,11 +282,12 @@ grid = ["123",
 - 모니터 이동 직후 약 0.6초 동안 `zonepad list windows` 에서 그 창이 빠질 수 있음 (배치 결과는 정상)
 - 최근 분할 · 고정 기록은 앱 재시작 시 사라짐
 - 전체 화면을 끝낸 직후의 배치가 구역에서 어긋날 수 있음 (원인 진단 중 · 수정은 20절)
-- `zonepad doctor` 에 설치본 build commit 표시 없음 (1.2절 `PlistBuddy` 로 확인)
+- 설치본 `e48b17c` 의 `zonepad doctor` 에 build commit 표시 없음 (1.2절 `PlistBuddy` 로 확인)
 - 설치본 `1564e20` 에서는 `alt` 놓기 확정 (모니터 커서 · 즐겨찾기) 이 동작하지 않음 — `return` 으로 확정
 
 ## 20. 다음 버전 (예정, 설치본에 없음)
 
+- `zonepad doctor` 첫 줄 `build: <commit>` — 설치본 commit 확인 (`PlistBuddy` 도 계속 사용 가능)
 - 커스텀 분할: 프리셋 화면 `=` → 키보드로 격자 크기 · 구역을 그려 `z x c` 칸에 저장 (지금은 설정 파일 `[presets.<키>]` 로만)
 - 모니터 순서: 모니터 화면 `o` → 원하는 순서대로 번호 누르기 · menu · CLI (지금은 `[monitors] order` 로만)
 - focus-control: ``alt+` `` → 모든 창을 카드 격자로 펼쳐 키로 고른 뒤 바로 배치 단계로

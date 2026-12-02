@@ -236,7 +236,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func makeCommandHandler() -> CommandHandler {
         CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
                        doctor: { [weak self] in self?.doctorResponse() ?? Self.gone },
-                       quit: { DispatchQueue.main.async { NSApp.terminate(nil) } })
+                       quit: { DispatchQueue.main.async { NSApp.terminate(nil) } }, buildCommit: BuildInfo.current)
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")

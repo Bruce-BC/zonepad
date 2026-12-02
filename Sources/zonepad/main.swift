@@ -7,6 +7,7 @@ func err(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 func runApp() -> Never { AppRuntime.run() }
 
 func localDoctor() -> Never {
+    print(BuildInfo.line(BuildInfo.current))  // §16.6b: this CLI's own bundle stamp
     print("zonepad doctor (local)")
     do {
         let (cfg, warnings) = try ConfigurationLoader.load(url: ConfigurationLoader.defaultURL)
