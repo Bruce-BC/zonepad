@@ -1,0 +1,58 @@
+# Builds Zonepad.dmg on every push (spec §16.8 ZP-37). Tags v* also attach the dmg to a GitHub Release.
+# CI has no zonepad-dev identity, so the app is ad-hoc signed: Accessibility must be re-approved after
+# installing a CI build, and a downloaded dmg is quarantined (README: 「CI dmg 설치」).
+name: build-dmg
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select the newest Xcode on the runner
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Build app
+        run: scripts/build-app.sh
+
+      - name: Check bundle
+        run: scripts/check-bundle.sh dist/Zonepad.app
+
+      - name: Build dmg
+        id: dmg
+        run: |
+          scripts/build-dmg.sh
+          echo "path=$(ls dist/Zonepad-*.dmg)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zonepad-dmg-${{ github.sha }}
+          path: ${{ steps.dmg.outputs.path }}
+          if-no-files-found: error
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "Zonepad $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" --clobber

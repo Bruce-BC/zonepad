@@ -26,6 +26,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/zonepad "$APP/Contents/MacOS/zonepad"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# build stamp (spec §16.6b): the commit this bundle was built from; -dirty when the tree had uncommitted changes
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git status --porcelain --untracked-files=no -- Sources Package.swift Package.resolved Resources 2>/dev/null)" ]; then COMMIT="$COMMIT-dirty"; fi
+/usr/libexec/PlistBuddy -c "Add :ZonepadBuildCommit string $COMMIT" "$APP/Contents/Info.plist"
+echo "commit:   $COMMIT"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 codesign --force --sign "$IDENTITY" --identifier dev.zonepad.Zonepad "$APP"
 echo "built: $PWD/$APP"

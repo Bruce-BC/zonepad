@@ -21,6 +21,8 @@ expect CFBundleIdentifier dev.zonepad.Zonepad
 expect CFBundleExecutable zonepad
 expect LSUIElement true
 expect LSMinimumSystemVersion 14.0
+# build stamp (spec §16.6b) present and non-empty
+if C=$(/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' "$PLIST" 2>/dev/null) && [ -n "$C" ]; then ok "ZonepadBuildCommit = $C"; else bad "ZonepadBuildCommit missing"; fi
 
 if [ -x "$EXE" ]; then ok "executable bit"; else bad "Contents/MacOS/zonepad is not executable"; fi
 if codesign --verify --strict "$APP" 2>/dev/null; then ok "codesign --verify"; else bad "codesign --verify failed"; fi

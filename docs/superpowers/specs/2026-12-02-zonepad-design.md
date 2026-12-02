@@ -609,6 +609,7 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 
 ## 16. v1.1 — 2026-12-02 사용자 지시 6건
 
+- 개발 목적 (2026-12-02 사용자 지시): 마우스 조작 없이 키보드만으로 모든 tiling 을 할 수 있는 앱 — §16 의 모든 항목은 마우스 없이 끝까지 되는지로 판정
 - 상태: v1 위에 추가 · 요구사항 ID ZP-30번대 · 같은 branch `v1`
 - 근거: 사용자 직접 지시 6건 (DIRECTIVES §4 2026-12-02 항목)
 - 바뀌는 전제: §5.2 「prefix 1회 = 아무것도 안 보이는 대기」 → prefix 1회에 모니터 번호 바로 표시 · prefix 2회째(tab)는 즐겨찾기 순환으로 재배정
@@ -662,8 +663,22 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 ### 16.6a ZP-36 숫자 검은 테두리
 
 - overlay 의 모든 숫자 · label (모니터 번호 · 프리셋 키 · 구역 번호 · 즐겨찾기 이름표 · 창 hint) 에 검은색 테두리
-- 굵기: 글자 크기의 6 % (최소 2 pt) · 테두리 불투명도 0.85 · 글자 색은 기존 label 흰색 유지
+- 굵기: 글자 크기의 3.5 % (최소 1.2 pt) · 색: 순흑이 아닌 회색 0.18 · 불투명도 0.75 · 글자 색은 기존 label 흰색 유지 (2026-12-02 사용자 지시로 6 % · 순흑 0.85 에서 변경 — 「두텁고 무딤」)
 - 밝은 배경(흰 창 위)에서도 숫자 윤곽이 보이는 것이 판정 기준 — 사용자 화면 확인
+
+### 16.6b ZP-31 보강 — prefix 2회 구조 재발 방지 (2026-12-02 사용자 지적)
+
+- 원인: prefix 1회 표시는 Task 1 구현 중이었는데 보고에서 현재형으로 씀 · 설치본 `c97b1dc` 에는 없었음
+- 기본: prefix 1회에 숫자 표시 · 2회 구조는 option `[overlay] show_on_prefix = false` 로만
+- 재발 방지: 빌드 때 `Info.plist` 에 `ZonepadBuildCommit` (commit 짧은 SHA, 미커밋 변경이 있으면 `-dirty`) 기록 · `doctor` 첫머리에 `build: <commit>` 출력 · 사용자 확인 요청 전 이 값이 기능 commit 이후인지 확인
+- 시험: 기본 설정에서 prefix keyDown 1회 → `.showObservation` 단정 (회귀 시험)
+
+### 16.8 ZP-37 push 시 dmg 자동 build
+
+- GitHub Actions `.github/workflows/build-dmg.yml`: 모든 branch push · `v*` tag · 수동 실행 → `swift test` → `scripts/build-app.sh` → `scripts/check-bundle.sh` → `scripts/build-dmg.sh` → artifact `Zonepad-dmg-<sha>` 업로드 · `v*` tag 는 GitHub Release 에 dmg 첨부
+- dmg: `dist/Zonepad-<version>-<commit>.dmg` · `Zonepad.app` + `/Applications` link · UDZO · `hdiutil verify` 통과
+- CI 에는 `zonepad-dev` 인증서가 없어 ad-hoc 서명 → CI dmg 설치 시 손쉬운 사용 재승인 · 내려받은 dmg 는 quarantine (`xattr -dr com.apple.quarantine /Applications/Zonepad.app`)
+- 원격 저장소 없음 (2026-12-02 기준) · push 는 사용자 요청 시에만
 
 ### 16.7 완료 기준
 
