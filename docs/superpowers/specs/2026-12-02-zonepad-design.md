@@ -1957,3 +1957,128 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 키 녹화 칸: focus 후 `space` 로 녹화 시작 → 다음 chord 기록 → `esc` 취소 · `delete` = 비우기
 - 목록 (즐겨찾기 · 모니터별 모드): 화살표 · `alt+↑/↓` 이동 · `delete` 삭제 (§20.1 왼손 별칭도: `w`/`s` 이동은 목록 focus 때만)
 - 시험: 설정 창 각 탭을 키 입력만으로 순회 (UI test 또는 view model 단위 시험) · config 줄 편집기 (주석 보존 · 추가 · 삭제 · 검증 실패 시 원본 그대로) · 빠진 key = 기본값
+
+## 25. 상업 배포 전 최종 QC (ZP-90번대, 2026-12-02 사용자 지시)
+
+- 사용자 요구 [사용자]: 상업 배포 전 최종 QC 과정 · 가능한 넓은 범위 — macOS 여러 판 · 여러 도구 · 프로그램 · 이미 설치된 키매핑 프로그램과의 충돌 확인
+- 기준 기기 [기록 확인]: macOS 26.6.1 · Apple silicon (arm64) · 모니터 3대
+
+### 25.1 ZP-90 QC 단계와 출시 gate
+
+| 단계 | 내용 | 실행 | 통과 기준 |
+|---|---|---|---|
+| Q0 후보 판 | tag `v1.0.0-rc.N` → CI 가 같은 서명 (§19.8 `zonepad-dev`) 으로 zip · dmg | CI | check-bundle 전부 ok · 서명 identity 일치 |
+| Q1 자동 시험 | `swift test` 전체 · release build · install script 시험 (§19.8) · 설정 편집기 · 충돌 검사기 단위 시험 | CI + 로컬 | 실패 0 · 경고 증가 0 |
+| Q2 macOS 판 행렬 | §25.2 | VM + 실기 | 필수 칸 전부 통과 |
+| Q3 환경 행렬 | §25.3 (모니터 · 배율 · Space · 입력 소스 · 접근성 설정) | 실기 위주 | 필수 칸 전부 통과 |
+| Q4 앱 행렬 | §25.4 (배치 대상 앱 종류별) | 실기 + VM | 필수 앱 전부 · frame 오차 2 px (글자 칸 앱은 칸 1개) |
+| Q5 충돌 검사 | §25.5 (키매핑 · 창 관리 · 단축키 앱) | 실기 + VM | 「높음」 충돌 전부에 자동 경고 + 문서화된 해결법 |
+| Q6 비기능 | §25.6 (성능 · 장시간 · 잠자기 · 모니터 탈착 · 업데이트 · 삭제) | 실기 | 예산 안 |
+| Q7 판매 흐름 | Polar sandbox T1–T8 (`docs/ops/polar-setup.md`) · 체험 7일 · 기기 2대 · 오프라인 | 실기 | 전부 통과 |
+| Q8 외부 beta | 테스트 키 (§18.4) 로 외부 시험자 5명 이상 · 7일 · 서로 다른 macOS 판 · 모니터 · 키매핑 도구 | 시험자 | ZE9xx 0건 · 「높음」 결함 0건 · 보고서 zip (§21.4) 회수 |
+| Q9 문서 · 사이트 대조 | MANUAL · FAQ · 사이트 · 약관의 조건 · 단축키 · 지원 macOS 판이 실제 판과 같음 | Claude | 불일치 0 |
+| Q10 서명 · 결정 | 결과표 · 알려진 문제 목록 공개 · 사용자 출시 승인 | 사용자 | 승인 기록 |
+
+- 결과 기록: `docs/qc/<version>/matrix.md` (칸마다 통과 · 실패 · 해당 없음 · 미시험 + 증거 경로) · 실패 → 고침 → 새 RC → 실패 칸 + Q1 + 최소 smoke (§25.7) 재실행
+- 미시험 칸을 통과로 세지 않음 · 「필수」 칸이 하나라도 미시험이면 출시 안 함
+
+### 25.2 ZP-91 macOS 판 행렬
+
+| macOS | 등급 | 실행 방법 |
+|---|---|---|
+| 14 Sonoma (최소 지원) | 필수 | VM (Apple Virtualization 기반 UTM 또는 Tart) |
+| 15 Sequoia | 필수 | VM · macOS 창 타일 기능 (가장자리 끌기 타일 · `fn+ctrl` 화살표) 이 처음 들어온 판 → 마그넷 모드와 충돌 확인 |
+| 26 Tahoe (현재) | 필수 | 실기 (기준 기기) |
+| 다음 macOS beta (출시 시점에 있으면) | 참고 | VM · 실패해도 출시 막지 않음 · 알려진 문제로 공개 |
+
+- 기종: Apple silicon 필수 · Intel = 배포본이 universal 이면 필수, arm64 전용이면 사이트 · 매뉴얼에 「Apple silicon only」 명시 [결정 필요 — 지금 build 는 arm64 기준, universal 여부 미정]
+- VM 한계 [확인 필요 — 실측]: 모니터 1대 위주 · Mission Control · 손쉬운 사용 권한은 VM 안에서 사람이 한 번 승인 · GPU 효과 제한 → VM 은 판 차이 (API · 권한 · 창 동작) 확인용 · 여러 모니터 · 성능은 실기만
+- CI: GitHub Actions macOS runner 의 판별 build + 단위 시험 (화면 · 권한 없는 시험만) · 쓸 수 있는 runner 판 목록 [확인 필요 — 출시 시점 GitHub 문서]
+- 판마다 확인: 설치 script · 첫 실행 권한 안내 · event tap · 4단계 배치 · Mission Control add-on (AX 구조가 판마다 다를 수 있음 → 실패 시 복제 화면 대체가 실제로 동작하는지) · 설정 창 · 메뉴 막대 아이콘
+
+### 25.3 ZP-92 환경 행렬
+
+| 항목 | 값 | 등급 |
+|---|---|---|
+| 모니터 수 | 1 (노트북만) · 2 · 3 | 필수 |
+| 배율 섞임 | Retina + 1배 외부 모니터 | 필수 |
+| 배치 | 좌우 · 위아래 · 세로로 돌린 모니터 · notch 화면 | 필수 |
+| 모니터 탈착 | 세션 중 · 배치 animation 중 분리 · 다시 연결 | 필수 |
+| Space | 여러 Space · 「디스플레이마다 별도 Space」 켬 / 끔 · 전체 화면 앱 | 필수 |
+| Stage Manager | 켬 / 끔 | 필수 |
+| 동작 줄이기 · 투명도 줄이기 · 대비 높이기 | 켬 | 필수 |
+| 밝은 · 어두운 화면 | 둘 다 | 필수 |
+| 입력 소스 | 영어 (US) · 한국어 2벌식 (한글 입력 상태) · 일본어 · Dvorak · Colemak | 필수 (영어 · 한국어) · 참고 (나머지) |
+| 키보드 | 내장 · 외장 60 % (화살표 없음) · Fn 층 사용 | 필수 |
+| 전체 키보드 접근 (Full Keyboard Access) · VoiceOver | 켬 | 참고 |
+| 사용자 계정 | 관리자 · 일반 사용자 · 빠른 사용자 전환 | 참고 |
+
+- 60 % 키보드 · 화살표 없는 사용자 (§22.1 대상) 경로는 필수 — 화살표 별칭 없이 왼손 키 (§20.1) 만으로 모든 단계
+
+### 25.4 ZP-93 앱 행렬 (배치 대상)
+
+| 종류 | 대표 앱 | 특이점 | 등급 |
+|---|---|---|---|
+| AppKit 기본 | Finder · Safari · Notes · Mail · TextEdit | 기준 | 필수 |
+| Chromium | Chrome · Brave · Edge · Arc · ego lite | enhanced UI (C2) · 위치 잠김 (C5) · §16.21 | 필수 |
+| Electron | VS Code · Slack · Discord · Notion · Obsidian | 비동기 frame · 최소 크기 | 필수 |
+| Firefox | Firefox | 자체 창 관리 | 필수 |
+| 터미널 | Terminal · iTerm2 · Ghostty · WezTerm · Alacritty · kitty | 글자 칸 단위 크기 → 칸 1개 오차 허용 · `no-effect` 조기 멈춤 | 필수 |
+| JetBrains · Java | IntelliJ IDEA · Android Studio | Swing / 자체 frame | 필수 |
+| Xcode | Xcode | 여러 창 · tab | 필수 |
+| Office | Word · Excel · PowerPoint | 최소 크기 큼 | 참고 |
+| 고정 크기 · 크기 불가 | 계산기 · 시스템 설정 | 위치만 이동 | 필수 |
+| 회의 · 영상 | Zoom · Teams · QuickTime · YouTube 전체 화면 (§16.19) | 특수 창 · PiP | 필수 (YouTube) · 참고 |
+| Catalyst · iPad 앱 | Messages · iPad 앱 | 비율 고정 | 참고 |
+| 게임 · 전체 화면 전용 | — | 배치 안 함이 정답 | 참고 |
+
+- 앱마다 시나리오: 4분할 각 구역 · 다른 모니터로 · 대각 병합 · 6분할 `123/qwe` · 전체 화면 해제 후 배치 (§16.15) · focus 이동 · 창 선택 (Mission Control add-on + 복제) · 다중 매핑 · 마그넷 · 고정 모드 · 구역 고정
+- 판정: frame 오차 2 px (터미널은 칸 1개) · 다른 창이 움직이지 않음 · 실패하면 오류 코드 (§21) 가 log 에 남음 · 결과는 `placement.log` 증거로
+- 자동화 보조 [제안]: `zonepad debug qc-windows` — zonepad 가 직접 시험 창 (크기 자유 · 고정 · 최소 크기 큼 · 칸 단위 · 비동기 frame 흉내) 을 띄우고 CLI `zonepad place` 로 행렬을 돌려 frame 을 대조 → VM 에서도 앱 설치 없이 판별 기본 동작 확인 (실제 앱 행렬을 대체하지 않음)
+
+### 25.5 ZP-94 이미 설치된 키매핑 · 창 관리 프로그램 충돌 검사
+
+#### 충돌 종류
+
+| 종류 | 예 | 증상 |
+|---|---|---|
+| K1 같은 단축키 선점 | AltTab · AeroSpace 의 기본 `alt+tab` (= zonepad 기본 prefix, §5) · Raycast · Alfred · Keyboard Maestro · BetterTouchTool hotkey | prefix 가 안 먹음 또는 둘 다 반응 |
+| K2 키 자체를 바꿈 | Karabiner-Elements (driver 단계 · zonepad 보다 먼저) · Hyperkey · Superkey | zonepad 가 받는 키가 사용자가 누른 키와 다름 |
+| K3 같은 창을 둘이 움직임 | yabai · AeroSpace · Amethyst (자동 tiling) · Rectangle · Magnet · Moom · Loop · BetterSnapTool · Raycast 창 관리 · macOS 창 타일 (15+) | 배치 뒤 창이 다시 움직임 · 마그넷 · 고정 모드와 싸움 |
+| K4 다른 event tap · 입력 가로채기 | Hammerspoon · skhd · Homerow · Shortcat · 원격 제어 앱 | 키 순서 · tap 시간 초과 (ZE201) |
+| K5 Secure Input | 1Password · 비밀번호 입력 칸 · 일부 터미널 「Secure Keyboard Entry」 | 키를 못 받음 (ZE203) |
+| K6 macOS 시스템 단축키 | Mission Control · Spotlight (`cmd+space`) · 입력 소스 전환 (`ctrl+space` · Caps Lock) · Stage Manager | 시스템이 먼저 가져감 |
+
+#### 검사 방법 — `zonepad doctor --conflicts` · 설정 창 Advanced 「충돌 검사」 · 첫 실행 · 설정 변경 때 자동
+
+1. 실행 중 앱 검사: `NSWorkspace.runningApplications` 의 bundle id 를 알려진 목록 (`Sources/ZonepadCore/KnownConflicts.swift`, 위 표 + 위험도 + 해결법) 과 대조
+2. 설치됨 (실행 안 함) 검사: `/Applications` · `~/Applications` 의 같은 bundle id → 「정보」 등급
+3. 단축키 대조 (읽기 전용): macOS 시스템 단축키 (`com.apple.symbolichotkeys` 의 켜진 항목) · 문서화된 설정 파일만 parse — skhd `~/.skhdrc` · AeroSpace `~/.aerospace.toml` · Karabiner `~/.config/karabiner/karabiner.json` (zonepad 키를 바꾸는 규칙) · Hammerspoon `~/.hammerspoon/init.lua` (`hs.hotkey.bind` 줄 추정) · 나머지 (Raycast · BTT · Keyboard Maestro · Alfred) 는 설치 · 실행 사실만 경고 (DB 를 읽지 않음)
+4. 실제 키 시험: 설정 창에서 「prefix 눌러 보기」 → zonepad tap 이 받았는지 · 받은 keycode 가 기대와 같은지 표시 (못 받음 = 앞에서 누가 가져감 · 다름 = K2)
+5. 창 싸움 감지: §16.21 검증 단계에서 착지 뒤 다른 프로세스가 frame 을 다시 바꾸면 ZE306 「다른 도구가 이 창을 움직임」 + 실행 중 K3 앱 이름 · 고정 모드 다투기 해제 (§23.3 ZE305) 와 같은 근거
+6. macOS 창 타일 설정 (15+): `com.apple.WindowManager` 의 가장자리 끌기 타일 설정이 켜져 있고 마그넷 모드가 켜지면 경고
+
+- 결과 형식: 앱 · 종류 (K1–K6) · 위험도 (높음 · 중간 · 정보) · 겹치는 키 또는 동작 · 해결법 (예: 「zonepad prefix 를 설정 창 Keys 에서 바꾸기」 · 「AeroSpace 의 alt+tab 해제」 · 「Rectangle 의 같은 단축키 끄기」)
+- 위험도 기준: 기본 설정 그대로 zonepad 핵심 동작을 막음 = 높음 · 특정 설정에서만 = 중간 · 설치만 = 정보
+- 개인정보: 검사는 기기 안에서만 · 결과는 doctor · 설정 창 · 보고서 zip (§21.4) 에만 · 다른 앱 설정 파일 내용은 저장하지 않고 겹치는 키만 기록
+- QC 에서: 위 표의 앱을 VM · 실기에 하나씩 설치 (기본 설정) → zonepad 검사가 경고를 내는지 · 해결법대로 바꾸면 zonepad 가 동작하는지 · 결과를 `docs/qc/<version>/conflicts.md` 와 사이트 FAQ · MANUAL 「다른 도구와 함께 쓰기」 에 반영
+
+### 25.6 ZP-95 비기능 시험
+
+- 성능 예산: 대기 CPU 0 % (Activity Monitor 10 분 평균) · 메모리 ≤ 40 MB · prefix → overlay ≤ 50 ms (p95, doctor 기록 100회)
+- 장시간: 8 시간 켜 둠 + 배치 500회 (스크립트) → 메모리 증가 < 5 MB · ZE9xx 0
+- 잠자기 · 깨우기 · 화면 잠금 · 로그아웃 · 재부팅 뒤 로그인 시 실행
+- 업데이트: 이전 판 위에 설치 → 손쉬운 사용 유지 · 설정 · 고정 기억 · 라이선스 유지
+- 삭제: 매뉴얼 삭제 절차 뒤 남는 파일이 문서화된 것뿐 (`~/Library/Logs/Zonepad` 등)
+- 라이선스: 오프라인 14일 · 시계 변경 · 기기 해제 후 재활성화
+
+### 25.7 ZP-96 smoke · 재시험 규칙
+
+- smoke (RC 마다, 30 분 안): 설치 → 권한 → prefix → 4분할 4칸 → 다른 모니터 → 병합 → 창 선택 → 설정 창에서 prefix 변경 → 충돌 검사 → 보고서 zip
+- 고침이 들어간 영역의 행렬 칸 + smoke 재실행 · 배치 경로 (§16.21) 를 고치면 Q4 앱 행렬 필수 칸 전부 재실행
+
+### 25.8 ZP-97 담당
+
+- QC lane (별도 Claude 세션, §22.5 방식): VM 준비 절차서 · 행렬 문서 · 시험 창 도구 · 충돌 목록 조사 · 결과표 정리
+- 사용자: 실기 다중 모니터 · VM 안 권한 승인 · 외부 beta 시험자 모집 · 출시 승인
+- 개발 (SDD): 충돌 검사기 · `qc-windows` · ZE305/306 구현 (plan Task 12)
