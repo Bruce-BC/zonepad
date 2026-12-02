@@ -5,9 +5,19 @@
 set -euo pipefail
 NAME="zonepad-dev"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+# The system LibreSSL writes a PKCS#12 that 'security import' reads. An OpenSSL 3 found first on PATH
+# (conda, Homebrew) defaults to AES-256/PBKDF2 PKCS#12, which 'security import' rejects; without
+# /usr/bin/openssl, ask for the legacy SHA1-3DES encoding explicitly.
+if [ -x /usr/bin/openssl ]; then
+  OPENSSL=/usr/bin/openssl
+  P12_COMPAT=()
+else
+  OPENSSL="$(command -v openssl)"
+  P12_COMPAT=(-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1)
+fi
 cat <<TXT
 This script will:
-  1. generate an RSA key and a self-signed certificate with openssl in a temporary directory
+  1. generate an RSA key and a self-signed certificate with $OPENSSL in a temporary directory
      (CN=$NAME, extendedKeyUsage=codeSigning, validity 10 years)
   2. import the key and certificate into the login keychain ($KEYCHAIN)
      with 'security import ... -T /usr/bin/codesign'
@@ -39,11 +49,14 @@ basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,codeSigning
 CNF
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$TMP/openssl.cnf" \
+"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$TMP/openssl.cnf" \
   -keyout "$TMP/key.pem" -out "$TMP/cert.pem"
-PASS="zonepad-$(openssl rand -hex 8)"
-openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" -name "$NAME" \
-  -out "$TMP/id.p12" -passout "pass:$PASS"
-security import "$TMP/id.p12" -k "$KEYCHAIN" -P "$PASS" -T /usr/bin/codesign
+# one-time passphrase for the temporary .p12, handed to openssl through the environment (not argv)
+export ZONEPAD_P12_PASS="zonepad-$("$OPENSSL" rand -hex 8)"
+"$OPENSSL" pkcs12 -export ${P12_COMPAT[@]+"${P12_COMPAT[@]}"} -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
+  -name "$NAME" -out "$TMP/id.p12" -passout env:ZONEPAD_P12_PASS
+# 'security import' only takes the passphrase as an argument (-P); it protects nothing after this script
+security import "$TMP/id.p12" -k "$KEYCHAIN" -P "$ZONEPAD_P12_PASS" -T /usr/bin/codesign
+unset ZONEPAD_P12_PASS
 echo "imported $NAME. If it is not listed by 'security find-identity -v -p codesigning',"
 echo "trust it for Code Signing in Keychain Access (see above)."

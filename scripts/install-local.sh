@@ -2,13 +2,20 @@
 # Usage: scripts/install-local.sh [--dry-run]
 # Copies dist/Zonepad.app to ~/Applications and links ~/.local/bin/zonepad. User-run; the executor only uses --dry-run.
 set -euo pipefail
+DRY_RUN=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    *) echo "unknown argument: $arg" >&2; echo "usage: scripts/install-local.sh [--dry-run]" >&2; exit 64 ;;
+  esac
+done
 cd "$(dirname "$0")/.."
 SRC="$PWD/dist/Zonepad.app"
 DEST="$HOME/Applications/Zonepad.app"
 LINK="$HOME/.local/bin/zonepad"
 echo "copy:    $SRC -> $DEST"
 echo "symlink: $LINK -> $DEST/Contents/MacOS/zonepad"
-if [ "${1:-}" = "--dry-run" ]; then echo "dry-run: nothing written"; exit 0; fi
+if [ "$DRY_RUN" = 1 ]; then echo "dry-run: nothing written"; exit 0; fi
 [ -d "$SRC" ] || { echo "missing $SRC; run scripts/build-app.sh first" >&2; exit 1; }
 if pgrep -x zonepad >/dev/null 2>&1; then
   echo "zonepad is running; run 'zonepad quit' first" >&2; exit 1
