@@ -4,6 +4,11 @@ import ZonepadCore
 public enum PlacementOutcome: Equatable {
     /// `exitingFullScreen`: the window was asked to leave native full screen; it is placed once that ends (ZP-45).
     case placed(Rect), movedOnly(Rect), exitingFullScreen, noWindow, failed(String)
+    /// §16.22 ZP-59: monitor `monitor` (1-based) shows a full-screen app: it was asked to leave full screen and the
+    /// window is placed (raised + focused) once it has left — `target_fullscreen = "exit"`.
+    case exitingTargetFullScreen(monitor: Int)
+    /// §16.22: `target_fullscreen = "refuse"` and monitor `monitor` shows a full-screen app: nothing moved.
+    case refusedTargetFullScreen(monitor: Int)
 }
 
 public final class PlacementService {
@@ -27,6 +32,8 @@ public final class PlacementService {
     /// ZP-45 full-screen exit: wait before the first check (the Space transition), poll interval, poll limit,
     /// and how many equal frames in a row count as settled.
     static let fullScreenFirstCheck = 0.35, fullScreenPoll = 0.1, fullScreenMaxPolls = 30, fullScreenStableReads = 3
+    /// §16.15 / §16.22: placements waiting for a full-screen exit (the window's own, the target monitor's, or both).
+    var waits: [FullScreenWait] = []
     /// §16.19 ZP-48 step 0: `[debug] placement_trace` sink.
     public var trace = PlacementTrace()
     private var traceSerial = 0
@@ -84,6 +91,8 @@ public final class PlacementService {
     public func emptyMonitorIndex(pid: Int32?, frame: Rect?, displays: [DisplayInfo], currentIndex: Int?,
                                   excluding: [WindowSnapshot] = []) -> Int? {
         var i = occupancyInputs(pid: pid, frame: frame)
+        // §16.22: a monitor showing a full-screen app is never empty, even when that window is left out below
+        let fullScreen = Self.fullScreenMonitors(displays: displays, windows: i.windows, excludingPid: pid, excludingFrame: frame)
         if !excluding.isEmpty {
             let ids = Set(excluding.map(\.id))
             let frames = i.windows.filter { ids.contains($0.id) }.map(\.frame)  // current frames, not the listed ones
@@ -91,14 +100,17 @@ public final class PlacementService {
             i.pinned.removeAll { p in frames.contains { PinStore.near($0, p) } }
         }
         return MonitorOccupancy.emptyMonitor(displays: displays, windows: i.windows, pinned: i.pinned, target: i.target,
-                                             currentIndex: currentIndex)
+                                             currentIndex: currentIndex, unavailable: fullScreen)
     }
 
     /// Every empty monitor (1-based) for `target`, for `zonepad list monitors`.
     func emptyMonitorIndices(target: WindowPort?) -> Set<Int> {
         let i = occupancyInputs(pid: target?.pid, frame: target?.frame)
-        return Set(MonitorOccupancy.emptyMonitors(displays: orderedDisplays(), windows: i.windows, pinned: i.pinned,
-                                                  target: i.target))
+        let displays = orderedDisplays()
+        let fullScreen = Self.fullScreenMonitors(displays: displays, windows: i.windows, excludingPid: target?.pid,
+                                                 excludingFrame: target?.frame)
+        return Set(MonitorOccupancy.emptyMonitors(displays: displays, windows: i.windows, pinned: i.pinned,
+                                                  target: i.target, unavailable: fullScreen))
     }
 
     private func occupancyInputs(pid: Int32?, frame: Rect?) -> (windows: [WindowSnapshot], pinned: [Rect], target: WindowSnapshot?) {
@@ -116,51 +128,36 @@ public final class PlacementService {
     }
 
     /// `visualFrom`: where the move starts on screen when that is not the window (the preview plate).
+    /// §16.22 ZP-59: the target monitor is judged first — a monitor showing another window's full-screen app is
+    /// popped out of full screen (`exit`) or refused (`refuse`); a window is never sent behind a full-screen app.
     public func place(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
         mover.settleAll()  // a window still animating has a stale frame (CLI place, incl. --app)
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
+        endWaits(for: window)  // a newer command for this window: an older full-screen wait never moves it later
         let ordered = orderedDisplays()
         let currentIndex = MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered)
         let traceID = traceStart(address, window: window, current: current, displays: ordered, currentIndex: currentIndex)
-        if window.isFullScreen {
-            // ZP-45: leave full screen first; `0` (current monitor) stays the monitor the full-screen window was on
-            window.exitFullScreen()
-            awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex, polls: 0, lastFrame: nil, stable: 0,
-                                   traceID: traceID)
-            return .exitingFullScreen
+        var targetExit: TargetExit?
+        switch judgeTargetMonitor(address, window: window, current: current, displays: ordered,
+                                  currentIndex: currentIndex, traceID: traceID) {
+        case .proceed: break
+        case .exit(let t): targetExit = t
+        case .stop(let outcome): return outcome
         }
-        return place(address, window: window, current: current, currentIndex: currentIndex, visualFrom: visualFrom,
-                     traceID: traceID)
+        // ZP-45: a full-screen window leaves full screen first; `0` (current monitor) stays the monitor it was on
+        let ownExit = window.isFullScreen
+        if ownExit { window.exitFullScreen() }
+        guard ownExit || targetExit != nil else {
+            return place(address, window: window, current: current, currentIndex: currentIndex, visualFrom: visualFrom,
+                         traceID: traceID)
+        }
+        startWait(FullScreenWait(address: address, window: window, currentIndex: currentIndex, traceID: traceID,
+                                 ownExit: ownExit, target: targetExit))
+        return targetExit.map { .exitingTargetFullScreen(monitor: $0.monitor) } ?? .exitingFullScreen
     }
 
-    private func awaitWindowedThenPlace(_ address: ZoneAddress, window: WindowPort, currentIndex: Int?,
-                                        polls: Int, lastFrame: Rect?, stable: Int, traceID: Int?) {
-        schedule(polls == 0 ? Self.fullScreenFirstCheck : Self.fullScreenPoll) { [weak self] in
-            guard let self else { return }
-            let frame = window.frame
-            let fullScreen = window.isFullScreen
-            if let traceID {
-                self.trace.record(pid: window.pid, placement: traceID, event: "fullscreen-poll", frame: frame,
-                                  detail: "n=\(polls + 1) fullscreen=\(fullScreen ? "yes" : "no")")
-            }
-            let settled = !fullScreen && frame != nil && frame == lastFrame
-            let count = settled ? stable + 1 : 0
-            if count + 1 >= Self.fullScreenStableReads, let frame {
-                self.mover.settleAll()
-                _ = self.place(address, window: window, current: frame, currentIndex: currentIndex, visualFrom: nil,
-                               traceID: traceID)
-            } else if polls + 1 >= Self.fullScreenMaxPolls {
-                self.feedback.beep()  // still full screen (or never settled): leave it where it is
-                if let traceID { self.traceEnd(traceID, window: window, event: "gave-up", frame: frame) }
-            } else {
-                self.awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex,
-                                            polls: polls + 1, lastFrame: frame, stable: count, traceID: traceID)
-            }
-        }
-    }
-
-    private func place(_ address: ZoneAddress, window: WindowPort, current: Rect, currentIndex: Int?,
-                       visualFrom: Rect?, traceID: Int? = nil) -> PlacementOutcome {
+    func place(_ address: ZoneAddress, window: WindowPort, current: Rect, currentIndex: Int?,
+               visualFrom: Rect?, traceID: Int? = nil) -> PlacementOutcome {
         let ordered = orderedDisplays()
         let target: Rect, monitorIndex: Int
         do {
@@ -349,9 +346,11 @@ public final class PlacementService {
         if let id = l.traceID { trace.record(pid: pid, placement: id, event: "enhancedUI", frame: nil, detail: "restored") }
     }
 
-    /// Stops every landing now (no more corrections) and turns enhanced UI back on — before quitting.
+    /// Stops every landing now (no more corrections) and turns enhanced UI back on — before quitting. Full-screen
+    /// waits stop too (nothing moves after this).
     public func endLandings() {
         for l in landings { end(l, event: "stopped", frame: nil, updatePin: false) }
+        endAllWaits()
     }
 
     /// §16.21 C4: the focused window for a session or `zonepad place`, through the capture fallback (AXFocusedWindow
@@ -393,7 +392,7 @@ public final class PlacementService {
         return id
     }
 
-    private func traceEnd(_ id: Int, window: WindowPort, event: String, frame: Rect?, detail: String? = nil) {
+    func traceEnd(_ id: Int, window: WindowPort, event: String, frame: Rect?, detail: String? = nil) {
         trace.record(pid: window.pid, placement: id, event: event, frame: frame, detail: detail)
         tracedInFlight[id] = nil
     }
@@ -471,7 +470,7 @@ public final class PlacementService {
         return true
     }
 
-    private func activate(_ target: WindowPort, at frame: Rect) {
+    func activate(_ target: WindowPort, at frame: Rect) {
         target.focus()
         if configuration.cursorFollowsFocus { accessibility.moveCursor(toX: frame.midX, y: frame.midY) }
     }
@@ -555,6 +554,7 @@ final class LandingWindow: WindowPort {
 
     var frame: Rect? { base.frame }
     var isFullScreen: Bool { base.isFullScreen }
+    var fullScreenAttribute: Bool? { base.fullScreenAttribute }
     var isResizable: Bool { base.isResizable }
     var pid: Int32 { base.pid }
     func setFrame(_ r: Rect) { base.setFrame(r) }

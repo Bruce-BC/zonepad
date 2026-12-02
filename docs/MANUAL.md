@@ -343,6 +343,11 @@ grid = ["123",
   - 3초 안에 전체 화면이 안 끝나거나 전체 화면인지 확실하지 않으면 창을 옮기지 않음 · 경고음 (안 보이는 곳으로 보내지 않음)
   - 와일드카드 (9절): 전체 화면 앱이 떠 있는 모니터는 빈 모니터로 고르지 않음
   - 다중 매핑 · 즐겨찾기 · CLI `place` 도 같음 · CLI 응답 `leaving full screen on monitor N, then placing <주소>`
+  - 다중 매핑: 같은 모니터로 가는 창이 여럿이어도 전체 화면 해제 요청은 1회
+  - 옮기는 창도 전체 화면이면 둘 다 끝난 뒤 배치
+  - 설정 `[placement] target_fullscreen = "exit"` (기본) · `"refuse"` = 배치 거절 · 그 밖의 값 = 설정 오류 (줄 번호)
+  - `refuse`: 창은 제자리 · 대상 모니터 쪽으로 최대 24 pt 밀렸다 돌아오는 짧은 animation (`[animation] mode = "none"` · 「동작 줄이기」면 생략) + 경고음 · 전체 화면 앱은 그대로 · 다중 매핑에서는 그 창이 덱 맨 위에 남아 다른 모니터로 다시 고름 · CLI 응답 `target monitor N is showing a full-screen app (target_fullscreen = refuse)` (exit code 1)
+  - 진단 (`placement_trace`): `target-fullscreen` 줄 — 모니터 번호 · display id · 전체 화면 앱 pid · 결과 (`exited` · `timeout` · `ambiguous` · `none` · `refused`) · 해제 실패 · 판정 애매 = `code=ZE307` · 창 제목 없음
 
 - Chromium 계열 (ego lite · Brave · Chrome) 배치 수정 (§16.21 ZP-58, 구현 Task 3g · 설치 전) — 모든 앱 같은 경로
   - `AXEnhancedUserInterface` 가 켜진 앱 = 배치 · 확인 동안만 끄고 끝나면 (실패 · 종료 포함) 다시 켬 · 꺼져 있거나 없는 앱은 안 건드림

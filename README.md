@@ -206,6 +206,9 @@ visible_cards = 5            # 오른쪽 묶음에 보이는 카드 수 1–8
 [look]
 native = true                # 창 선택 화면 = 실제 Mission Control 위 label (§20.2 단계 A) · false = 항상 zonepad 카드 격자
 
+[placement]
+target_fullscreen = "exit"   # 전체 화면 앱이 떠 있는 모니터로 매핑 = 그 앱을 전체 화면에서 빼낸 뒤 배치 (§16.22) · "refuse" = 거절 · 그 밖의 값 = 설정 오류
+
 [debug]
 placement_trace = false      # true = ~/Library/Logs/Zonepad/placement.log (창 제목 없음)
 

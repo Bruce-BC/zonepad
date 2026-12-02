@@ -59,6 +59,10 @@ public struct InputContext: Equatable, Sendable {
     /// §20.2 ZP-57 stage A: labels of the multi picker that cannot be picked (a Mission Control thumbnail no listed
     /// window matched); the key beeps. [] = every label up to `pickerWindowCount` can be picked.
     public var pickerUnselectable: Set<Int>
+    /// §16.22 ZP-59: monitors (1-based) whose visible Space is another window's full-screen app, as the effect side
+    /// last read them for the batch head; with `target_fullscreen = "refuse"` a batch head aimed there is refused
+    /// and stays the head (the placement itself is judged again by the service).
+    public var fullScreenMonitors: Set<Int> = []
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
                 orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil,
@@ -133,6 +137,8 @@ public enum RejectReason: Equatable, Sendable {
     case zoneFilled(Int)
     /// §20.1: `[keys] order` / `split_editor` (or `o` / `=`): the §16.18 / §16.17 editors are not built yet (Task 8).
     case editorNotBuilt
+    /// §16.22 ZP-59: `target_fullscreen = "refuse"` and monitor `n` shows a full-screen app (a batch head stays).
+    case targetFullScreen(Int)
 }
 
 public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
@@ -716,6 +722,19 @@ public struct InputMachine: Sendable {
     /// the zone screen for the next head — back to the preset screen when no zone is left, the end after the last.
     private mutating func place(_ address: ZoneAddress, at t: Millis, context: InputContext) -> [InputEffect] {
         guard !batch.isEmpty else { return [.place(address)] + end(.placed) }
+        // §16.22 해석 B: a monitor showing a full-screen app refuses the head, which stays the head of the deck
+        if configuration.targetFullScreen == .refuse {
+            let n: Int? = switch address.monitor {
+            case .index(let i): i
+            case .current: context.currentMonitor
+            }
+            if let n, context.fullScreenMonitors.contains(n) {
+                gesture = ZoneGesture()
+                zoneCursor = nil
+                deadline = t + configuration.modalTimeoutMs
+                return [.reject(.targetFullScreen(n)), .showZones(address.monitor, address.preset)]
+            }
+        }
         let screen = ZoneScreen(monitor: address.monitor, preset: address.preset)
         let done = filledByScreen[screen] ?? []
         // zones filled on this screen and zones the batch's earlier windows cover (from the effect side)

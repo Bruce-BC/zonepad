@@ -40,6 +40,8 @@ public final class SessionContextCache: @unchecked Sendable {
         public var batchCovered: Set<Int> = []
         /// §20.2: labels of the shown multi picker that cannot be picked (Mission Control thumbnails no window matched).
         public var pickerUnselectable: Set<Int> = []
+        /// §16.22: monitors showing a full-screen app, read for the batch head under `target_fullscreen = "refuse"`.
+        public var fullScreenMonitors: Set<Int> = []
         public init() {}
     }
     private let lock = NSLock()
@@ -56,11 +58,13 @@ public final class SessionContextCache: @unchecked Sendable {
     }
     public func context(monitorCount: Int) -> InputContext {
         let v = value
-        return InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
-                            currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset,
-                            wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames,
-                            pickerWindowCount: v.pickerWindowCount, batchCovered: v.batchCovered,
-                            pickerUnselectable: v.pickerUnselectable)
+        var c = InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
+                             currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset,
+                             wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames,
+                             pickerWindowCount: v.pickerWindowCount, batchCovered: v.batchCovered,
+                             pickerUnselectable: v.pickerUnselectable)
+        c.fullScreenMonitors = v.fullScreenMonitors
+        return c
     }
 }
 
@@ -391,6 +395,8 @@ public final class SessionController {
             case .reject(let reason):
                 feedback.beep()
                 if case .notRectangle(let zones) = reason { rejected = zones }
+                // §16.22 해석 B: a batch head refused for a full-screen monitor bounces toward it
+                if case .targetFullScreen(let n) = reason, let target { service.bounceRefused(target, towardMonitor: n) }
             case .place(let address):
                 // the window goes where the plate is on screen now (§5.10); a ghost travel takes the plate over
                 let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
@@ -460,7 +466,10 @@ public final class SessionController {
             ? service.emptyMonitorIndex(pid: pid, frame: frame, displays: displays, currentIndex: current,
                                         excluding: batchRemaining.compactMap { batchWindows[$0] }) : nil
         wildcardMonitor = wildcard
-        context.update { $0.wildcardMonitor = wildcard }
+        // §16.22 해석 B: the monitors a batch head is refused for (the machine keeps the head in the deck)
+        let fullScreen = inSession && !batchRemaining.isEmpty && configuration.targetFullScreen == .refuse
+            ? service.fullScreenMonitorIndices(pid: pid, frame: frame, displays: displays) : []
+        context.update { $0.wildcardMonitor = wildcard; $0.fullScreenMonitors = fullScreen }
         redrawObservationIfChanged(displays)
     }
 
@@ -806,8 +815,8 @@ public final class SessionController {
         let outcome = service.place(address, window: window, visualFrom: last ? visualFrom : nil)
         switch outcome {
         case .placed(let r), .movedOnly(let r): batchPlacedFrames.append((r, ref))
-        case .exitingFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
-        case .noWindow, .failed: return
+        case .exitingFullScreen, .exitingTargetFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
+        case .noWindow, .failed, .refusedTargetFullScreen: return
         }
         let screen = Self.screenKey(address.monitor, address.preset)
         if let icon = batchViews[ref]?.icon {

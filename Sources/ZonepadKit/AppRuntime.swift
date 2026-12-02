@@ -288,7 +288,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         service.mover = AnimationCoordinator(mode: c.animationMode, motion: SystemMotionSettings(),
                                              immediate: ImmediateMover(),
                                              ghost: GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate),
-                                             live: LiveWindowAnimator(durationMs: c.animationDurationMs))
+                                             live: LiveWindowAnimator(durationMs: c.animationDurationMs),
+                                             bounce: LiveWindowAnimator(durationMs: RefusalBounce.legSpringMs))
     }
 
     /// Main thread.

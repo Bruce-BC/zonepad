@@ -21,7 +21,8 @@ final class AXWindow: WindowPort {
         return Rect(x: Double(pos.x), y: Double(pos.y), width: Double(size.width), height: Double(size.height))
     }
 
-    var isFullScreen: Bool { AXSupport.bool(element, "AXFullScreen") ?? false }
+    var isFullScreen: Bool { fullScreenAttribute ?? false }
+    var fullScreenAttribute: Bool? { AXSupport.bool(element, "AXFullScreen") }
 
     var isResizable: Bool {
         var settable: DarwinBoolean = false

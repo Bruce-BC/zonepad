@@ -134,6 +134,10 @@ public final class CommandHandler {
             case .placed: return ZonepadResponse(ok: true, message: "placed \(shown)")
             case .movedOnly: return ZonepadResponse(ok: true, message: "window is not resizable; moved only")
             case .exitingFullScreen: return ZonepadResponse(ok: true, message: "leaving full screen, then placing \(shown)")
+            case .exitingTargetFullScreen(let n):  // §16.22: placed asynchronously once the app has left
+                return ZonepadResponse(ok: true, message: "leaving full screen on monitor \(n), then placing \(shown)")
+            case .refusedTargetFullScreen(let n):
+                return ZonepadResponse(ok: false, message: "target monitor \(n) is showing a full-screen app (target_fullscreen = refuse)")
             case .noWindow:
                 return ZonepadResponse(ok: false, message: app.map { "no window for app \($0)" } ?? "no focused window")
             case .failed(let m): return ZonepadResponse(ok: false, message: m)

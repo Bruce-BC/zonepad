@@ -442,4 +442,19 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(own[.west]?.text, "alt+h")
         XCTAssertEqual(own[.east]?.text, "alt+l")
     }
+
+    /// §16.22 ZP-59: `[placement] target_fullscreen` — `exit` (default) pops a full-screen app out of the target
+    /// monitor, `refuse` refuses the placement; any other value is an error on its line.
+    func testTargetFullScreenOption() throws {
+        XCTAssertEqual(ZonepadConfiguration.defaults.targetFullScreen, .exit)
+        XCTAssertEqual(try ConfigurationLoader.parse("[placement]\ntarget_fullscreen = \"exit\"\n").0.targetFullScreen, .exit)
+        XCTAssertEqual(try ConfigurationLoader.parse("[placement]\ntarget_fullscreen = \"refuse\"\n").0.targetFullScreen, .refuse)
+        for bad in ["\"leave\"", "\"Exit\"", "\"\""] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[placement]\ntarget_fullscreen = \(bad)\n")) { e in
+                let ce = e as! ConfigError
+                XCTAssertEqual(ce.line, 3, bad)
+                XCTAssertTrue(ce.message.contains("placement.target_fullscreen"), ce.message)
+            }
+        }
+    }
 }

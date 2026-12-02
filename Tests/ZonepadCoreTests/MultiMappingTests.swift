@@ -320,4 +320,34 @@ extension InputMachineTests {
         XCTAssertEqual(zoneTap(.digit1, 270), [batchPlaced([1]), .batchState(remaining: [1], filled: [1]),
                                                .showZones(.index(2), .three)])
     }
+
+    /// §16.22 ZP-59 해석 B: with `target_fullscreen = "refuse"` a head aimed at a monitor the effect side reads as
+    /// showing a full-screen app is refused and stays the head of the deck; another monitor still takes it. With
+    /// `exit` (default) the machine places as before (the service pops the full-screen app out).
+    func testRefusedFullScreenMonitorKeepsHeadInDeck() {
+        var c = ZonepadConfiguration.defaults
+        c.targetFullScreen = .refuse
+        m = InputMachine(configuration: c)
+        ctx.fullScreenMonitors = [2]
+        pickBatch([.digit1, .digit2])
+        send(down(.digit2, 50)); send(down(.digit3, 60))
+        XCTAssertEqual(zoneTap(.digit1, 70), [.reject(.targetFullScreen(2)), .showZones(.index(2), .three)])
+        XCTAssertEqual(m.batch, [0, 1], "the head stays in the deck")
+        XCTAssertEqual(m.filled, [], "nothing filled")
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
+        // `0` resolves to the head's monitor
+        send(down(.escape, 80)); send(down(.escape, 90))
+        ctx.currentMonitor = 2
+        send(down(.digit0, 100))
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)), "in a batch `0` is the head's monitor number")
+        send(down(.escape, 105)); send(down(.digit3, 110)); send(down(.digit3, 120))
+        XCTAssertEqual(zoneTap(.digit1, 130), [batchPlaced([1], monitor: .index(3)), .batchState(remaining: [1], filled: [1]),
+                                               .showZones(.index(3), .three)])
+        // exit (default): the same context places
+        m = InputMachine(configuration: .defaults)
+        pickBatch([.digit1, .digit2])
+        send(down(.digit2, 250)); send(down(.digit3, 260))
+        XCTAssertEqual(zoneTap(.digit1, 270), [batchPlaced([1]), .batchState(remaining: [1], filled: [1]),
+                                               .showZones(.index(2), .three)])
+    }
 }

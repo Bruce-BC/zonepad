@@ -32,7 +32,10 @@ public final class AnimationCoordinator: WindowMover {
     private let immediate: WindowMover
     private let ghost: Animator
     private let live: Animator
+    /// §16.22 해석 B: drives the refused window's push and return (two legs); nil = no bounce.
+    private let bouncer: Animator?
     private var running: Run?
+    private var bouncing: Bounce?
 
     private final class Run {
         let animator: Animator
@@ -40,8 +43,19 @@ public final class AnimationCoordinator: WindowMover {
         init(animator: Animator, finish: @escaping () -> Void) { self.animator = animator; self.finish = finish }
     }
 
-    public init(mode: AnimationMode, motion: MotionSettings, immediate: WindowMover, ghost: Animator, live: Animator) {
+    private final class Bounce {
+        let window: WindowPort
+        let home: Rect
+        /// `settleAll` asked for the end: the push leg does not start the return leg.
+        var settling = false
+        var done = false
+        init(window: WindowPort, home: Rect) { self.window = window; self.home = home }
+    }
+
+    public init(mode: AnimationMode, motion: MotionSettings, immediate: WindowMover, ghost: Animator, live: Animator,
+                bounce: Animator? = nil) {
         self.mode = mode; self.motion = motion; self.immediate = immediate; self.ghost = ghost; self.live = live
+        self.bouncer = bounce
     }
 
     public func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?) {
@@ -69,12 +83,44 @@ public final class AnimationCoordinator: WindowMover {
         }
     }
 
-    public var isMoving: Bool { running != nil }
+    public var isMoving: Bool { running != nil || bouncing != nil }
 
     public func settleAll() {
+        settleBounce()
         guard let run = running else { return }
         run.animator.finishNow()
         complete(run)  // guarantees the final frame even if the animator did not call back
+    }
+
+    /// §16.22 해석 B: `home` → `pushed` → `home` with the bounce animator; the window ends exactly at `home`'s origin.
+    /// Skipped with `mode = none` or Reduce Motion (the beep alone says it).
+    public func bounce(_ window: WindowPort, from home: Rect, to pushed: Rect) {
+        settleAll()
+        guard mode != .none, let bouncer, !motion.reduceMotion else { return }
+        let b = Bounce(window: window, home: home)
+        bouncing = b
+        bouncer.animate(window: window, from: home, to: pushed) { [weak self, weak b] in
+            guard let self, let b, !b.done else { return }
+            if b.settling { self.endBounce(b); return }
+            bouncer.animate(window: window, from: pushed, to: home) { [weak self, weak b] in
+                guard let b else { return }
+                self?.endBounce(b)
+            }
+        }
+    }
+
+    private func settleBounce() {
+        guard let b = bouncing else { return }
+        b.settling = true
+        bouncer?.finishNow()
+        endBounce(b)  // home even if the animator did not call back
+    }
+
+    private func endBounce(_ b: Bounce) {
+        guard !b.done else { return }
+        b.done = true
+        if bouncing === b { bouncing = nil }
+        b.window.setOrigin(x: b.home.x, y: b.home.y)
     }
 
     /// Within half a pixel on every edge (an on-screen plate frame goes through AX ↔ Cocoa conversions).

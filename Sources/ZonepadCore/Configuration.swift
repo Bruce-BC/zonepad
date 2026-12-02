@@ -66,6 +66,14 @@ public struct KeyMap: Equatable, Sendable {
     }
 }
 
+/// §16.22 ZP-59: a monitor whose visible Space is a full-screen app (another window's) as a placement target.
+public enum TargetFullScreenMode: String, Sendable, CaseIterable {
+    /// 해석 A (default): pop the full-screen app out first, place once it has left.
+    case exit
+    /// 해석 B: refuse the placement; the window stays and the full-screen app stays.
+    case refuse
+}
+
 public struct ZonepadConfiguration: Equatable, Sendable {
     public var prefix: KeyChord
     public var modalTimeoutMs: Int
@@ -109,6 +117,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     /// §20.2 ZP-57: `[look] native` — the window picker labels the real Mission Control (stage A); false = always the
     /// zonepad replica (stage C). The replica is also the fallback when Mission Control does not open or settle.
     public var lookNative: Bool = true
+    /// §16.22 ZP-59: `[placement] target_fullscreen` — what a placement onto a monitor showing a full-screen app does.
+    public var targetFullScreen: TargetFullScreenMode = .exit
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -166,9 +176,11 @@ private struct RawConfig: Decodable {
     var multi: RawMulti?
     var keys: RawKeys?
     var look: RawLook?
+    var placement: RawPlacement?
 
     enum CodingKeys: String, CodingKey {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
+        case placement
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -216,6 +228,12 @@ private struct RawWildcard: Decodable { var enabled: Bool? }
 
 /// §20.2: `[look]`.
 private struct RawLook: Decodable { var native: Bool? }
+
+/// §16.22: `[placement]`.
+private struct RawPlacement: Decodable {
+    var targetFullscreen: String?
+    enum CodingKeys: String, CodingKey { case targetFullscreen = "target_fullscreen" }
+}
 
 private struct RawDebug: Decodable {
     var placementTrace: Bool?
@@ -438,6 +456,12 @@ public struct ConfigurationLoader {
         if let b = raw.wildcard?.enabled { c.wildcardEnabled = b }
         if let b = raw.look?.native { c.lookNative = b }
         if let b = raw.debug?.placementTrace { c.placementTrace = b }
+        if let v = raw.placement?.targetFullscreen {
+            guard let mode = TargetFullScreenMode(rawValue: v) else {
+                throw err("placement.target_fullscreen must be exit or refuse, got '\(v)'", "placement", "target_fullscreen")
+            }
+            c.targetFullScreen = mode
+        }
 
         if let text = raw.focusControl?.labels {
             do { c.focusControlLabels = try HintLabels.parse(text) } catch {

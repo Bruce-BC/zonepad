@@ -12,6 +12,9 @@ final class FakeAppState {
 final class FakeWindow: WindowPort {
     var frame: Rect?
     var isFullScreen = false
+    /// §16.22: false = `AXFullScreen` cannot be read (`fullScreenAttribute` nil).
+    var fullScreenReadable = true
+    var fullScreenAttribute: Bool? { fullScreenReadable ? isFullScreen : nil }
     var isResizable = true
     var pid: Int32
     var setFrameCalls: [Rect] = []
@@ -101,8 +104,11 @@ final class FakeAccessibility: AccessibilityPort {
     }
     func debugWindowInfo() -> WindowDebugInfo? { debugInfo }
     func frontWindow(ofApp name: String) -> WindowPort? { apps[name] }
+    /// §16.22: listed windows AX cannot reach (`window(for:)` finds nothing), by id.
+    var unreachable: Set<Int> = []
     func window(for snapshot: WindowSnapshot) -> WindowPort? {
-        windows.first { $0.snapshot.id == snapshot.id }?.window
+        guard !unreachable.contains(snapshot.id) else { return nil }
+        return windows.first { $0.snapshot.id == snapshot.id }?.window
     }
     /// true = the listed frames follow the windows' current frames (a real window list after a move).
     var liveFrames = false

@@ -8,6 +8,8 @@ public enum ZonepadKitVersion { public static let value = "0.1.0" }
 public protocol WindowPort: AnyObject {
     var frame: Rect? { get }
     var isFullScreen: Bool { get }
+    /// §16.22: `AXFullScreen` as read; nil = it cannot be read (`isFullScreen` then says false).
+    var fullScreenAttribute: Bool? { get }
     var isResizable: Bool { get }
     var pid: Int32 { get }
     func setFrame(_: Rect)
@@ -30,6 +32,8 @@ public protocol WindowPort: AnyObject {
 }
 
 extension WindowPort {
+    public var fullScreenAttribute: Bool? { isFullScreen }
+
     public func applyFinal(_ target: Rect) {
         if isResizable { setFrame(target) } else { setOrigin(x: target.x, y: target.y) }
     }
@@ -168,10 +172,14 @@ public protocol WindowMover: AnyObject {
     func settleAll()
     /// True while a move animation is still in flight (the window's real frame is not final yet).
     var isMoving: Bool { get }
+    /// §16.22 해석 B: the refused window is pushed to `pushed` and comes back to `home` (its frame); movers without
+    /// an animation do nothing.
+    func bounce(_ window: WindowPort, from home: Rect, to pushed: Rect)
 }
 
 extension WindowMover {
     public var isMoving: Bool { false }
+    public func bounce(_ window: WindowPort, from home: Rect, to pushed: Rect) {}
     public func move(_ window: WindowPort, to target: Rect, from: Rect?) {
         move(window, to: target, from: from, visualFrom: nil)
     }
