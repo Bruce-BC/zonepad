@@ -643,19 +643,20 @@ final class InputMachineTests: XCTestCase {
 
     // MARK: - recent split on tab (§16.9 ZP-38)
 
-    func testPresetTabPicksRecentForThatMonitor() {
+    // 2026-12-02 user bug: tab is the most recent split on ANY monitor, not the chosen monitor's own record
+    func testPresetTabPicksMostRecentSplitOnAnyMonitor() {
         ctx.recentPresets = [2: .q]
         ctx.lastPreset = .w
         send(down(.tab, 0, .option))
         send(down(.digit2, 10))
         let r = send(down(.tab, 20))
         XCTAssertTrue(r.swallow)
-        XCTAssertEqual(r.effects, [.showZones(.index(2), .q)])
-        XCTAssertEqual(m.stage, .choosingZones(.index(2), .q))
+        XCTAssertEqual(r.effects, [.showZones(.index(2), .w)])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .w))
         XCTAssertEqual(m.deadline, 20 + 3000)
         // the zone stage then runs as after the preset key
-        XCTAssertEqual(fx(down(.digit1, 30)), pv([1], preset: .q))
-        XCTAssertEqual(fx(up(.digit1, 40)), placed([1], preset: .q))
+        XCTAssertEqual(fx(down(.digit1, 30)), pv([1], preset: .w))
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1], preset: .w))
     }
 
     func testPresetTabFallsBackToLastPreset() {
@@ -673,8 +674,8 @@ final class InputMachineTests: XCTestCase {
         ctx.currentMonitor = 3
         send(down(.tab, 0, .option))
         send(down(.digit0, 10))
-        XCTAssertEqual(fx(down(.tab, 20)), [.showZones(.current, .e)])
-        XCTAssertEqual(m.stage, .choosingZones(.current, .e))
+        XCTAssertEqual(fx(down(.tab, 20)), [.showZones(.current, .q)])
+        XCTAssertEqual(m.stage, .choosingZones(.current, .q))
         // current monitor unknown: the last preset on any monitor
         ctx.currentMonitor = nil
         send(down(.escape, 30)); send(down(.escape, 40)); send(down(.escape, 50))
@@ -706,16 +707,17 @@ final class InputMachineTests: XCTestCase {
         var c = ZonepadConfiguration.defaults
         c.presets[.q] = nil
         m = InputMachine(configuration: c)
-        ctx.recentPresets = [2: .q]
-        ctx.lastPreset = .w
+        ctx.recentPresets = [2: .w]
+        ctx.lastPreset = .q
         send(down(.tab, 0, .option))
         send(down(.digit2, 10))
         XCTAssertEqual(fx(down(.tab, 20)), [.reject(.noRecentPreset)])
         XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
-        // the shared resolution rule (also used for the highlighted tile)
+        // the shared resolution rule (also used for the highlighted tile): the latest split, whatever the monitor
         XCTAssertNil(ctx.recentPreset(for: .index(2), presets: c.presets))
-        XCTAssertEqual(ctx.recentPreset(for: .index(1), presets: c.presets), .w)
+        XCTAssertNil(ctx.recentPreset(for: .index(1), presets: c.presets))
         XCTAssertEqual(ctx.recentPreset(for: .index(2), presets: ZonepadConfiguration.defaults.presets), .q)
+        XCTAssertEqual(ctx.recentPreset(for: .index(3), presets: ZonepadConfiguration.defaults.presets), .q)
         XCTAssertNil(InputContext(monitorCount: 3).recentPreset(for: .current, presets: c.presets))
     }
 

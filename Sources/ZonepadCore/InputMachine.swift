@@ -39,16 +39,11 @@ public struct InputContext: Equatable, Sendable {
         self.recentPresets = recentPresets; self.lastPreset = lastPreset
     }
 
-    /// §16.9: the preset tab picks on the preset screen of `choice` (also the tile marked `(tab)`): that monitor's
-    /// latest preset (`0` = the target window's monitor), else the latest on any monitor; nil when there is none
-    /// or it is not in `presets`.
+    /// §16.9 (changed 2026-12-02, user bug): the preset tab picks on any preset screen (also the tile marked
+    /// `⇥ tab`) is the latest split placed on ANY monitor — independent of `choice`; nil when there is none or it is
+    /// not in `presets`. `recentPresets` stays for display/diagnostics only.
     public func recentPreset(for choice: MonitorChoice, presets: [PresetKey: PresetGrid]) -> PresetKey? {
-        let index: Int?
-        switch choice {
-        case .index(let n): index = n
-        case .current: index = currentMonitor
-        }
-        guard let preset = index.flatMap({ recentPresets[$0] }) ?? lastPreset, presets[preset] != nil else { return nil }
+        guard let preset = lastPreset, presets[preset] != nil else { return nil }
         return preset
     }
 }

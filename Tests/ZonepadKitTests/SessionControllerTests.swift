@@ -392,9 +392,9 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.builtin, grid: wGrid,
                                            frames: zoneFrames(FakeDisplays.builtin, wGrid), lit: [], pending: [], rejected: []))
         tap(s, .escape); tap(s, .escape)  // zones → presets → numbers
-        // mid still remembers q
+        // 2026-12-02 user bug: tab follows the latest split on any monitor — mid now gets w too
         tap(s, .digit2); tap(s, .tab)
-        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.mid, grid: q, frames: zoneFrames(FakeDisplays.mid, q),
+        XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.mid, grid: wGrid, frames: zoneFrames(FakeDisplays.mid, wGrid),
                                            lit: [], pending: [], rejected: []))
         XCTAssertEqual(r.fb.beeps, 0)
     }
