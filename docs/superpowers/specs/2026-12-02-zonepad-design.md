@@ -988,6 +988,19 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
   - Ghostty 처럼 바로 적용되는 창 → 보정 없음 (setFrame 1회)
 - 실기: ego lite · Brave · Chrome 에서 모니터 3개 사이 `1.3.1` · `1.3.24` · `2.3.12` 각 3회 → 목표 ±1 px 9/9 · trace 로 판정 · ZP-48 (§16.19, YouTube 전체 화면) 도 같은 Chromium 경로라 함께 재확인
 
+#### 실기 확인 1 (2026-12-02, 설치본 `ac28d19`, `zonepad debug window`) [기록 확인]
+
+| 앱 | AXFocusedWindow · AXMainWindow | size settable | position settable | AXEnhancedUserInterface | frame |
+|---|---|---|---|---|---|
+| Brave Browser | 있음 · 있음 | 예 | 예 | **true** | 958×943 (위 모니터) |
+| ego lite | 있음 · 있음 | 예 | **아니오** | false | 1728×1084 @ 0,33 (내장 화면 사용 영역 전체) |
+| Ghostty (대조) | 있음 · 있음 | 예 | 예 | false | 959×1050 |
+
+- Brave: C2 확인 — enhanced UI 가 켜져 있음 → 고침 1 (배치 동안 끄기) 이 해당
+- ego lite: 이 순간에는 C4 (대상 못 잡음) 재현 안 됨 · enhanced UI 꺼짐 (C2 아님) · 새 후보 **C5 — 창이 위치를 「설정 불가」 로 알림** · 창이 화면 사용 영역을 꽉 채운 상태 (확대 · zoom 또는 macOS 창 타일 상태로 추정) [추정]
+- zonepad 는 settable 여부와 무관하게 위치 쓰기를 시도함 (`SystemAccessibility.swift` setFrame) → 실제로 쓰기가 무시되는지는 ego lite 배치 trace 1건으로 판정 (설치본 `ac28d19` 은 `setFrame` · `reread` · `gave-up reason=` 을 남김)
+- C5 가 맞을 때 고침 후보 [제안 — trace 판정 뒤 채택]: 위치 쓰기 전 `AXZoomed` · 전체 화면 여부 확인 → 확대 상태면 먼저 해제 (`AXZoomButton` AXPress 또는 크기를 줄인 뒤 위치) · 그래도 위치가 안 바뀌면 `gave-up reason=position-locked` + ZE302 로 남김
+
 ## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
 
 - 상태: 방식 확정 (2026-12-02 「추천으로 진행」) · v1.1 Task 4 뒤 Task 5 로 구현
