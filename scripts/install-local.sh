@@ -28,4 +28,8 @@ mkdir -p "$HOME/Applications" "$HOME/.local/bin"
 rm -rf "$DEST"
 cp -R "$SRC" "$DEST"
 ln -sfn "$DEST/Contents/MacOS/zonepad" "$LINK"
+# an ad-hoc signature (designated requirement = cdhash) loses the Accessibility grant on every install
+if codesign -dr - "$DEST" 2>&1 | grep -q 'cdhash'; then
+  echo "warning: $DEST is ad-hoc signed; Accessibility must be approved again (run scripts/create-dev-certificate.sh --yes, then rebuild)" >&2
+fi
 echo "installed. Open ~/Applications/Zonepad.app and approve Accessibility (README)."

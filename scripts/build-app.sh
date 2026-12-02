@@ -11,7 +11,11 @@ choose_identity() {
   if [ -n "${ZONEPAD_SIGN_IDENTITY:-}" ]; then echo "$ZONEPAD_SIGN_IDENTITY"; return; fi
   # without -v: a self-signed zonepad-dev is listed as CSSMERR_TP_NOT_TRUSTED, yet codesign signs with it and the
   # designated requirement (certificate leaf hash) stays the same across rebuilds, which is what the grant keys on
-  if security find-identity -p codesigning 2>/dev/null | grep -q '"zonepad-dev"'; then echo "zonepad-dev"; else echo "-"; fi
+  # read the whole list first: with pipefail, `security … | grep -q` fails whenever grep exits before security
+  # finishes writing (SIGPIPE), which silently fell back to ad-hoc and dropped the Accessibility grant
+  local ids
+  ids="$(security find-identity -p codesigning 2>/dev/null || true)"
+  case "$ids" in *'"zonepad-dev"'*) echo "zonepad-dev" ;; *) echo "-" ;; esac
 }
 IDENTITY="$(choose_identity)"
 APP="dist/Zonepad.app"
