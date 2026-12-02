@@ -1788,3 +1788,59 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 시험: 오류 코드 표 = 문서 표 (중복 번호 없음 · 영역 범위 안) · CLI stderr 첫 줄에 코드 · `--json` 에 `code` · 종료 코드 0/1/2/64 유지 · log 회전 (1 MB × 3) · log 에 창 제목이 들어가지 않음 (fake 창 제목을 넣고 grep) · 실행 표시 파일이 남은 채 시작 → ZE901 + doctor `last_exit: abnormal` · 정상 종료 뒤 → `clean` · 보고서 zip 안 파일 목록 · 가림 처리 (fake 라이선스 키 · 이메일 · 홈 경로) · issue URL query 인코딩
 - 실기: 앱을 `kill -9` 로 끈 뒤 다시 실행 → 알림 · 보고서 zip 에 .ips 포함 여부 (crash 가 아니면 .ips 없음이 정상) · 메뉴 「버그 보고…」 → Finder · 브라우저 양식 미리 채움 확인
 - 완료 판정: §21.6 공개 저장소 결정 뒤 양식 URL 확정 · 그 전에는 양식 파일과 가이드라인을 소스 저장소에 두고 메뉴 링크는 「예정」
+
+## 22. 개발 외 병렬 lane · 사이트 문구 · 결제 안내 (2026-12-02 사용자 지시)
+
+- 사용자 요구: 개발을 뺀 행정 · 홈페이지 꾸미기는 다른 subagent 로 병렬 처리 · 만듦새는 wooshy.app 등 참고 · 슬로건 · 문구 · 결제 방법 정리 · 기준 문장 「developer/programmer-oriented tiling manager without mouse!」 를 구체화 · 원어민 느낌으로 [사용자]
+- 결정 [사용자]: 한국어 시안 안 씀 · 영어 슬로건 추천안 · 병렬 방식 A · 지금은 계획만 (lane 실행 보류)
+
+### 22.1 대상 사용자 [사용자]
+
+- 개발 · 컴퓨터 작업 중 마우스로 손을 옮길 때마다 손목이 아프고 흐름이 끊기는 사람
+- keyboard geek — 60% 배열 · 화살표도 안 씀 · 창 정리만 마우스가 필요해서 불만
+- 문구 중심 [판정]: 「마우스 없이」 보다 「손이 홈 로우를 떠나지 않음」 — 대상이 싫어하는 순간 = 홈 로우를 떠나는 순간
+
+### 22.2 사이트 언어
+
+- 영어만 (v1) [판정 — 한국어 시안을 쓰지 않는다는 결정을 사이트 전체로 적용 · 틀리면 한국어 page 를 나중에 추가]
+
+### 22.3 문구 (영어 · 확정 슬로건 + 초안 본문)
+
+- H1 (확정): **Stay on the home row.**
+- 부제 (확정): **Tiling for people who think arrow keys are too far away.**
+- 첫 화면 본문 [초안]: *zonepad puts any window on any monitor, in any zone — in four keystrokes. No mouse. No arrow keys. No SIP tricks.*
+- 첫 화면 키캡 [초안]: `⌥ ⇥` `2` `q` `1` + 설명 *screen 2 · six-split · top-left*
+- 4단계 [초안]: *Pick a screen.* (numbers appear on every monitor) · *Pick a layout.* (nine presets, one key each) · *Pick a spot.* (zone keys sit under your left hand) · *Hold to merge.* (hold two zones, get everything between them)
+- 차별점 줄 [초안]: *Built for 60% boards and the people who love them.* · *Your wrist stays put. Your windows don't.* · *One app. No yabai, no Karabiner, no Hammerspoon, no disabling SIP.*
+- 권한 1줄 [초안]: *Needs Accessibility permission — that's how it moves windows. Nothing else, and nothing leaves your Mac except a license check.*
+- CTA [초안]: *Try free for 7 days* · *Buy — $30*
+- 문구 규칙: §18.9-3 판매 문구 규칙 적용 (「lifetime updates」 · 「forever」 · 날짜 붙은 기능 약속 금지) · wooshy.app 문구 · 그림 · mascot · 색 구성 베끼지 않음 (§19.2)
+- 최종 문구는 사이트 lane 이 이 초안에서 다듬고 사용자 확인 뒤 게시
+
+### 22.4 결제 안내 (영어 초안 · 결정 사항 기준)
+
+| 항목 | 문구 [초안] | 근거 |
+|---|---|---|
+| 체험 | *Free for 7 days. No account, no card.* | §18.8 |
+| 1회 구매 | *Buy once — $30. Use it on 2 Macs. Every 1.x update included.* | §19.12 |
+| 구독 | *Or $9.99/year — every update while you're subscribed. Cancel anytime; the app stops at the end of the paid year.* | §19.12 · §18.3 |
+| 결제 수단 | *Checkout by Polar. Pay with card, Apple Pay or Google Pay; taxes handled for you.* | Polar = MoR (§19.7) · 결제 수단 목록 [확인 필요 — Polar 판매자 화면에서] |
+| 키 | *Your license key arrives by email right after checkout.* | §19.5 |
+| 기기 | *Switching Macs? Free a seat yourself in the customer portal — no emails needed.* | §18.10 |
+| 환불 | *14-day refund, no questions asked.* | §18.9-5 |
+
+### 22.5 병렬 lane 정책 (방식 A)
+
+- lane = 별도 Claude 세션 (fleet group pane, `--kind claude`) — herdr 에서 진행이 보임 · 28분 넘는 병렬 일은 Agent subagent 대신 세션 (전역 지시) · Codex 안 씀 (DIRECTIVES §1)
+- lane 2개
+
+| lane | 맡는 일 | 쓰는 위치 | 손대지 않음 |
+|---|---|---|---|
+| 사이트 (`zonepad-site`) | 문구 다듬기 · 한 page 사이트 · 키캡 시연 · 가격 · FAQ · footer · 아이콘 적용 · GitHub Pages 배포 준비 | 별도 폴더 `~/Developer/zonepad-site` (공개 저장소 생성은 사용자 확인 뒤) | 본 저장소 `Sources/` · `Tests/` · spec |
+| 행정 (`zonepad-ops`) | 법적 문서 3종 초안 · 상표 · 도메인 확인 절차 · Polar 설정 절차서 · 테스트 키 운영 절차 · 공개 issue 저장소 준비물 (§21.6) · 출시 점검표 | 본 저장소 `docs/legal/` · `docs/ops/` | `Sources/` · `Tests/` · spec 본문 (변경 제안은 보고서로) |
+
+- 개발 세션 (헤드 · SDD) 과 파일이 겹치지 않음 → 같은 branch 에서도 충돌 없음 · 행정 lane commit 은 자기 경로만 (`git add <path>`)
+- 외부 행동 (저장소 생성 · 계정 가입 · 도메인 구매 · 결제 · 공개 배포 · 상표 출원) = lane 이 준비만 · 실행은 사용자 확인 뒤 · 비밀 (Polar API 키 등) 은 chat · 파일에 쓰지 않음
+- 보고: lane 마다 `.agent/fleet-reports/<lane>-<timestamp>.md` 한 경로 · 헤드는 진행도 줄 (`진행도: <완료>/<전체> 과제 · 진행 중 … · 다음 …`) 에 lane 별 칸을 함께 표시
+- 사용자 확인이 필요한 것 (문구 최종 · 아이콘 선택 · 법적 문서 확정) 은 lane 이 모아 헤드에 넘기고, 헤드가 한 번에 물음
+- 계획: `docs/superpowers/plans/2026-12-02-zonepad-launch-lanes.md`
