@@ -16,13 +16,14 @@
 - 묶음 값: `CFBundleIdentifier = dev.zonepad.Zonepad` · `CFBundleExecutable = zonepad` · `LSUIElement = true` · `LSMinimumSystemVersion = 14.0`
 - 서명 identity: 환경변수 `ZONEPAD_SIGN_IDENTITY` → 없으면 keychain의 `zonepad-dev` → 없으면 ad-hoc(`-`)
 - ad-hoc 서명은 빌드마다 손쉬운 사용 권한 재승인이 필요
-- 점검: `scripts/check-bundle.sh dist/Zonepad.app` (Info.plist 값 · 실행 권한 · `codesign --verify` · `--help` 종료 코드)
+- 점검: `scripts/check-bundle.sh dist/Zonepad.app` (Info.plist 값 · 실행 권한 · `codesign --verify` · `--help` 종료 코드 · `CFBundleShortVersionString` · `CFBundleVersion` = `zonepad --version` 값 `0.1.0`)
 - 묶음 안 실행 파일: 인자 없음 또는 Launch Services · Xcode 가 붙이는 인자(`-psn_*`, `-NS<Key> <값>`)만 있으면 menu bar 앱, 그 밖의 인자는 CLI client
 
 ## 3. 자체 서명 인증서 (사용자 실행)
 
 - 설계 §7.5 개입 1에 해당
 - `scripts/create-dev-certificate.sh` — `--yes` 없이는 할 일만 출력하고 아무것도 만들지 않음
+- 모르는 인자는 사용법만 출력하고 종료 코드 64
 - `scripts/create-dev-certificate.sh --yes` — `/usr/bin/openssl`(시스템 LibreSSL, PATH 의 OpenSSL 3 는 `security import` 가 못 읽는 PKCS#12 를 만듦)로 `CN=zonepad-dev` 키·인증서(codeSigning, 10년) 생성 후 login keychain에 `security import ... -T /usr/bin/codesign`
 - 목록에 안 나오면 Keychain Access에서 `zonepad-dev` → 신뢰 → 코드 서명 「항상 신뢰」로 지정
 - 같은 identity와 같은 bundle ID(`dev.zonepad.Zonepad`)를 유지하면 재빌드 후에도 손쉬운 사용 승인이 유지된다는 보고가 있음 — 미검증(개발자 보고만, 설계 §7.3)
@@ -33,6 +34,7 @@
 - `scripts/install-local.sh --dry-run` — 계획된 경로만 출력
 - 모르는 인자(예: `--dryrun` 오타)는 아무것도 하지 않고 종료 코드 64
 - `scripts/install-local.sh` — `dist/Zonepad.app` → `~/Applications/Zonepad.app` 복사, `~/.local/bin/zonepad` symlink 생성
+- `~/.local/bin/zonepad` 가 symlink 가 아닌 파일 · 폴더로 이미 있으면 아무것도 바꾸지 않고 종료 코드 1 (`--dry-run` 포함) — 그 파일을 직접 옮긴 뒤 다시 실행
 - 실행 중이면 먼저 `zonepad quit`
 - `~/.local/bin`이 PATH에 있어야 `zonepad` 명령 사용 가능
 
@@ -54,7 +56,9 @@
 
 ## 7. CLI
 
-- socket: `$ZONEPAD_SOCKET`, 없으면 `$TMPDIR/zonepad.sock` (실행 중인 앱에 전달)
+- socket: `$ZONEPAD_SOCKET`, 없으면 사용자별 임시 폴더(`getconf DARWIN_USER_TEMP_DIR`)의 `zonepad.sock` — `$TMPDIR` 와 무관해 shell 의 CLI 와 launchd 가 띄운 앱이 같은 경로 사용
+- 앱이 이미 실행 중이면 두 번째 앱은 키 가로채기 · menu bar 항목 · 권한 점검을 시작하기 전에 종료
+- 키 session 중 `zonepad place` 는 animation 없이 즉시 이동 — 미리보기 판은 session 이 계속 사용
 - `zonepad --help`
 - `zonepad app` — menu bar 앱 모드 시작
 - `zonepad place 1.3.12 [--app <이름>]` — 키 입력과 같은 엔진으로 배치 (모니터.프리셋.구역)
@@ -74,11 +78,13 @@
 - 4분할 `12/34`: 1+2 · 1+3 허용, 1+4 거부 / 6분할 `125/346`: 1234 큰 구역
 - `backspace` = 한 단계 뒤로 (구역 → 프리셋 고르기, 프리셋 · 관찰 → prefix 한 번 누른 대기, 대기에서 다시 누르면 취소)
 - `esc` 또는 `modal_timeout_ms` 경과 시 취소
+- `0`(현재 모니터)을 골랐는데 prefix 때 focus 된 창이 없으면 경고음 후 즉시 취소 — 이후 키는 그대로 앱에 전달
 - 평소(session 밖) 방향 focus: `alt+h` 서 · `alt+j` 남 · `alt+k` 북 · `alt+l` 동 (`[focus]` 표로 변경)
 
 ## 9. 설정 `~/.config/zonepad/config.toml`
 
-- 저장 시 자동 반영, 오류 시 직전 설정 유지 + 줄 번호 알림
+- 저장 시 자동 반영(파일 시스템 변경 알림, 주기 조회 없음 — 파일 · `~/.config/zonepad` 가 아직 없으면 가장 가까운 상위 폴더를 감시하다 생기면 반영), 오류 시 직전 설정 유지 + 줄 번호 알림
+- session 중 바뀐 설정(overlay 모양 · animation 포함)은 session 이 끝난 뒤 적용
 - 파일이 있는데 `[focus]` 표가 없으면 방향 focus chord 비활성
 - 기본값은 아래와 같음
 
@@ -124,6 +130,9 @@ grid = ["1 1 2",
 - 격자 검증: 각 번호의 칸이 직사각형, 번호 1–9, 위반 시 그 프리셋만 거부
 - 선택 항목 `cols` · `rows`: 열 · 행 비율 (생략 시 균등)
 - prefix 문법: `modifier+키` chord만
+- prefix · `[focus]` chord 는 `ctrl` · `alt` · `cmd` 중 하나 이상 필요 — `shift+a` 처럼 shift 만 쓰면 일반 입력을 가로채므로 설정 오류(줄 번호)
+- `modal_timeout_ms` 는 1 이상 — 0 이하는 설정 오류(줄 번호)
+- `doctor` 충돌 목록: prefix · `[focus]` 끼리 같은 chord(예: `west` = `east`)도 포함
 
 ## 10. animation 방식
 
