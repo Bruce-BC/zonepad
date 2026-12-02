@@ -1,6 +1,8 @@
 # Builds Zonepad.dmg on every push (spec §16.8 ZP-37). Tags v* also attach the dmg to a GitHub Release.
-# CI has no zonepad-dev identity, so the app is ad-hoc signed: Accessibility must be re-approved after
-# installing a CI build, and a downloaded dmg is quarantined (README: 「CI dmg 설치」).
+# Signing (spec §19.8): with secrets ZONEPAD_CERT_P12 (base64 .p12) + ZONEPAD_CERT_PASSWORD the fixed self-signed
+# identity zonepad-dev is imported into a temporary keychain and signs the app, so Accessibility approval survives
+# updates. Without them the app is ad-hoc signed (re-approve Accessibility after each install).
+# Warning-free install is scripts/install.sh (curl, no quarantine); a browser-downloaded dmg is quarantined (MANUAL 1.1).
 name: build-dmg
 
 on:
@@ -30,11 +32,59 @@ jobs:
       - name: Test
         run: swift test
 
+      - name: Import signing certificate (only when secrets exist)
+        id: cert
+        env:
+          CERT_P12: ${{ secrets.ZONEPAD_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.ZONEPAD_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_P12" ] || [ -z "$CERT_PASSWORD" ]; then
+            echo "no signing secrets: ad-hoc signing"; exit 0
+          fi
+          KC="$RUNNER_TEMP/zonepad-ci.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "::add-mask::$KC_PASS"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          printf '%s' "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/zonepad-dev.p12"
+          security import "$RUNNER_TEMP/zonepad-dev.p12" -k "$KC" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/zonepad-dev.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          echo "keychain=$KC" >> "$GITHUB_OUTPUT"
+          echo "identity=zonepad-dev" >> "$GITHUB_OUTPUT"
+
       - name: Build app
+        env:
+          ZONEPAD_SIGN_IDENTITY: ${{ steps.cert.outputs.identity }}
         run: scripts/build-app.sh
 
       - name: Check bundle
         run: scripts/check-bundle.sh dist/Zonepad.app
+
+      - name: Package zip and checksum
+        id: zip
+        run: |
+          scripts/package-zip.sh dist/Zonepad.app dist
+          echo "path=$(ls dist/Zonepad-*.zip)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(ls dist/Zonepad-*.zip.sha256)" >> "$GITHUB_OUTPUT"
+
+      - name: Installer test
+        run: bash Tests/scripts/install_test.sh
+
+      # spec §18.9 1: the license-free final build is built and checked on every run, never uploaded
+      - name: Build and check the license-free build (not uploaded)
+        run: |
+          mv dist/Zonepad.app dist/Zonepad-licensed.app
+          ZONEPAD_LICENSE_CHECK=off ZONEPAD_SIGN_IDENTITY="${{ steps.cert.outputs.identity }}" scripts/build-app.sh
+          scripts/check-bundle.sh dist/Zonepad.app
+          rm -rf dist/Zonepad.app
+          mv dist/Zonepad-licensed.app dist/Zonepad.app
+
+      - name: Remove temporary keychain
+        if: always() && steps.cert.outputs.keychain != ''
+        run: security delete-keychain "${{ steps.cert.outputs.keychain }}" || true
 
       - name: Build dmg
         id: dmg
@@ -45,7 +95,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Zonepad-dmg-${{ github.sha }}
-          path: ${{ steps.dmg.outputs.path }}
+          path: |
+            ${{ steps.dmg.outputs.path }}
+            ${{ steps.zip.outputs.path }}
+            ${{ steps.zip.outputs.sha }}
           if-no-files-found: error
 
       - name: Attach to release (tags only)
@@ -58,4 +111,9 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --title "Zonepad $GITHUB_REF_NAME" --generate-notes \
                  --notes-file docs/MANUAL.md "${PRE[@]}"
-          gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" --clobber
+          # version-less copies so releases/latest/download/Zonepad.zip works as the installer default
+          cp "${{ steps.zip.outputs.path }}" dist/Zonepad.zip
+          (cd dist && shasum -a 256 Zonepad.zip > Zonepad.zip.sha256)
+          gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" \
+            "${{ steps.zip.outputs.path }}" "${{ steps.zip.outputs.sha }}" \
+            dist/Zonepad.zip dist/Zonepad.zip.sha256 --clobber

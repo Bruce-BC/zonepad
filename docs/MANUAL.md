@@ -10,15 +10,33 @@
 
 ## 1. 설치
 
-### 1.1 dmg (GitHub Release)
+### 1.1 설치 script (권장 — 경고 없음)
 
-1. Release `v0.1.0-prototype` 에서 `Zonepad-0.1.0-<commit>.dmg` 내려받기 — 프로토타입 판 · v1.1 기능 없음
+```sh
+curl -fsSL <install.sh 주소> | bash
+```
+
+- `<install.sh 주소>` = 배포 사이트가 공개하는 `install.sh` 주소 (공개 위치 미정 · 확정되면 이 줄을 갱신)
+- 하는 일: `Zonepad.zip` 을 curl 로 받음 → SHA-256 확인 → `Zonepad.app` 을 `/Applications` (쓸 수 없으면 `~/Applications`) 에 교체 → 실행
+- curl 로 받은 파일은 quarantine 표시가 붙지 않아 Gatekeeper 경고가 없음 · 보안 설정을 건드리지 않음
+- 실패하면 아무것도 바꾸지 않음 · 체크섬이 맞지 않으면 중단
+- 다시 실행 = 업데이트 (실행 중인 Zonepad 는 종료한 뒤 교체)
+- 옵션: `--url <zip 주소>` · `--sha256 <hex>` · `--dest <폴더>` · `--dry-run` (계획만 출력) · `--no-open`
+- 설치 뒤 `Zonepad.app` 실행 → 손쉬운 사용 승인 (2절)
+
+### 1.1.1 dmg (브라우저로 받은 경우 — 경고 있음)
+
+1. GitHub Release 의 `Zonepad-<version>.dmg` 내려받기 (프로토타입 `v0.1.0-prototype`: `Zonepad-0.1.0-<commit>.dmg` · v1.1 기능 없음)
 2. dmg 를 열고 `Zonepad.app` 을 `Applications` 로 끌어 놓기
-3. 처음 한 번 quarantine 해제: `xattr -dr com.apple.quarantine /Applications/Zonepad.app`
-4. `Zonepad.app` 실행 → 손쉬운 사용 승인 (2절)
+3. `Zonepad.app` 실행 → 「열 수 없음」 차단 창이 뜨면 「완료」
+4. 시스템 설정 → 개인정보 보호 및 보안 → 아래쪽 보안 항목의 「그래도 열기」 클릭
+5. 확인 창에서 「그래도 열기」 → 암호 또는 Touch ID 인증
+6. 손쉬운 사용 승인 (2절)
 
-- CI dmg 는 임시(ad-hoc) 서명 · 새 판을 설치할 때마다 손쉬운 사용 재승인 필요
-- push 마다 CI 가 dmg 를 만들어 artifact `Zonepad-dmg-<sha>` 로 올림 (원격 저장소 연결 뒤)
+- 브라우저 · AirDrop · 메시지로 받은 파일은 quarantine 표시가 붙어 이 절차가 필요 · 새 판을 받을 때마다 반복 예상
+- 경고 없이 설치하려면 설치 script (1.1) 사용
+- 임시(ad-hoc) 서명 CI dmg 는 설치할 때마다 손쉬운 사용 재승인 필요 · `zonepad-dev` 인증서 secret 이 설정된 CI 빌드는 승인 유지
+- push 마다 CI 가 dmg · zip · checksum 을 만들어 artifact `Zonepad-dmg-<sha>` 로 올림 (원격 저장소 연결 뒤)
 
 ### 1.2 소스에서 빌드 (권장 — 권한이 빌드 사이에 유지됨 · v1.1 은 이 방법으로만)
 
