@@ -643,7 +643,7 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 
 - 기존 유지: 직접 chord `alt+h/j/k/l` 방향 focus · 번호 + return = 모니터 focus
 - 세션 안 방향 focus: 관찰 화면에서 `h j k l` 과 화살표 = 그 방향 창으로 focus, 세션 유지 · 대상 창이 새 focus 창으로 바뀜 → 이어서 번호 · 프리셋 · 구역으로 그 창 배치 가능
-- 창 hint: 관찰 화면에서 `f` → 보이는 창마다 중앙에 label `1–9`, 이어서 `a–z` (front-to-back 순) · label 키 = 그 창 focus 후 세션 종료 · 없는 label = beep · esc = 관찰 화면으로
+- 창 hint: 관찰 화면에서 `f` → 보이는 창마다 중앙에 label — 키 집합 `[focus_control] labels` (기본 `12345qwertasdfgzxcvb`, 최대 20, front-to-back 순, §17.6) · label 키 = 그 창 focus 후 세션 종료 · 없는 label = beep · esc = 관찰 화면으로
 - 다른 앱 창 focus 는 기존 `FocusEngine` · AX 경로 사용 (`kAXFrontmostAttribute` + raise)
 
 ### 16.5 ZP-34 tab 으로 창(판) 이동
@@ -713,7 +713,7 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 
 ## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
 
-- 상태: 정책 기록 (2026-12-02 사용자 지시) · 구현 미착수 — §17.5 착수 조건 · 결정 항목 확인 후
+- 상태: 방식 확정 (2026-12-02 「추천으로 진행」) · v1.1 Task 4 뒤 Task 5 로 구현
 - 위치: 0단계, prefix(관찰) 전 — 「어느 창을 옮길지」 를 마우스 없이 고르는 단계 (개발 목적: 키보드만으로 모든 tiling)
 - §15 오버뷰와 차이: §15 는 Spaces bar(데스크탑) 선택, §17 은 Mission Control 안의 창 선택
 
@@ -724,53 +724,47 @@ grid = ["1 1 2",             # 같은 번호가 차지한 칸 전체가 그 구�
 - 키를 누르면 Mission Control 이 닫히고 그 창이 가장 위 layer 로 올라오며 focus
 - 이어서 매핑(배치) 단계로 넘어가는 전 단계
 
-### 17.2 흐름 [제안]
+### 17.2 확정 방식 (2026-12-02 사용자 「추천으로 진행」)
+
+- Mission Control 을 쓰지 않음 — zonepad 가 직접 창 격자 화면(이하 「창 선택 화면」)을 그림 · macOS 내부 배치에 의존하지 않아 macOS 27 변경과 무관
+- Mission Control 경로(§17.4 구판 표)는 폐기 · §15 오버뷰와도 독립
 
 ```
-대기 ──focus-control 키──▶ Mission Control 열기 ──▶ 창 썸네일마다 label (20개 키)
-                                                  │ label 키
-                                                  ▼
-                         Mission Control 닫힘 · 그 창 raise + focus
-                                                  ▼
-                         모니터 번호 화면 (§16.2) ──▶ 번호 → 프리셋 → 구역
+대기 ──alt+`──▶ 창 선택 화면 (모든 모니터, 각 모니터에 그 모니터의 창 카드 격자)
+                       │ label 키 (12345qwertasdfgzxcvb, 한영 무관)
+                       ▼
+          창 선택 화면 닫힘 · 그 창 raise + focus (다른 앱이면 활성화)
+                       ▼
+          모니터 번호 화면 (§16.2) ──▶ 번호 → 프리셋 → 구역
 ```
 
-- label 순서: 모니터 번호 순 → 각 모니터 안에서 위 → 아래, 왼쪽 → 오른쪽 · 키 순서는 위 20개 그대로 (숫자 줄 → q 줄 → a 줄 → z 줄)
-- 21번째 창부터 label 없음 (2글자 label 은 결정 필요)
-- 키 판정: 물리 키 코드 (`PhysicalKey`) — 한글 입력 상태에서도 같은 키 · v1 키 계층 재사용
-- label 키만 삼키고 그 외 키(방향키 등)는 Mission Control 로 통과 · esc = Mission Control 닫고 종료 (§16.10 「첫 단계 esc = 종료」)
-- 창 선택 후 자동으로 모니터 번호 화면 진입 · 이후 esc = §16.10 규칙 · 「focus 만 하고 끝」 이 필요하면 모니터 번호 화면에서 esc
-- 표현: label 은 §16.6a 규칙 (얇은 회색 테두리 · `label_alpha`) · 썸네일 중앙 위 badge
+### 17.3 창 선택 화면 규칙
 
-### 17.3 키 설정 [제안 · 결정 필요]
+- 단축키: 설정 `[focus_control] prefix` 기본 `alt+grave` (alt+`) · `labels` 기본 `"12345qwertasdfgzxcvb"` (중복 없는 1–20 키, 잘못된 값 = ConfigError)
+- 대상 창: 현재 Space 에 보이는 일반 창 (layer 0, zonepad 자신 제외, 최소화 창 제외) · 모든 모니터
+- label 순서: 모니터 번호 순 → 각 모니터 안에서 창의 현재 위치 위 → 아래, 왼쪽 → 오른쪽 · 키는 `labels` 순서 · 21번째 창부터 label 없음 (카드는 표시하되 흐리게)
+- 카드 배치: 각 모니터 usable 영역에 그 모니터의 창 수에 맞는 격자 (열 = ceil(sqrt(n)), 행 = ceil(n / 열)) · 카드 간격 16 pt · 카드 비율은 창 비율 유지
+- 카드 내용: 앱 아이콘 (64 pt) + 창 제목 (한 줄, 넘치면 말줄임) · 배경 = 반투명 어두운 판 · label badge 는 카드 중앙 위, §16.6a 규칙 (얇은 회색 테두리 · `label_alpha`)
+- 창 미리보기: 화면 기록 권한이 이미 허용돼 있으면 (`CGPreflightScreenCaptureAccess()` true) 카드 배경에 창 미리보기 · 권한 요청 대화상자는 띄우지 않음 · 권한 없으면 아이콘 + 제목만
+- 배경: 모든 모니터 dim (`overlay.dim`) · 등장 · 퇴장 fade 60 ms (§16.2) · 카드는 창의 실제 위치에서 격자 자리로 spring (animation `none` · 동작 줄이기면 즉시)
+- 키: label 키 = 그 창 선택 · esc = 닫고 종료 (첫 단계) · 그 외 키 = beep · 무입력 `modal_timeout_ms` 뒤 종료
+- 선택 뒤: 그 창을 대상으로 모니터 번호 화면 진입 (§16.2) — 대상 창은 선택한 창으로 고정 · 이후 §16.10 esc 규칙 (모니터 번호 화면 esc = 종료, 이때 focus 는 유지)
 
-- 설정 `[focus_control] prefix` · `labels = "12345qwertasdfgzxcvb"` (변경 가능)
-- 기본 prefix 후보: ① `alt+grave` (alt+`) — 현재 prefix `alt+tab` 옆, 충돌 낮음 ② Mission Control 이 열린 사실 감지 (F3 · trackpad · `ctrl+↑` 어느 쪽으로 열어도 label) ③ 둘 다
-- 추천: ③ — 키로 열면 zonepad 가 Mission Control 을 열고, 다른 방법으로 열려도 label 표시
+### 17.4 구현 메모
 
-### 17.4 구현 경로 후보 [제안 · 전부 미검증]
-
-| 필요한 것 | 후보 경로 | 위험 |
-|---|---|---|
-| Mission Control 열기 | `/System/Applications/Mission Control.app` 실행 (공개) | 열림 완료 시점 감지 필요 |
-| 창 썸네일 위치 · 대응 창 | Dock 의 Accessibility tree 의 Mission Control 항목 (§15.4 와 같은 경로) | 썸네일이 AX 로 노출되는지 macOS 26.6.1 미확인 · macOS 27 에서 Mission Control 이 Dock 밖으로 옮겨진다는 보고 |
-| 창 선택 · 닫기 | 썸네일 항목에 AX press → Mission Control 이 닫히며 그 창 활성 · 이어서 AX raise + `kAXFrontmostAttribute` | press 가 지원되는지 미확인 |
-| label 표시 | Mission Control 위 overlay (§15.4 와 같은 창 level 문제) | 필요한 창 level 미확인 |
-| 키 입력 | v1 event tap | Mission Control 중 키 수신 보고만 있음 |
-
-- 대안 A (Mission Control 경로가 안 될 때): zonepad 자체 화면 — 현재 Space 의 창 위치에 그대로 label (§16.4 창 hint 와 같은 방식, 추가 권한 없음)
-- 대안 B: zonepad 자체 썸네일 격자 — 화면 기록 권한 필요 (권한 추가는 사용자 결정)
-- 반목표 유지: SIP 해제 · Dock 에 code 주입 금지
+- 창 목록: `CGWindowListCopyWindowInfo` (onScreenOnly · excludeDesktopElements) + AX 로 같은 창 찾아 raise · focus (기존 `FocusEngine` · `SystemAccessibility` 경로)
+- 아이콘: `NSRunningApplication(processIdentifier:).icon`
+- 미리보기: `SCScreenshotManager` (ScreenCaptureKit, macOS 14+) — 권한이 있을 때만 호출
+- Core: label 배정 · 격자 계산 · 키 흐름 (stage `.choosingWindow`) 은 Core 순수 함수 · 시험
+- Kit: 창 목록 · 아이콘 · 미리보기 · overlay scene `.windowPicker`
 
 ### 17.5 착수 조건
 
-1. 사용자 결정: 착수 시점 (지금 / v1.1 인수 뒤) · 기본 prefix (§17.3) · 21개 이상 창 처리
-2. 버리는 시험 (spike) 으로 §17.4 경로를 macOS 26.6.1 에서 확인 — zonepad 앱의 진단 명령으로 Dock AX tree 조회 (터미널에는 권한 없음) · Mission Control 을 실제로 여는 시험이라 사용자 화면에 보임
-3. 경로 실패 시 대안 A 로 진행 (§16.4 와 key 집합만 통일)
+- v1.1 Task 4 완료 뒤 Task 5 로 착수 · 별도 spike 불필요 (공개 API 만 사용)
 
 ### 17.6 §16.4 창 hint 와의 관계
 
-- §16.4 (`f` → 창 hint) 는 label `1–9 a–z` · 이 절의 label 은 20개 키 → 같은 집합으로 통일할지 결정 필요 · 추천: 통일 (`12345qwertasdfgzxcvb`, 손이 왼쪽 키보드에 머무름)
+- 확정: §16.4 창 hint label 도 `[focus_control] labels` (기본 `12345qwertasdfgzxcvb`) 사용 · 최대 20개 (Task 3 에서 반영)
 
 ### 17.7 완료 기준 (예약)
 
