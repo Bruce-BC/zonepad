@@ -99,6 +99,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             let alert = NSAlert()
             alert.messageText = "Start at Login could not be changed"
             alert.informativeText = message
+            NSApp.activate()  // an accessory app's alert would otherwise open behind the frontmost app
             alert.runModal()
         }
     }

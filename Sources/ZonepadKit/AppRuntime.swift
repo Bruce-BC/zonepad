@@ -24,9 +24,16 @@ public enum AppRuntime {
     }
 }
 
-private final class SendableBox<T>: @unchecked Sendable {
-    let value: T
+/// Lets the socket thread reach the controller without keeping it alive.
+private final class WeakBox<T: AnyObject>: @unchecked Sendable {
+    weak var value: T?
     init(_ value: T) { self.value = value }
+}
+
+/// What the tap thread last told main about the permission and Secure Input.
+private struct PermissionState: Equatable {
+    var trusted: Bool
+    var secureInput: Bool
 }
 
 /// Wires Config → Service → Session → Tap + SocketListener + MenuBar.
@@ -43,14 +50,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var session: SessionController!
     private var tap: EventTapController!
     private var listener: SocketListener?
+    /// Main thread; nil until launch has wired the service (requests wait on main until then).
+    private var commands: CommandHandler?
     private var menu: MenuBarController!
     /// Mode and duration the current window mover was built with (main thread).
     private var animationSetting: (mode: AnimationMode, durationMs: Int)?
     // tap thread only
     private var permissionTimer: Timer?
     private var tickTimer: Timer?
+    private var permissionPosts = ChangeFilter<PermissionState>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // a second instance quits before it prompts, takes the keyboard, adds a status item or starts timers
+        guard startSocket() else { return }
         // normal first-launch UX: macOS shows its own Accessibility prompt once if not yet trusted
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
 
@@ -67,8 +79,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                                     clock: MonotonicClock.now, configuration: config)
         session.schedule = { DispatchQueue.main.async(execute: $0) }
         session.plate = plate
-        // runs on main whenever a configuration takes effect, which the session allows only while idle
-        session.configurationApplied = { [weak self] c in self?.applyAnimation(c) }
+        // runs on main whenever a configuration takes effect, which the session allows only while idle:
+        // the window mover and the overlay's look (dim, label white, delay) never change mid-session
+        session.configurationApplied = { [weak self] c in
+            self?.applyAnimation(c)
+            self?.overlay.configuration = c
+        }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
         tap = EventTapController { [weak self] event in  // tap thread
             guard let self else { return false }
@@ -85,7 +101,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu = MenuBarController(onReload: { [weak self] in self?.store.reload() },
                                  onOpenConfig: { [weak self] in self?.openConfig() },
                                  onQuit: { NSApp.terminate(nil) })
-        startSocket()
+        commands = makeCommandHandler()
         store.startWatching()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -123,6 +139,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             rescheduleTick()
         }
         let secure = IsSecureEventInputEnabled()
+        // idle: no main-thread wakeup unless something the menu shows has changed
+        guard permissionPosts.changed(PermissionState(trusted: trusted, secureInput: secure)) else { return }
         DispatchQueue.main.async { [weak self] in self?.refreshMenu(trusted: trusted, secureInput: secure) }
     }
 
@@ -143,10 +161,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: - configuration (§5.8)
 
     private func configurationChanged(_ result: Result<ZonepadConfiguration, ConfigError>) {
-        if case .success(let c) = result {
-            if let session, let tap { tap.perform { session.updateConfiguration(c) } }
-            overlay?.configuration = c
-        }
+        // the session applies it when idle and hands it back through `configurationApplied` (mover, overlay)
+        if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
     }
 
@@ -179,14 +195,13 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: - CLI socket (§5.9)
 
-    private func startSocket() {
-        let handler = CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
-                                     doctor: { [weak self] in self?.doctorResponse() ?? Self.gone },
-                                     quit: { DispatchQueue.main.async { NSApp.terminate(nil) } })
-        let box = SendableBox(handler)
+    /// Starts the CLI socket before anything else. false = another instance owns it: this one terminates.
+    /// Requests are answered on main once launch has set `commands`.
+    private func startSocket() -> Bool {
+        let box = WeakBox(self)
         let path = SocketTransport.defaultPath()
         let l = SocketListener(path: path) { request in
-            DispatchQueue.main.sync { box.value.handle(request) }
+            DispatchQueue.main.sync { box.value?.commands?.handle(request) ?? Self.gone }
         }
         do {
             try l.start()
@@ -195,10 +210,17 @@ final class AppController: NSObject, NSApplicationDelegate {
             if case .io(let m) = error, m == "already running" {
                 FileHandle.standardError.write(Data("zonepad: another instance is running (\(path))\n".utf8))
                 DispatchQueue.main.async { NSApp.terminate(nil) }
-            } else {
-                FileHandle.standardError.write(Data("zonepad: CLI socket unavailable: \(error)\n".utf8))
+                return false
             }
+            FileHandle.standardError.write(Data("zonepad: CLI socket unavailable: \(error)\n".utf8))
         }
+        return true
+    }
+
+    private func makeCommandHandler() -> CommandHandler {
+        CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
+                       doctor: { [weak self] in self?.doctorResponse() ?? Self.gone },
+                       quit: { DispatchQueue.main.async { NSApp.terminate(nil) } })
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")

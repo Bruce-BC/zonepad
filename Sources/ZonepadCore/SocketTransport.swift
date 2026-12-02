@@ -8,9 +8,23 @@ public enum SocketError: Error, Equatable {
 }
 
 public enum SocketTransport {
+    /// `$ZONEPAD_SOCKET`, else `zonepad.sock` in the per-user Darwin temp directory. `$TMPDIR` is not used:
+    /// a CLI started from a shell and the app started by launchd must agree on the path.
     public static func defaultPath(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
         if let p = environment["ZONEPAD_SOCKET"], !p.isEmpty { return p }
-        return NSTemporaryDirectory() + "zonepad.sock"
+        return userTempDirectory() + "zonepad.sock"
+    }
+
+    /// `confstr(_CS_DARWIN_USER_TEMP_DIR)` (the same directory for every process of this user), with a trailing
+    /// slash; `NSTemporaryDirectory()` only if confstr fails.
+    public static func userTempDirectory() -> String {
+        let size = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
+        guard size > 0 else { return NSTemporaryDirectory() }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, size) > 0 else { return NSTemporaryDirectory() }
+        let dir = String(cString: buffer)
+        guard !dir.isEmpty else { return NSTemporaryDirectory() }
+        return dir.hasSuffix("/") ? dir : dir + "/"
     }
 
     static func makeAddress(_ path: String) throws(SocketError) -> sockaddr_un {

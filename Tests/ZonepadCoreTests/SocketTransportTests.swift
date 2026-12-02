@@ -88,4 +88,22 @@ final class SocketTransportTests: XCTestCase {
         XCTAssertEqual(SocketTransport.defaultPath(environment: ["ZONEPAD_SOCKET": "/x/y.sock"]), "/x/y.sock")
         XCTAssertTrue(SocketTransport.defaultPath(environment: [:]).hasSuffix("zonepad.sock"))
     }
+
+    /// Client and app agree on the path whatever `$TMPDIR` each was started with (shell, launchd, sandbox).
+    func testDefaultPathUsesPerUserTempDirNotTMPDIR() throws {
+        let getconf = Process()
+        getconf.executableURL = URL(fileURLWithPath: "/usr/bin/getconf")
+        getconf.arguments = ["DARWIN_USER_TEMP_DIR"]
+        let pipe = Pipe()
+        getconf.standardOutput = pipe
+        try getconf.run(); getconf.waitUntilExit()
+        var dir = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertFalse(dir.isEmpty)
+        if !dir.hasSuffix("/") { dir += "/" }
+        XCTAssertEqual(SocketTransport.userTempDirectory(), dir)
+        XCTAssertEqual(SocketTransport.defaultPath(environment: ["TMPDIR": "/elsewhere/"]), dir + "zonepad.sock")
+        XCTAssertEqual(SocketTransport.defaultPath(environment: ["ZONEPAD_SOCKET": ""]), dir + "zonepad.sock",
+                       "an empty override is ignored")
+    }
 }
