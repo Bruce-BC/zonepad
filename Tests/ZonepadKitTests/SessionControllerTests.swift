@@ -310,4 +310,23 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(a - b), 2, "event timestamps share the DispatchTime uptime base")
         XCTAssertLessThanOrEqual(abs(MonotonicClock.now() - b), 2)
     }
+
+    func testTimestampUnitSelfCalibrates() {
+        // Apple silicon: 1e9 ticks at 24 MHz = 41.67 s = 41_666_666_666 ns
+        let machNow: UInt64 = 1_000_000_000, nanosNow: UInt64 = 41_666_666_666
+        XCTAssertEqual(MonotonicClock.timestampUnit(eventTimestamp: 999_990_000, machNow: machNow, nanosNow: nanosNow),
+                       .machTicks)
+        XCTAssertEqual(MonotonicClock.timestampUnit(eventTimestamp: 41_666_600_000, machNow: machNow, nanosNow: nanosNow),
+                       .nanoseconds)
+        // an event slightly in the future of both samples still resolves
+        XCTAssertEqual(MonotonicClock.timestampUnit(eventTimestamp: 41_666_700_000, machNow: machNow, nanosNow: nanosNow),
+                       .nanoseconds)
+        XCTAssertEqual(MonotonicClock.millis(eventTimestamp: 41_666_000_000, unit: .nanoseconds), 41_666)
+        XCTAssertEqual(MonotonicClock.millis(eventTimestamp: 24_000_000, unit: .machTicks),
+                       MonotonicClock.millis(fromMachTime: 24_000_000))
+        // both bases convert to the same "now" in ms
+        let m = mach_absolute_time(), n = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        XCTAssertLessThanOrEqual(abs(MonotonicClock.millis(eventTimestamp: m, unit: .machTicks)
+                                     - MonotonicClock.millis(eventTimestamp: n, unit: .nanoseconds)), 2)
+    }
 }

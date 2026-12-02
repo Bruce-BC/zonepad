@@ -17,6 +17,24 @@ public enum MonotonicClock {
         millis(fromMachTime: t, numer: timebase.numer, denom: timebase.denom)
     }
 
+    /// Unit of `CGEvent.timestamp`: documented as nanoseconds since startup, reported as mach ticks on Apple silicon.
+    public enum TimestampUnit: Equatable, Sendable { case machTicks, nanoseconds }
+
+    /// Picks the base the event timestamp is closer to (both "now" values sampled at conversion time).
+    public static func timestampUnit(eventTimestamp t: UInt64, machNow: UInt64, nanosNow: UInt64) -> TimestampUnit {
+        let toMach = t > machNow ? t - machNow : machNow - t
+        let toNanos = t > nanosNow ? t - nanosNow : nanosNow - t
+        return toMach <= toNanos ? .machTicks : .nanoseconds
+    }
+
+    /// Event timestamp → ms on the `now()` base (CLOCK_UPTIME_RAW is mach time in nanoseconds).
+    public static func millis(eventTimestamp t: UInt64, unit: TimestampUnit) -> Millis {
+        switch unit {
+        case .machTicks: return millis(fromMachTime: t)
+        case .nanoseconds: return Int(t / 1_000_000)
+        }
+    }
+
     /// ticks × numer / denom = nanoseconds.
     public static func millis(fromMachTime t: UInt64, numer: UInt32, denom: UInt32) -> Millis {
         guard denom != 0 else { return Int(t / 1_000_000) }
@@ -36,6 +54,8 @@ public final class EventTapController {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var thread: TapThread?
+    /// Decided on the first event and cached (tap thread only).
+    private var timestampUnit: MonotonicClock.TimestampUnit?
 
     public init(handler: @escaping (InputEvent) -> Bool) { self.handler = handler }
 
@@ -109,13 +129,21 @@ public final class EventTapController {
             onDisabled?()
             return Unmanaged.passUnretained(event)
         default:
-            let time = event.timestamp == 0 ? MonotonicClock.now() : MonotonicClock.millis(fromMachTime: event.timestamp)
+            let time = eventTime(event.timestamp)
             guard let input = Self.inputEvent(
                 type: type, keyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags,
                 autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat), at: time)
             else { return Unmanaged.passUnretained(event) }
             return handler(input) ? nil : Unmanaged.passUnretained(event)
         }
+    }
+
+    private func eventTime(_ t: UInt64) -> Millis {
+        guard t != 0 else { return MonotonicClock.now() }
+        let unit = timestampUnit ?? MonotonicClock.timestampUnit(
+            eventTimestamp: t, machNow: mach_absolute_time(), nanosNow: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+        timestampUnit = unit
+        return MonotonicClock.millis(eventTimestamp: t, unit: unit)
     }
 
     /// keyDown/keyUp → `InputEvent` by keycode; modifiers from the device-independent bits only.
