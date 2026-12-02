@@ -23,4 +23,13 @@ final class LabelOutlineTests: XCTestCase {
         let color = (a[.strokeColor] as? NSColor)?.usingColorSpace(.deviceRGB)
         XCTAssertEqual(Double(color?.alphaComponent ?? 0), 0.75 * 0.3, accuracy: 1e-6)
     }
+
+    func testTabKeycapStraddlesTheRecentTileBottomEdge() {
+        let tile = CGRect(x: 100, y: 200, width: 120, height: 120)
+        let cap = RecentTileStyle.keycapRect(under: tile, tile: 120)
+        XCTAssertEqual(cap.midX, tile.midX, accuracy: 1e-9)
+        XCTAssertEqual(cap.midY, tile.maxY, accuracy: 1e-9)  // half inside, half below
+        XCTAssertLessThan(cap.width, tile.width)
+        XCTAssertEqual(RecentTileStyle.keycapText, "⇥ tab")
+    }
 }

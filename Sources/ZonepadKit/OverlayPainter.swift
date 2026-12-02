@@ -40,6 +40,17 @@ enum LabelOutline {
     }
 }
 
+/// Recent-preset tile look (§16.9 ZP-38): rounded soft highlight and a `⇥ tab` keycap on its bottom edge.
+enum RecentTileStyle {
+    static let cornerRatio = 0.08
+    static let keycapText = "⇥ tab"
+    /// Capsule centred on the tile's bottom edge (half inside, half below), 0.46 × 0.17 of the tile.
+    static func keycapRect(under t: CGRect, tile: Double) -> CGRect {
+        let w = tile * 0.46, h = tile * 0.17
+        return CGRect(x: t.midX - w / 2, y: t.maxY - h / 2, width: w, height: h)
+    }
+}
+
 /// Draws labels, zone borders and the preset card into the content layer (flipped, display-local).
 final class OverlayPainter: NSObject, CALayerDelegate {
     private var scene: OverlayScene?
@@ -135,12 +146,12 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     }
 
     /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display. The `recent`
-    /// tile (§16.9: what tab picks) gets a lighter background, a 2 pt solid border in the label white and `(tab)`
+    /// tile (§16.9: what tab picks) gets a soft rounded highlight and a `⇥ tab` keycap on its bottom edge
     /// centred in the gap just under it, inside the card.
     private func drawPresetCard(_ presets: [PresetKey: PresetGrid], recent: PresetKey?) {
         let side = min(bounds.width, bounds.height) * 0.45
         let pad = side * 0.04, tile = (side - pad * 4) / 3
-        // one extra pad at the bottom keeps a bottom-row `(tab)` inside the card
+        // one extra pad at the bottom keeps a bottom-row keycap inside the card
         let card = CGRect(x: bounds.midX - side / 2, y: bounds.midY - (side + pad) / 2, width: side, height: side + pad)
         NSColor(white: 0, alpha: style.cardAlpha).setFill()
         NSBezierPath(roundedRect: card, xRadius: 18, yRadius: 18).fill()
@@ -149,10 +160,14 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                            y: card.minY + pad + Double(i / 3) * (tile + pad), width: tile, height: tile)
             let mini = t.insetBy(dx: tile * 0.08, dy: tile * 0.14)
             if key == recent, presets[key] != nil {
-                NSColor(white: 1, alpha: 0.12).setFill()
-                NSBezierPath(rect: t).fill()
-                stroke(t, color: NSColor(white: style.labelWhite, alpha: 1), width: 2 * style.borderScale)
-                label("(tab)", in: CGRect(x: t.minX, y: t.maxY, width: t.width, height: pad), size: tile * 0.14)
+                // soft highlight: rounded tile, faint fill, thin translucent border (no hard white square)
+                let r = tile * RecentTileStyle.cornerRatio
+                NSColor(white: 1, alpha: 0.10).setFill()
+                NSBezierPath(roundedRect: t, xRadius: r, yRadius: r).fill()
+                let border = NSBezierPath(roundedRect: t.insetBy(dx: 0.75, dy: 0.75), xRadius: r, yRadius: r)
+                border.lineWidth = 1.5 * style.borderScale
+                NSColor(white: style.labelWhite, alpha: 0.55 * style.labelAlpha).setStroke()
+                border.stroke()
             }
             if let grid = presets[key] {
                 let usable = Rect(x: mini.minX, y: mini.minY, width: mini.width, height: mini.height)
@@ -166,7 +181,20 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             } else {
                 label(key.rawValue, in: t, size: tile * 0.32, alpha: 0.3)
             }
+            if key == recent, presets[key] != nil { drawTabKeycap(under: t, tile: tile) }
         }
+    }
+
+    /// §16.9 ZP-38: a small macOS-style keycap `⇥ tab` straddling the bottom edge of the recent tile.
+    private func drawTabKeycap(under t: CGRect, tile: Double) {
+        let cap = RecentTileStyle.keycapRect(under: t, tile: tile)
+        let pill = NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2)
+        NSColor(white: 0.10, alpha: 0.92 * style.labelAlpha).setFill()
+        pill.fill()
+        pill.lineWidth = 0.75 * style.borderScale
+        NSColor(white: style.labelWhite, alpha: 0.45 * style.labelAlpha).setStroke()
+        pill.stroke()
+        label(RecentTileStyle.keycapText, in: cap, size: cap.height * 0.56)
     }
 }
 
