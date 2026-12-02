@@ -892,7 +892,7 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 
 - 증상: 브라우저의 YouTube 전체 화면 창을 다른 모니터 4분할 구역으로 매핑하면 창이 구역에 정확히 맞지 않음 [사용자]
 - 현재 동작 (§16.15, 설치본 `4dbcd4c`): `AXFullScreen = false` → 0.35 초 뒤부터 0.1 초 간격으로 읽어 전체 화면이 아니고 창 크기가 3번 연속 같으면 (≈ 0.55 초) 한 번 `setFrame` (size → position → size) · 배치 뒤 다시 읽어 확인하는 단계 없음 [코드 확인 `PlacementService.swift` `awaitWindowedThenPlace` · `SystemAccessibility.swift` `setFrame`]
-- 원인 가설 (기기 기록 전, 단정 안 함):
+- 원인 가설 (기기 기록 전, 단정 안 함) — 2026-12-02 Brave trace 로 Chromium 배치 어긋남 확인, 수정은 §16.21 ZP-58 로 통합:
   - H1 브라우저 (Chromium 계열 · Safari) 가 전체 화면 해제 뒤 이전 창 크기 복원을 늦게 적용 → zonepad 의 `setFrame` 뒤에 덮어씀 · 3번 연속 같음 판정이 복원 전 중간 크기에서 성립할 수 있음
   - H2 전체 화면 Space → 원래 desktop Space 전환 animation (≈ 0.5–1 초) 중의 위치 · 크기 변경이 무시되거나 원래 모니터 안으로 잘림
   - H3 앱의 최소 창 크기가 구역보다 커서 크기가 잘리고, 위치는 크기 변경 전 기준으로 남음
@@ -949,6 +949,44 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 - Core: 격자 `["123","qwe"]` → 구역 번호 1–6 · 칸 위치 · `1+w` = 왼쪽 2열 · `2+e` = 오른쪽 2열 · `1+e` 전체 · `4` 와 `q` 를 같이 쓴 격자 오류 + 줄 번호 · 주소 파싱 `2.q.1w` = `2.q.15` · 출력 `2.q.12qw` · 구역 화면에서 `q` keyDown = 구역 4 · 프리셋 `q` keyUp 무시 · 4분할 숫자 키 그대로 · 6분할 즐겨찾기 경고
 - Kit: 구역 scene label 이 `1 2 3 q w e` · tab · 화살표 커서 순서
 - 실기: `alt+tab` → 모니터 번호 → `q` → `1` 누른 채 `w` → 떼기 = 왼쪽 2/3 배치를 사용자 확인
+
+### 16.21 ZP-58 Chromium 계열 (ego lite · Brave) 배치 어긋남 (2026-12-02 사용자 버그 보고)
+
+- 증상: ego lite 에서 단축키로 매핑하면 구역에 맞게 배치되지 않음 · 반복 발생 [사용자]
+- 근거 — placement trace (`~/Library/Logs/Zonepad/placement.log`, 설치본 `9d8baa7`–`353005b`, 22:55–22:57, 사용자 시험 직후) [기록 확인]:
+  - 분모: 배치 8건 (Brave Browser 6 · Ghostty 2) · ego lite (pid 7699 실행 중) 기록 0건
+  - Ghostty 2/2 목표 frame 그대로 (±0 px)
+  - Brave 1/6 만 근접 (높이 1082 → 1050, 화면 높이 한도) · 5/6 어긋남:
+    - 크기만 무시 (위치만 적용): `1.3.1` 목표 959×524 → 1726×1050 그대로 · `2.3.1` 863×541 → 1726×1050 (0.5 초에 y=-475 를 거쳐 y=33)
+    - 아무것도 적용 안 됨: `2.3.1` 재시도 → 그대로
+    - 위치만 무시 (크기만 적용): `1.3.2` 목표 x=859,y=-1049 → x=62,y=195 (958×524 는 적용)
+    - 둘 다 어긋남 + 높이 잘림: `1.3.24` 목표 859,-1049,958×1048 → 442,-780,958×780
+  - 공통: Chromium 앱만 · 다른 모니터로 가는 이동에서 주로 · zonepad 는 `setFrame` (size → position → size) 를 한 번 보내고 다시 확인하지 않음
+- 원인 판정 [추정 — 아래 진단으로 확정]:
+  - C1 Chromium 은 AX 크기 · 위치 요청을 비동기로 처리 → 연속 3번 요청이 합쳐지거나, 앞 요청이 끝나기 전 창 위치 기준으로 뒤 요청을 잘라 적용
+  - C2 `AXEnhancedUserInterface` 켜짐: 보조 기술 · agent 도구가 앱에 이 값을 켜면 Chromium 이 창 크기 변경을 animation · 지연 처리 → AX 크기 · 위치 요청이 무시되거나 일부만 적용 (Rectangle 등 창 관리 도구가 알려 둔 증상) · ego lite 는 agent 용 브라우저라 켜져 있을 가능성이 큼
+  - C3 다른 모니터로 갈 때 크기를 먼저 바꾸면 지금 모니터 안으로 크기 · 위치가 잘림 (`958×780` 높이 잘림)
+  - C4 ego lite 기록 0건 → 대상 창을 잡지 못해 배치 단계에 들어가지 못했을 가능성 (AXFocusedWindow 없음 · AX 요청 시간 초과) 또는 다른 창이 대상이 됨
+- 진단 (수정 전, 같은 과제 Step 0):
+  - trace 에 `capture` 줄 추가: 세션 대상 포착 성공 · 실패 (앱 이름 · pid · 실패 이유: 창 없음 · 시간 초과 · 크기 변경 불가) — ego lite 0건의 이유 확인
+  - trace `start` 에 `enhancedUI=yes|no|n/a` (앱 element 의 `AXEnhancedUserInterface`) · `setFrame` 의 각 단계 (size · position · size) 직후 읽은 frame
+  - `zonepad debug window` (앱 안에서 실행, 손쉬운 사용 권한 사용): focus 된 창의 앱 이름 · pid · AXFocusedWindow 유무 · 크기 · 위치 settable · `AXEnhancedUserInterface` 값 출력 · 창 제목 미기록
+- 수정 [제안 — 진단 결과로 적용 범위 확정]:
+  1. Enhanced UI 우회 (C2): 배치 직전 앱 element 의 `AXEnhancedUserInterface` 가 true 면 false 로 바꾸고 frame 적용 → 원래 값 (true) 으로 되돌림 · 되돌리기는 배치 · 보정이 끝난 뒤 · 실패해도 되돌림 보장
+  2. 순서 (C3): 다른 모니터로 가면 position (목표 모니터 안 목표 원점) → size → position · 같은 모니터 안이면 size → position → size (지금 그대로)
+  3. 확인 · 보정 (C1, §16.19 수정 방향 2 를 앞당겨 모든 배치에 적용): 배치 0.15 · 0.4 · 0.8 초 뒤 읽어 목표와 2 px 넘게 다르면 다시 적용 · 최대 3회 · 끝까지 다르면 trace `gave-up` + 경고음 없음 (창은 그대로)
+  4. 대상 포착 (C4): AXFocusedWindow 가 없으면 `AXMainWindow` → 앱의 맨 앞 표준 창 순서로 대체 · 그래도 없으면 경고음 + trace `capture failed`
+  5. ghost 미리보기 animation 이 끝날 때 한 번에 보내던 frame 적용도 같은 경로 (1–3) 사용
+- 범위: 모든 앱에 같은 경로 (앱 이름으로 분기하지 않음) — 비용: 정상 앱은 확인 1–2회 읽기만 추가
+- 시험 (fake 창 · 시계):
+  - 크기 요청을 무시하고 위치만 적용하는 창 → 보정으로 목표
+  - 위치를 무시하는 창 · 둘 다 늦게 적용하는 창 (0.3 초 지연) → 목표
+  - enhanced UI 켜진 앱 → 배치 동안 false · 끝나면 true 복원 · 배치 실패해도 복원
+  - 다른 모니터 이동 순서 position → size → position · 같은 모니터 size → position → size
+  - 3회 보정 뒤에도 다르면 멈춤 · `gave-up` 기록
+  - AXFocusedWindow 없음 → AXMainWindow 대체 · 둘 다 없음 → beep + `capture failed`
+  - Ghostty 처럼 바로 적용되는 창 → 보정 없음 (setFrame 1회)
+- 실기: ego lite · Brave · Chrome 에서 모니터 3개 사이 `1.3.1` · `1.3.24` · `2.3.12` 각 3회 → 목표 ±1 px 9/9 · trace 로 판정 · ZP-48 (§16.19, YouTube 전체 화면) 도 같은 Chromium 경로라 함께 재확인
 
 ## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
 
