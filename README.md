@@ -58,7 +58,7 @@
 
 - socket: `$ZONEPAD_SOCKET`, 없으면 사용자별 임시 폴더(`getconf DARWIN_USER_TEMP_DIR`)의 `zonepad.sock` — `$TMPDIR` 와 무관해 shell 의 CLI 와 launchd 가 띄운 앱이 같은 경로 사용
 - 앱이 이미 실행 중이면 두 번째 앱은 키 가로채기 · menu bar 항목 · 권한 점검을 시작하기 전에 종료
-- 키 session 중 `zonepad place` 는 animation 없이 즉시 이동 — 미리보기 판은 session 이 계속 사용
+- 키 session 중 `zonepad place` 는 animation 방식(`ghost` · `live` · `none`)과 무관하게 즉시 이동 — 미리보기 판은 session 이 계속 사용
 - `zonepad --help`
 - `zonepad app` — menu bar 앱 모드 시작
 - `zonepad place 1.3.12 [--app <이름>]` — 키 입력과 같은 엔진으로 배치 (모니터.프리셋.구역)
@@ -84,6 +84,8 @@
 ## 9. 설정 `~/.config/zonepad/config.toml`
 
 - 저장 시 자동 반영(파일 시스템 변경 알림, 주기 조회 없음 — 파일 · `~/.config/zonepad` 가 아직 없으면 가장 가까운 상위 폴더를 감시하다 생기면 반영), 오류 시 직전 설정 유지 + 줄 번호 알림
+- `~/.config` 가 없으면 `~` 를 감시하다 `~/.config` · `~/.config/zonepad` · `config.toml` 이 생기는 대로 따라감
+- 제자리 저장은 마지막 쓰기 뒤 약 75 ms 기다렸다 읽음(반쯤 쓴 파일 미적용) · symlink 대상 변경(`ln -sf`) · 상위 폴더 이름 변경도 감지
 - session 중 바뀐 설정(overlay 모양 · animation 포함)은 session 이 끝난 뒤 적용
 - 파일이 있는데 `[focus]` 표가 없으면 방향 focus chord 비활성
 - 기본값은 아래와 같음
