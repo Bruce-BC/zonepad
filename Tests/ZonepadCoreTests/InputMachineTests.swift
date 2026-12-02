@@ -347,24 +347,24 @@ final class InputMachineTests: XCTestCase {
     }
 
     func testIdleAutoRepeatOfFocusChordStaysSwallowed() {
-        XCTAssertEqual(fx(down(.h, 0, .option)), [.focus(.west)])
-        let rep = send(repeatDown(.h, 400, .option))
+        XCTAssertEqual(fx(down(.a, 0, .option)), [.focus(.west)])
+        let rep = send(repeatDown(.a, 400, .option))
         XCTAssertTrue(rep.swallow)
         XCTAssertEqual(rep.effects, [])
-        XCTAssertTrue(send(up(.h, 450)).swallow)
+        XCTAssertTrue(send(up(.a, 450)).swallow)
     }
 
     func testIdleFocusChordAndPassThrough() {
-        let f = send(down(.h, 0, .option))
+        let f = send(down(.a, 0, .option))
         XCTAssertTrue(f.swallow)
         XCTAssertEqual(f.effects, [.focus(.west)])
-        XCTAssertTrue(send(up(.h, 5)).swallow)
-        XCTAssertEqual(fx(down(.l, 6, .option)), [.focus(.east)])
+        XCTAssertTrue(send(up(.a, 5)).swallow)
+        XCTAssertEqual(fx(down(.d, 6, .option)), [.focus(.east)])
         XCTAssertEqual(m.stage, .idle)
-        let plain = send(down(.h, 10))
+        let plain = send(down(.a, 10))
         XCTAssertFalse(plain.swallow)
         XCTAssertEqual(plain.effects, [])
-        XCTAssertFalse(send(up(.h, 15)).swallow)
+        XCTAssertFalse(send(up(.a, 15)).swallow)
         // the prefix key without its modifier is not the prefix
         let bareTab = send(down(.tab, 20))
         XCTAssertFalse(bareTab.swallow)

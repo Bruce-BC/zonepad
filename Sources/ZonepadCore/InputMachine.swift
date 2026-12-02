@@ -127,6 +127,8 @@ public enum RejectReason: Equatable, Sendable {
     case nothingSelected
     /// §17.8: a zone already filled in this batch (`[multi] allow_same_zone = false`).
     case zoneFilled(Int)
+    /// §20.1: `[keys] order` / `split_editor` (or `o` / `=`): the §16.18 / §16.17 editors are not built yet (Task 8).
+    case editorNotBuilt
 }
 
 public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
@@ -319,6 +321,9 @@ public struct InputMachine: Sendable {
     private mutating func modalKeyDown(_ stroke: KeyStroke, at t: Millis, context: InputContext) -> [InputEffect] {
         let key = stroke.key
         let backwards = stroke.modifiers.contains(.shift)
+        let keys = configuration.keys
+        // §20.1: `[keys] confirm` (space) confirms wherever return does; the `[keys]` clash check keeps it off other keys
+        let confirm = keys.isConfirm(key)
         // §16.10: esc and delete both step back one stage
         if key == .escape || key == .delete { return back(at: t) }
         switch stage {
@@ -350,9 +355,9 @@ public struct InputMachine: Sendable {
             }
             if key == .tab { return monitorCursorTab(stroke, backwards: backwards, at: t, context: context) }
             if let dir = SpatialCursor.direction(of: key) { return monitorCursorArrow(stroke, dir, at: t, context: context) }
-            if key == .returnKey, let n = monitorCursor { return chooseMonitor(.index(n), at: t) }
+            if confirm, let n = monitorCursor { return chooseMonitor(.index(n), at: t) }
             if key == configuration.prefix.key { return [] }
-            if configuration.multi.enabled, key == configuration.multi.key {
+            if configuration.multi.enabled, key == keys.multi {
                 // §17.8: the multi picker; a batch still running is replaced by the new selection
                 clearBatch()
                 enter(.choosingWindows(selected: []), at: t)
@@ -366,6 +371,7 @@ public struct InputMachine: Sendable {
                 enter(.hinting, at: t)
                 return [.showHints]
             }
+            if keys.isOrder(key) { return [.reject(.editorNotBuilt)] }  // §16.18 order editor: Task 8
             return monitorKey(key, at: t, context: context)
         case .cyclingFavorites(let index):
             if key == .tab {
@@ -376,16 +382,17 @@ public struct InputMachine: Sendable {
                 enter(.cyclingFavorites(index: next), at: t)
                 return [.previewFavorite(index: next, favs[next])]
             }
-            if key == .returnKey { return commitFavorite(index, at: t, context: context) }
+            if confirm { return commitFavorite(index, at: t, context: context) }
             return monitorKey(key, at: t, context: context)  // a digit drops the cycle for the 4-step flow
         case .choosingPreset(let monitor):
             if key == .tab { return recentPresetTab(monitor, backwards: backwards, at: t, context: context) }
             if let dir = SpatialCursor.direction(of: key) { return presetCursorArrow(dir, monitor: monitor, at: t, context: context) }
-            if key == .returnKey {
+            if confirm {
                 // §16.13: a shown cursor picks its preset; never moved → the v1 focus-the-monitor behaviour
                 if let preset = presetCursor { return enterZones(monitor, preset, at: t) }
                 return [.focusMonitor(monitor)] + end(.focusedMonitor)
             }
+            if keys.isSplitEditor(key) { return [.reject(.editorNotBuilt)] }  // §16.17 split editor: Task 8
             guard let preset = PresetKey(physicalKey: key) else { return [.reject(.unexpectedKey)] }
             guard configuration.presets[preset] != nil else { return [.reject(.presetUnavailable)] }
             return enterZones(monitor, preset, at: t)
@@ -402,7 +409,7 @@ public struct InputMachine: Sendable {
             if let dir = SpatialCursor.direction(of: key) {
                 return zoneCursorArrow(dir, at: t, monitor: monitor, preset: preset, context: context)
             }
-            if key == .returnKey {
+            if confirm {
                 guard gesture.held.isEmpty, let zone = zoneCursor else { return [.reject(.unexpectedKey)] }
                 guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
                 return place(ZoneAddress(monitor: monitor, preset: preset, zones: [zone]), at: t, context: context)
@@ -446,15 +453,10 @@ public struct InputMachine: Sendable {
         return [.showPresets(choice)]
     }
 
-    /// §16.13: in-session direction focus is `h j k l` only; the arrows move the monitor cursor.
+    /// §20.1: in-session direction focus is `[keys] session_focus` (`a s w d`) with the `h j k l` alias; the arrows
+    /// move the monitor cursor (§16.13).
     private func observationDirection(for key: PhysicalKey) -> Direction? {
-        switch key {
-        case .h: .west
-        case .j: .south
-        case .k: .north
-        case .l: .east
-        default: nil
-        }
+        configuration.keys.sessionDirection(for: key)
     }
 
     // MARK: - monitor cursor (§16.13, §16.14)
@@ -666,7 +668,7 @@ public struct InputMachine: Sendable {
     /// with one window = the single flow (§17.3), with more = a batch; other keys beep.
     private mutating func multiPickerKey(_ key: PhysicalKey, selected: [WindowRef], at t: Millis,
                                          context: InputContext) -> [InputEffect] {
-        if key == .returnKey {
+        if configuration.keys.isConfirm(key) {
             guard let first = selected.first else { return [.reject(.nothingSelected)] }
             enter(.observing, at: t)
             if selected.count == 1 { return [.pickWindow(index: first), .showObservation] }

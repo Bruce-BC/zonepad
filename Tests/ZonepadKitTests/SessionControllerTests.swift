@@ -206,7 +206,7 @@ final class SessionControllerTests: XCTestCase {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         let source = win(100, 100); r.ax.focused = source; r.ax.add(id: 1, source)
         let east = win(900, 100); r.ax.add(id: 2, east)
-        XCTAssertTrue(down(s, .l, .option)); up(s, .l)
+        XCTAssertTrue(down(s, .d, .option)); up(s, .d)  // §20.1: alt+d = east
         XCTAssertEqual(east.focusCalls, 1)
         XCTAssertTrue(o.events.isEmpty)
     }
@@ -909,6 +909,55 @@ final class SessionControllerTests: XCTestCase {
         prefix(s); tap(s, .grave)
         guard case .zones(_, _, _, _, _, _, _, let caption, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(caption, "★1 2.q.12qw")
+    }
+    // MARK: - §20.1 ZP-56 left-hand keys through the controller
+
+    func testLeftHandOnlyPlacesThroughController() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        tap(s, .tab); tap(s, .tab)  // zone cursor on 2
+        XCTAssertTrue(down(s, .space), "space confirms inside the session")
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertEqual(o.events.last, .hide)
+        up(s, .space)
+        XCTAssertFalse(down(s, .space), "idle again: space types")
+        XCTAssertFalse(up(s, .space))
+    }
+
+    func testSpaceOutsideSessionPassesThrough() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        for mods: Modifiers in [[], .shift, .option, .control] {
+            XCTAssertFalse(down(s, .space, mods), "\(mods)")
+            XCTAssertFalse(up(s, .space))
+        }
+        XCTAssertTrue(o.events.isEmpty)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testSessionFocusASWDRetargets() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)
+        let source = win(100, 100)  // on mid (monitor 2)
+        let west = win(-1000, 100)  // on left (monitor 1)
+        r.ax.focused = source
+        r.ax.add(id: 1, source); r.ax.add(id: 2, west)
+        prefix(s); tap(s, .a)
+        XCTAssertEqual(west.focusCalls, 1)
+        XCTAssertFalse(s.isIdle, "the session stays")
+        tap(s, .digit0); tap(s, .digit3); tap(s, .digit1)
+        XCTAssertEqual(west.setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertTrue(source.setFrameCalls.isEmpty)
+    }
+
+    func testEditorKeysBeepUntilBuilt() {  // §20.1: r / o and t / = are reserved for Task 8's editors
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        prefix(s); tap(s, .r); tap(s, .o)
+        XCTAssertEqual(r.fb.beeps, 2)
+        tap(s, .digit2); tap(s, .t); tap(s, .equal)
+        XCTAssertEqual(r.fb.beeps, 4)
+        XCTAssertFalse(s.isIdle)
     }
 }
 

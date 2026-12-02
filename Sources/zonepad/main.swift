@@ -16,6 +16,7 @@ func localDoctor() -> Never {
         for c in ShortcutAudit.conflicts(configuration: cfg, system: []) {
             print("conflict: \(c.binding) \(c.chord) with \(c.with)")
         }
+        if let w = CommandHandler.specialCharacterLine(cfg) { print(w) }  // §20.1
     } catch {
         let line = error.line.map { " (line \($0))" } ?? ""
         print("config: error\(line): \(error.message)")

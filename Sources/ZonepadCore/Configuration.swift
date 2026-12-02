@@ -8,11 +8,8 @@ public enum MonitorOrder: Equatable, Sendable {
 
 /// §17.8 ZP-55 `[multi]`: multi-mapping — pick several windows, place them one by one from a deck.
 public struct MultiSettings: Equatable, Sendable {
-    /// `[multi] enabled`: `key` on the monitor numbers opens the multi picker.
+    /// `[multi] enabled`: `[keys] multi` on the monitor numbers opens the multi picker.
     public var enabled: Bool
-    /// `[multi] key`: physical key on the monitor numbers (default `g`: shortcuts other than digits sit under the left
-    /// hand, 2026-12-02 user directive).
-    public var key: PhysicalKey
     /// `[multi] skip_key`: physical key on the zone screen that drops the deck's head (default `x`).
     public var skipKey: PhysicalKey
     /// `[multi] allow_same_zone`: a zone already filled in this batch may take another window.
@@ -20,10 +17,52 @@ public struct MultiSettings: Equatable, Sendable {
     /// `[multi] visible_cards`: cards shown in the right-edge deck (1…8); the rest are a `+N` badge.
     public var visibleCards: Int
     public static let visibleCardsRange = 1...8
-    public init(enabled: Bool = true, key: PhysicalKey = .g, skipKey: PhysicalKey = .x, allowSameZone: Bool = false,
-                visibleCards: Int = 5) {
-        self.enabled = enabled; self.key = key; self.skipKey = skipKey; self.allowSameZone = allowSameZone
+    public init(enabled: Bool = true, skipKey: PhysicalKey = .x, allowSameZone: Bool = false, visibleCards: Int = 5) {
+        self.enabled = enabled; self.skipKey = skipKey; self.allowSameZone = allowSameZone
         self.visibleCards = visibleCards
+    }
+}
+
+/// §20.1 ZP-56 `[keys]`: the left-hand keys of the session screens. Every action has a left-hand key; the right-hand
+/// keys (return, arrows, delete, `h j k l`, `o`, `=`) stay as fixed aliases of the same actions.
+public struct KeyMap: Equatable, Sendable {
+    /// `confirm`: confirms wherever return does inside a session (monitor / preset / zone cursor, favourites cycle,
+    /// multi picker done). Never read outside a session.
+    public var confirm: PhysicalKey
+    /// `multi` (old name `[multi] key`): the multi picker on the monitor numbers (§17.8).
+    public var multi: PhysicalKey
+    /// `order`: the monitor order editor on the monitor numbers (§16.18; Task 8 — beeps until built).
+    public var order: PhysicalKey
+    /// `split_editor`: the split editor on the preset screen (§16.17; Task 8 — beeps until built).
+    public var splitEditor: PhysicalKey
+    /// `session_focus`: in-session direction focus on the monitor numbers, west, south, north, east.
+    public var sessionFocus: [PhysicalKey]
+
+    public init(confirm: PhysicalKey = .space, multi: PhysicalKey = .g, order: PhysicalKey = .r,
+                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.a, .s, .w, .d]) {
+        self.confirm = confirm; self.multi = multi; self.order = order; self.splitEditor = splitEditor
+        self.sessionFocus = sessionFocus
+    }
+
+    /// Right-hand alias of `confirm`.
+    public static let confirmAlias = PhysicalKey.returnKey
+    /// Right-hand aliases of `session_focus` (west, south, north, east).
+    public static let sessionFocusAliases: [PhysicalKey] = [.h, .j, .k, .l]
+    /// Right-hand alias of `order`.
+    public static let orderAlias = PhysicalKey.o
+    /// Right-hand alias of `split_editor`.
+    public static let splitEditorAlias = PhysicalKey.equal
+
+    public func isConfirm(_ key: PhysicalKey) -> Bool { key == confirm || key == Self.confirmAlias }
+    public func isOrder(_ key: PhysicalKey) -> Bool { key == order || key == Self.orderAlias }
+    public func isSplitEditor(_ key: PhysicalKey) -> Bool { key == splitEditor || key == Self.splitEditorAlias }
+
+    /// The direction `key` focuses on the monitor numbers (`session_focus` first, then `h j k l`); nil = none.
+    public func sessionDirection(for key: PhysicalKey) -> Direction? {
+        let directions = Direction.allCases
+        if let j = sessionFocus.firstIndex(of: key), j < directions.count { return directions[j] }
+        if let j = Self.sessionFocusAliases.firstIndex(of: key) { return directions[j] }
+        return nil
     }
 }
 
@@ -65,6 +104,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var placementTrace: Bool = false
     /// §17.8 ZP-55: `[multi]` multi-mapping settings.
     public var multi = MultiSettings()
+    /// §20.1 ZP-56: `[keys]` left-hand keys of the session screens.
+    public var keys = KeyMap()
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -81,10 +122,11 @@ public struct ZonepadConfiguration: Equatable, Sendable {
             KeyChord(modifiers: .option, key: .space),
         ],
         focus: [
-            .west: KeyChord(modifiers: .option, key: .h),
-            .south: KeyChord(modifiers: .option, key: .j),
-            .north: KeyChord(modifiers: .option, key: .k),
-            .east: KeyChord(modifiers: .option, key: .l),
+            // §20.1: left hand (west, south, north, east); a user's own [focus] table keeps its chords
+            .west: KeyChord(modifiers: .option, key: .a),
+            .south: KeyChord(modifiers: .option, key: .s),
+            .north: KeyChord(modifiers: .option, key: .w),
+            .east: KeyChord(modifiers: .option, key: .d),
         ],
         monitorOrder: .leftToRight,
         overlayDim: 0.25,
@@ -119,9 +161,10 @@ private struct RawConfig: Decodable {
     var wildcard: RawWildcard?
     var debug: RawDebug?
     var multi: RawMulti?
+    var keys: RawKeys?
 
     enum CodingKeys: String, CodingKey {
-        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi
+        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -184,6 +227,20 @@ private struct RawMulti: Decodable {
         case skipKey = "skip_key"
         case allowSameZone = "allow_same_zone"
         case visibleCards = "visible_cards"
+    }
+}
+
+/// §20.1: `[keys]`.
+private struct RawKeys: Decodable {
+    var confirm: String?
+    var multi: String?
+    var order: String?
+    var splitEditor: String?
+    var sessionFocus: [String]?
+    enum CodingKeys: String, CodingKey {
+        case confirm, multi, order
+        case splitEditor = "split_editor"
+        case sessionFocus = "session_focus"
     }
 }
 
@@ -405,7 +462,8 @@ public struct ConfigurationLoader {
                 }
                 return k
             }
-            if let s = m.key { c.multi.key = try key(s, "key") }
+            // §20.1: `[multi] key` is the old name of `[keys] multi`
+            if let s = m.key { c.keys.multi = try key(s, "key") }
             if let s = m.skipKey { c.multi.skipKey = try key(s, "skip_key") }
             if let n = m.visibleCards {
                 guard MultiSettings.visibleCardsRange.contains(n) else {
@@ -414,15 +472,42 @@ public struct ConfigurationLoader {
                 c.multi.visibleCards = n
             }
         }
-        // §17.8: `[multi] key` is read on the monitor numbers and `skip_key` on the zone screen; each must be free there
-        if let used = MultiSettings.monitorScreenKeys(prefix: c.prefix).first(where: { $0 == c.multi.key }) {
-            throw ConfigError(line: lineOf(key: "key", table: "multi", in: text) ?? lineOf(key: "prefix", table: nil, in: text),
-                              message: "multi.key '\(used.name)' is already used on the monitor numbers (digits, tab, arrows, "
-                                  + "grave, h j k l, f, o, return, esc, delete, the prefix key); choose another key")
+
+        if let k = raw.keys {
+            func key(_ s: String, _ name: String) throws(ConfigError) -> PhysicalKey {
+                guard let p = PhysicalKey(name: s) else {
+                    throw err("keys.\(name): '\(s)' is not a key zonepad knows (one key name, e.g. \"space\")", "keys", name)
+                }
+                return p
+            }
+            if let s = k.confirm { c.keys.confirm = try key(s, "confirm") }
+            if let s = k.multi {
+                c.keys.multi = try key(s, "multi")
+                if raw.multi?.key != nil { warnings.append("multi.key is the old name of keys.multi; keys.multi = \"\(s)\" is used") }
+            }
+            if let s = k.order { c.keys.order = try key(s, "order") }
+            if let s = k.splitEditor { c.keys.splitEditor = try key(s, "split_editor") }
+            if let list = k.sessionFocus {
+                guard list.count == Direction.allCases.count else {
+                    throw err("keys.session_focus needs 4 keys (west, south, north, east), got \(list.count)", "keys", "session_focus")
+                }
+                var keys: [PhysicalKey] = []
+                for s in list { keys.append(try key(s, "session_focus")) }
+                c.keys.sessionFocus = keys
+            }
         }
-        if let used = MultiSettings.zoneScreenKeys.first(where: { $0 == c.multi.skipKey }) {
-            throw err("multi.skip_key '\(used.name)' is already used on the zone screen (zone keys 1 2 3 q w e a s d 4–9, tab, "
-                      + "arrows, return, esc, delete); choose another key", "multi", "skip_key")
+        // §20.1 / §17.8: on each session screen one key has one action (aliases count; the same action twice is fine)
+        let multiSource: KeySource = raw.keys?.multi == nil && raw.multi?.key != nil
+            ? KeySource(name: "multi.key", table: "multi", key: "key") : KeySource(name: "keys.multi", table: "keys", key: "multi")
+        for screen in ScreenKeys.all(c, multiSource: multiSource) {
+            if let clash = screen.firstClash() {
+                let blamed = [clash.later, clash.earlier].first { b in b.source.flatMap { lineOf(key: $0.key, table: $0.table, in: text) } != nil }
+                    ?? clash.later
+                let line = blamed.source.flatMap { lineOf(key: $0.key, table: $0.table, in: text) }
+                let other = blamed == clash.later ? clash.earlier : clash.later
+                throw ConfigError(line: line, message: "\(blamed.source?.name ?? blamed.action) '\(blamed.key.name)' is already used on the "
+                                  + "\(screen.name) for \(other.action); choose another key")
+            }
         }
 
         if let a = raw.animation {
@@ -469,15 +554,78 @@ public struct ConfigurationLoader {
     }
 }
 
-extension MultiSettings {
-    /// Keys the monitor numbers already give a meaning (§16.13, §16.14, §16.17 `=` has no key name, §16.18 `o`).
-    public static func monitorScreenKeys(prefix: KeyChord) -> [PhysicalKey] {
-        [.digit0, .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
-         .tab, .left, .right, .up, .down, .grave, .h, .j, .k, .l, .f, .o, .returnKey, .escape, .delete, prefix.key]
+/// Where a configurable key is written (for the error's line number).
+struct KeySource: Equatable {
+    var name: String
+    var table: String?
+    var key: String
+}
+
+/// One key's action on a session screen; `source` = nil for fixed keys (digits, tab, arrows, aliases …).
+struct KeyBinding: Equatable {
+    var key: PhysicalKey
+    var action: String
+    var source: KeySource?
+    /// The prefix key: it may share a fixed key (tab is both), but never a configurable one.
+    var isPrefix = false
+}
+
+/// The keys of one session screen (§20.1 key table), for the `[keys]` clash check.
+struct ScreenKeys {
+    var name: String
+    var bindings: [KeyBinding]
+
+    /// The first key bound to two different actions where at least one side is configurable.
+    func firstClash() -> (earlier: KeyBinding, later: KeyBinding)? {
+        for (j, b) in bindings.enumerated() {
+            for a in bindings[..<j] where a.key == b.key && a.action != b.action {
+                let aFixed = a.source == nil || a.isPrefix, bFixed = b.source == nil || b.isPrefix
+                if aFixed && bFixed { continue }
+                return (a, b)
+            }
+        }
+        return nil
     }
-    /// Keys of the zone screen: every grid character (§16.20), the cursors, return, esc / delete.
-    public static let zoneScreenKeys: [PhysicalKey] = [
-        .digit1, .digit2, .digit3, .q, .w, .e, .a, .s, .d, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
-        .tab, .left, .right, .up, .down, .returnKey, .escape, .delete,
-    ]
+
+    static func all(_ c: ZonepadConfiguration, multiSource: KeySource) -> [ScreenKeys] {
+        let k = c.keys
+        func fixed(_ keys: [PhysicalKey], _ action: String) -> [KeyBinding] { keys.map { KeyBinding(key: $0, action: action) } }
+        func keyed(_ key: PhysicalKey, _ action: String, _ name: String) -> KeyBinding {
+            KeyBinding(key: key, action: action, source: KeySource(name: "keys.\(name)", table: "keys", key: name))
+        }
+        let digits: [PhysicalKey] = [.digit0, .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9]
+        let arrows: [PhysicalKey] = [.left, .right, .up, .down]
+        let back = fixed([.escape, .delete], "back (esc, delete)")
+        let confirm = [KeyBinding(key: KeyMap.confirmAlias, action: "confirm")] + [keyed(k.confirm, "confirm", "confirm")]
+        let directions = Direction.allCases
+        var focus: [KeyBinding] = zip(KeyMap.sessionFocusAliases, directions).map { KeyBinding(key: $0, action: "focus \($1.rawValue)") }
+        focus += zip(k.sessionFocus, directions).map { keyed($0, "focus \($1.rawValue)", "session_focus") }
+
+        let monitor = ScreenKeys(name: "monitor numbers", bindings:
+            fixed(digits, "monitor numbers") + fixed([.tab] + arrows, "the monitor cursor") + fixed([.grave], "favourites (grave)")
+            + fixed([.f], "window hints (f)") + back
+            + [KeyBinding(key: KeyMap.orderAlias, action: "the order editor")]
+            + [KeyBinding(key: c.prefix.key, action: "the prefix key", source: KeySource(name: "prefix", table: nil, key: "prefix"),
+                          isPrefix: true)]
+            + confirm + focus
+            + [KeyBinding(key: k.multi, action: "multi-mapping", source: multiSource),
+               keyed(k.order, "the order editor", "order")])
+        let preset = ScreenKeys(name: "preset screen", bindings:
+            PresetKey.allCases.map { KeyBinding(key: $0.physicalKey, action: "preset \($0.rawValue)") }
+            + fixed([.tab], "the recent split (tab)") + fixed(arrows, "the preset cursor") + back
+            + [KeyBinding(key: KeyMap.splitEditorAlias, action: "the split editor")]
+            + confirm + [keyed(k.splitEditor, "the split editor", "split_editor")])
+        // §16.20: every grid character names a zone (1 2 3 q w e a s d, digits 4–9 the same slots)
+        let zoneKeys: [PhysicalKey] = [.digit1, .digit2, .digit3, .q, .w, .e, .a, .s, .d,
+                                       .digit4, .digit5, .digit6, .digit7, .digit8, .digit9]
+        let zone = ScreenKeys(name: "zone screen", bindings:
+            fixed(zoneKeys, "zone keys") + fixed([.tab] + arrows, "the zone cursor") + back + confirm
+            + [KeyBinding(key: c.multi.skipKey, action: "the multi skip",
+                          source: KeySource(name: "multi.skip_key", table: "multi", key: "skip_key"))])
+        let picker = ScreenKeys(name: "window picker", bindings:
+            c.focusControlLabels.map { KeyBinding(key: $0, action: "window labels",
+                                                  source: KeySource(name: "focus_control.labels", table: "focus_control", key: "labels")) }
+            + back + confirm)
+        return [monitor, preset, zone, picker]
+    }
 }

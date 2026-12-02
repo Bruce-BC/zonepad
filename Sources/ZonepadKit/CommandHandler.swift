@@ -39,6 +39,14 @@ public final class CommandHandler {
     /// §16.12 doctor line: whether the wildcard flow is on.
     public static func wildcardLine(_ c: ZonepadConfiguration) -> String { "wildcard: \(c.wildcardEnabled ? "on" : "off")" }
 
+    /// §20.1 doctor line under the conflicts: alt+letter global chords block macOS special characters; nil = none.
+    public static func specialCharacterLine(_ c: ZonepadConfiguration) -> String? {
+        let chords = ShortcutAudit.specialCharacterChords(configuration: c)
+        guard !chords.isEmpty else { return nil }
+        return "warning: alt+letter chords block typing macOS special characters (alt+a = å, alt+s = ß): "
+            + chords.map { "\($0.binding) \($0.chord.text)" }.joined(separator: ", ") + " — change or remove them in config.toml"
+    }
+
     private static let notTrusted = ZonepadResponse(
         ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility")
 

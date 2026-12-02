@@ -50,12 +50,27 @@ public struct ShortcutConflict: Equatable, Sendable {
 }
 
 public enum ShortcutAudit {
-    public static func conflicts(configuration: ZonepadConfiguration, system: [SystemShortcut]) -> [ShortcutConflict] {
+    /// The global chords zonepad takes from every app, by config name.
+    static func globalBindings(_ configuration: ZonepadConfiguration) -> [(String, KeyChord)] {
         var bindings: [(String, KeyChord)] = [("prefix", configuration.prefix)]
         for d in Direction.allCases {
             if let c = configuration.focus[d] { bindings.append(("focus.\(d.rawValue)", c)) }
         }
         bindings.append(("focus_control.prefix", configuration.focusControlPrefix))  // §17.3
+        return bindings
+    }
+
+    /// §20.1: global chords of alt (optionally with shift) and a letter — on macOS those keys type special characters
+    /// (alt+a = å, alt+s = ß), which zonepad then swallows. ctrl or cmd in the chord types nothing.
+    public static func specialCharacterChords(configuration: ZonepadConfiguration) -> [(binding: String, chord: KeyChord)] {
+        globalBindings(configuration).filter { _, chord in
+            chord.modifiers.contains(.option) && chord.modifiers.isSubset(of: [.option, .shift])
+                && chord.key.name.count == 1 && chord.key.name.first?.isLetter == true
+        }.map { (binding: $0.0, chord: $0.1) }
+    }
+
+    public static func conflicts(configuration: ZonepadConfiguration, system: [SystemShortcut]) -> [ShortcutConflict] {
+        let bindings = globalBindings(configuration)
         var result: [ShortcutConflict] = []
         for (i, (name, chord)) in bindings.enumerated() {
             if configuration.reserved.contains(chord) {

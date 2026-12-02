@@ -42,7 +42,7 @@ extension InputMachineTests {
         XCTAssertEqual(m.deadline, 210 + 3000)
         // configured key; `[multi] enabled = false` → no multi picker (the key is just an unexpected key)
         var c = ZonepadConfiguration.defaults
-        c.multi.key = .n
+        c.keys.multi = .n
         m = InputMachine(configuration: c)
         send(down(.tab, 300, .option))
         XCTAssertEqual(fx(down(.g, 310)), [.reject(.unexpectedKey)])
@@ -72,7 +72,7 @@ extension InputMachineTests {
         XCTAssertEqual(fx(down(.digit1, 24)), [.multiSelection([2, 1, 0])])
         // a label without a window and a key that is no label beep; the selection stays
         XCTAssertEqual(fx(down(.digit4, 25)), [.reject(.unexpectedKey)])
-        XCTAssertEqual(fx(down(.space, 26)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(down(.y, 26)), [.reject(.unexpectedKey)])  // §20.1: space now confirms
         XCTAssertEqual(m.stage, .choosingWindows(selected: [2, 1, 0]))
         // key repeat never toggles
         XCTAssertEqual(fx(repeatDown(.digit1, 27)), [])

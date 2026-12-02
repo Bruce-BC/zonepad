@@ -267,6 +267,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines += store.warnings.map { "config warning: \($0)" }
         let conflicts = ShortcutAudit.conflicts(configuration: store.current, system: SystemShortcuts.current())
         lines += conflicts.isEmpty ? ["conflicts: none"] : conflicts.map { "conflict: \($0.binding) \($0.chord.text) with \($0.with)" }
+        if let w = CommandHandler.specialCharacterLine(store.current) { lines.append(w) }  // §20.1
         return ZonepadResponse(ok: true, message: lines.joined(separator: "\n"))
     }
 }
