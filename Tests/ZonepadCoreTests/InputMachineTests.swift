@@ -97,6 +97,16 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(up(.digit2, 110)), placed([2]))
     }
 
+    func testNonRectangleNearlySimultaneousReleaseRejected() {
+        enterZones()
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
+        XCTAssertEqual(fx(down(.digit4, 20)), pv([1], [4]))
+        XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
+        XCTAssertEqual(fx(up(.digit1, 31)), [.reject(.notRectangle([1, 4])), .showZones(.index(2), .three)])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
+        XCTAssertEqual(m.deadline, 31 + 3000)
+    }
+
     func testReleaseGraceKeepsNearlySimultaneousKeys() {
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
@@ -132,7 +142,6 @@ final class InputMachineTests: XCTestCase {
         XCTAssertNil(m.deadline)
         let last = fx(up(.digit2, 500))
         XCTAssertEqual(last, placed([1, 2]))
-        XCTAssertEqual(last.filter { if case .place = $0 { return true } else { return false } }.count, 1)
         XCTAssertEqual(m.stage, .idle)
     }
 
@@ -195,7 +204,7 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.deadline, 10 + 3000)
         let toArmed = send(down(.delete, 20))
         XCTAssertTrue(toArmed.swallow)
-        XCTAssertEqual(toArmed.effects, [])
+        XCTAssertEqual(toArmed.effects, [.hideOverlay])
         XCTAssertEqual(m.stage, .armed)
         XCTAssertEqual(fx(down(.delete, 30)), [.endSession(.cancelled)])
         XCTAssertEqual(m.stage, .idle)
@@ -204,7 +213,7 @@ final class InputMachineTests: XCTestCase {
     func testBackspaceFromObservationReturnsToArmed() {
         send(down(.tab, 0, .option))
         send(down(.tab, 10, .option))
-        XCTAssertEqual(fx(down(.delete, 20)), [])
+        XCTAssertEqual(fx(down(.delete, 20)), [.hideOverlay])
         XCTAssertEqual(m.stage, .armed)
         XCTAssertEqual(m.deadline, 20 + 3000)
     }
@@ -284,6 +293,23 @@ final class InputMachineTests: XCTestCase {
         XCTAssertFalse(send(up(.x, 40)).swallow)
     }
 
+    func testModalKeyUpOfKeyPressedBeforeSessionPassesThrough() {
+        XCTAssertFalse(send(down(.x, 0)).swallow)
+        send(down(.tab, 5, .option))
+        let r = send(up(.x, 10))
+        XCTAssertFalse(r.swallow)
+        XCTAssertEqual(r.effects, [])
+        XCTAssertEqual(m.stage, .armed)
+    }
+
+    func testIdleAutoRepeatOfFocusChordStaysSwallowed() {
+        XCTAssertEqual(fx(down(.h, 0, .option)), [.focus(.west)])
+        let rep = send(repeatDown(.h, 400, .option))
+        XCTAssertTrue(rep.swallow)
+        XCTAssertEqual(rep.effects, [])
+        XCTAssertTrue(send(up(.h, 450)).swallow)
+    }
+
     func testIdleFocusChordAndPassThrough() {
         let f = send(down(.h, 0, .option))
         XCTAssertTrue(f.swallow)
@@ -319,6 +345,47 @@ final class InputMachineTests: XCTestCase {
         send(down(.digit2, 10))
         XCTAssertEqual(fx(down(.returnKey, 20)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)])
         XCTAssertEqual(m.stage, .idle)
+    }
+
+    // MARK: - configuration updates
+
+    func testConfigurationUpdateAppliesImmediatelyWhenIdle() {
+        var c = ZonepadConfiguration.defaults
+        c.modalTimeoutMs = 5000
+        m.updateConfiguration(c)
+        XCTAssertEqual(m.configuration, c)
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(m.deadline, 5000)
+    }
+
+    func testConfigurationUpdateMidGestureIsDeferredUntilSessionEnds() {
+        enterZones(preset: .q)
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1], preset: .q))
+        var c = ZonepadConfiguration.defaults
+        c.presets[.q] = nil
+        c.modalTimeoutMs = 5000
+        m.updateConfiguration(c)
+        XCTAssertEqual(m.configuration, .defaults)
+        // the gesture completes with the old preset
+        XCTAssertEqual(fx(down(.digit2, 20)), pv([1, 2], preset: .q))
+        XCTAssertEqual(fx(up(.digit1, 30)), [])
+        XCTAssertEqual(fx(up(.digit2, 31)), placed([1, 2], preset: .q))
+        XCTAssertEqual(m.configuration, c)
+        // the next session uses the new configuration
+        send(down(.tab, 100, .option))
+        XCTAssertEqual(m.deadline, 5100)
+        send(down(.digit1, 110))
+        XCTAssertEqual(fx(down(.q, 120)), [.reject(.presetUnavailable)])
+    }
+
+    func testDeferredConfigurationAppliesOnCancel() {
+        send(down(.tab, 0, .option))
+        var c = ZonepadConfiguration.defaults
+        c.modalTimeoutMs = 7000
+        m.updateConfiguration(c)
+        XCTAssertEqual(m.configuration, .defaults)
+        XCTAssertEqual(fx(down(.escape, 10)), [.endSession(.cancelled)])
+        XCTAssertEqual(m.configuration, c)
     }
 
     // MARK: - unexpected keys in each modal stage

@@ -200,7 +200,16 @@ public struct ConfigurationLoader {
             target = v
         }
 
-        if let s = raw.prefix { c.prefix = try chord(s, nil, "prefix") }
+        if let s = raw.prefix {
+            let p = try chord(s, nil, "prefix")
+            // these keys select monitors / zones, cancel, go back or confirm inside the modal stages
+            let modalKeys: [PhysicalKey] = [.digit0, .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
+                                            .escape, .delete, .returnKey]
+            guard !modalKeys.contains(p.key) else {
+                throw err("prefix: key '\(p.key.name)' is used inside zonepad (digits, esc, delete, return); choose another key", nil, "prefix")
+            }
+            c.prefix = p
+        }
         try nonNegative(raw.modalTimeoutMs, nil, "modal_timeout_ms", &c.modalTimeoutMs)
         try nonNegative(raw.mergeReleaseGraceMs, nil, "merge_release_grace_ms", &c.mergeReleaseGraceMs)
         try nonNegative(raw.overlayDelayMs, nil, "overlay_delay_ms", &c.overlayDelayMs)

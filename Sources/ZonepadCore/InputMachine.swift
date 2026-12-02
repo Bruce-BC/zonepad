@@ -40,6 +40,8 @@ public enum InputEffect: Equatable, Sendable {
     case showObservation
     case showPresets(MonitorChoice)
     case showZones(MonitorChoice, PresetKey)
+    /// Back to armed: the session continues but nothing is shown.
+    case hideOverlay
     case preview(MonitorChoice, PresetKey, zones: Set<Int>, pending: Set<Int>)
     case reject(RejectReason)
     case place(ZoneAddress)
@@ -55,16 +57,30 @@ public struct InputResult: Equatable, Sendable {
 }
 
 public struct InputMachine: Sendable {
-    public var configuration: ZonepadConfiguration
+    public private(set) var configuration: ZonepadConfiguration
     public private(set) var stage: InputStage = .idle
     /// Time at which a modal stage times out; nil when idle or while a zone key is held.
-    public var deadline: Millis?
+    public private(set) var deadline: Millis?
+
+    /// Configuration received during a session, applied right after it ends.
+    private var pendingConfiguration: ZonepadConfiguration?
 
     /// Keys whose keyDown was swallowed and whose keyUp has not arrived yet.
     private var swallowedDown: Set<PhysicalKey> = []
     private var gesture = ZoneGesture()
 
     public init(configuration: ZonepadConfiguration) { self.configuration = configuration }
+
+    /// Applies immediately when idle; during a session the change waits until the session ends,
+    /// so a gesture always finishes with the presets and timings it started with.
+    public mutating func updateConfiguration(_ new: ZonepadConfiguration) {
+        if stage == .idle {
+            configuration = new
+            pendingConfiguration = nil
+        } else {
+            pendingConfiguration = new
+        }
+    }
 
     public mutating func handle(_ event: InputEvent, monitorCount: Int) -> InputResult {
         switch event {
@@ -154,9 +170,8 @@ public struct InputMachine: Sendable {
         case .idle, .armed:
             return end(.cancelled)
         case .observing, .choosingPreset:
-            // armed has no overlay scene of its own; the caller reads `stage` to clear the overlay
             enter(.armed, at: t)
-            return []
+            return [.hideOverlay]
         case .choosingZones(let monitor, _):
             enter(.choosingPreset(monitor), at: t)
             return [.showPresets(monitor)]
@@ -173,6 +188,10 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         deadline = nil
+        if let next = pendingConfiguration {
+            configuration = next
+            pendingConfiguration = nil
+        }
         return [.endSession(reason)]
     }
 

@@ -87,6 +87,14 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(line("\n\n[monitors]\norder = \"x\"\n"), 4)
         XCTAssertEqual(line("gap = -1\n"), 1)
     }
+    func testPrefixKeyUsedInsideModalStagesRejected() {
+        for chord in ["alt+1", "ctrl+0", "alt+esc", "alt+delete", "alt+backspace", "alt+return", "ctrl+enter"] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\nprefix = \"\(chord)\"\n"), chord) {
+                XCTAssertEqual(($0 as? ConfigError)?.line, 2, chord)
+            }
+        }
+        XCTAssertNoThrow(try ConfigurationLoader.parse("prefix = \"ctrl+;\"\n"))
+    }
     func testInfiniteGapRejected() { XCTAssertThrowsError(try ConfigurationLoader.parse("gap = inf\n")) }
     func testPresetMissingGridOrBadWeightsRemovesOnlyThatPreset() throws {
         let (c, w) = try ConfigurationLoader.parse("[presets.q]\nname = \"x\"\n\n[presets.w]\ngrid = [\"1 2\"]\ncols = \"bad\"\n")
