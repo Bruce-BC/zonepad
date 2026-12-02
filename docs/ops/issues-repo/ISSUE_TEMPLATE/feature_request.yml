@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an idea for zonepad.
+title: "[idea] short description"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        zonepad is a keyboard-only manual tiling tool. Ideas that keep both hands on the keyboard fit best.
+        Replies are best effort, and an open request is not a promise that it will ship.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation and what gets in your way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like zonepad to do?
+      description: Which keys you'd press and what should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything you use today instead?

@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in zonepad did not work as expected (one bug per issue).
+title: "[ZE000] short description — app name"
+labels: ["bug", "needs-repro"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Before you start:
+        1. Search existing issues for the same error code or symptom. If you find one, comment there and attach your report instead.
+        2. Run `zonepad report` (or menu bar → **Report a bug…**). It makes a zip on your Mac — nothing is uploaded automatically.
+        3. Open the zip and check that nothing in it is something you don't want to share publicly.
+
+        **Never post your license key, order number or email address here.** License, billing and Mac-seat questions go to the Polar customer portal.
+
+        Title format: `[ZE301] 4-zone placement lands 5 px off — Brave`. No error code? Use `[no-code] …`.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The keys you pressed, in order.
+      placeholder: "alt+tab → 2 → q → 1"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Sometimes
+        - Once
+    validations:
+      required: true
+  - type: input
+    id: error_code
+    attributes:
+      label: Error code
+      description: Shown in the notification, the menu bar status, `zonepad doctor` or the CLI error line. Write `none` if there was no code.
+      placeholder: "ZE301"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: First line of `zonepad doctor`.
+      placeholder: "build: f8858bf"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu → About This Mac.
+      placeholder: "macOS 26.1"
+    validations:
+      required: true
+  - type: textarea
+    id: monitors
+    attributes:
+      label: Monitors
+      description: How many, their resolution, and how they are arranged. `summary.md` in the report zip lists this.
+      placeholder: "3 monitors: 3024x1964 (built-in), 2560x1440 left, 1920x1080 right"
+    validations:
+      required: true
+  - type: input
+    id: apps
+    attributes:
+      label: Apps involved
+      description: The app whose window misbehaved, if any.
+      placeholder: "Brave 1.x, Terminal"
+  - type: textarea
+    id: report
+    attributes:
+      label: Report zip and screen recording
+      description: Drag the `zonepad-report-….zip` here. A short screen recording helps too (optional).
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before submitting
+      options:
+        - label: I opened the report zip and checked its contents before attaching it.
+          required: true
+        - label: This issue has no license key, order number or email address in it.
+          required: true
