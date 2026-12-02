@@ -18,6 +18,22 @@ struct OverlayStyle {
     }
 }
 
+/// Black outline around every overlay number and label (spec §16.6a ZP-36): 6 % of the font size, at least
+/// 2 pt, alpha 0.85. Drawn as a stroke-only pass under the fill, so the outline sits outside the glyph.
+enum LabelOutline {
+    static let alpha = 0.85
+    static func width(fontSize: Double) -> Double { max(2, fontSize * 0.06) }
+    /// Stroke-only attributes; `strokeWidth` is a percentage of the font size and the stroke is centred on the
+    /// glyph edge, hence twice the outline width.
+    static func strokeAttributes(fontSize: Double, alpha: Double) -> [NSAttributedString.Key: Any] {
+        [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+            .strokeColor: NSColor(deviceRed: 0, green: 0, blue: 0, alpha: Self.alpha * alpha),
+            .strokeWidth: 2 * width(fontSize: fontSize) / fontSize * 100,
+        ]
+    }
+}
+
 /// Draws labels, zone borders and the preset card into the content layer (flipped, display-local).
 final class OverlayPainter: NSObject, CALayerDelegate {
     private var scene: OverlayScene?
@@ -95,7 +111,14 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             .shadow: shadow,
         ])
         let s = attributed.size()
-        attributed.draw(at: CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2))
+        let origin = CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2)
+        let ctx = NSGraphicsContext.current?.cgContext
+        ctx?.saveGState()
+        ctx?.setLineJoin(.round)  // a miter join spikes at sharp glyph corners (the foot of "2")
+        NSAttributedString(string: text, attributes: LabelOutline.strokeAttributes(fontSize: size, alpha: alpha))
+            .draw(at: origin)
+        ctx?.restoreGState()
+        attributed.draw(at: origin)
     }
 
     /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display.
