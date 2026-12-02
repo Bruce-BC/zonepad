@@ -1676,6 +1676,14 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - Stage Manager 복제 (다중 매핑 카드 묶음): 원본처럼 화면 가장자리 세로 띠 · 창 그림을 원근 기울임 (Y축 회전 ≈ 15°) · 같은 앱 창은 겹친 묶음 · 맨 위 (지금 놓을) 창이 가장 앞 · 배치된 창은 띠에서 구역으로 날아감 · 위치는 사용자 지시대로 오른쪽 기본 (`[multi] deck_side = "right" | "left"`, 원본은 왼쪽)
 - 화면 기록 권한: 「원본과 똑같이」 에 실제 창 그림이 필요 → 이 모양을 켤 때 (`[look] native = true`, 기본 true) 한 번만 macOS 권한 요청 · 거절하면 아이콘 카드로 동작 · 이전 「권한 요청 안 함」 (§17.2) 대체 [판정 — 원본 모양 지시가 더 최근 · 틀리면 기본 false]
 
+#### spike S-MC 결과 (2026-12-02 22:59, 설치본 `3a16c87`, `zonepad debug mc-dump --overlay`) [기록 확인]
+
+- Mission Control 열기: `NSWorkspace.open(Mission Control.app)` 성공 · 462 ms 에 AX tree 안정 · 닫기: 같은 앱 다시 열기 (toggle) 성공
+- Dock AX tree: 요소 18 → 37 · 모니터마다 `AXGroup` identifier `mc.display` → `mc.windows` (role description 「exposéd windows」) 아래 창 썸네일 = `AXButton` (frame · `AXPress` 있음) · Space 목록은 `mc.spaces.list` 아래 별도 `AXButton` (`AXRemoveDesktop` 동작 포함) 이라 구분 가능
+- 이번 기록: `mc.display` 2개 · 창 썸네일 3개 (946×770 · 1354×741 · 451×370) · Space 버튼 5개 · 데스크톱 추가 버튼 2개 · 제목 문자열은 기록 안 함 (길이만)
+- overlay: `.screenSaver` (1000) · `CGShieldingWindowLevel()` 둘 다 Mission Control 위에 표시됨 (CGWindowList 순서 기준)
+- 판정: **단계 A (실제 Mission Control add-on) 가능** → Task 5c 는 단계 A 로 구현 · 남은 확인: 썸네일 `AXPress` 가 그 창을 앞으로 가져오는지 (Step 1 실기) · 모니터 3개 중 `mc.display` 2개만 보인 이유 (모니터 하나가 꺼짐 · 다른 Space 여부 확인)
+
 #### 순서 · 완료 기준
 
 1. spike S-MC (반나절): Mission Control 을 열고 Dock AX tree 를 덤프 · 썸네일 요소 수 · 위치 · 제목 · AXPress 동작 · overlay window level 확인 · 결과를 이 절에 기록
