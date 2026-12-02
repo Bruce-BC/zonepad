@@ -29,6 +29,7 @@ public final class PlacementService {
 
     /// `visualFrom`: where the move starts on screen when that is not the window (the preview plate).
     public func place(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
+        mover.settleAll()  // a window still animating has a stale frame (CLI place, incl. --app)
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
         if window.isFullScreen { feedback.beep(); return .refusedFullScreen }
         let target: Rect
@@ -59,6 +60,7 @@ public final class PlacementService {
 
     @discardableResult
     public func focus(_ direction: Direction) -> Bool {
+        mover.settleAll()  // frames read below must be final
         guard let source = accessibility.focusedWindow(), let sf = source.frame else {
             feedback.beep(); return false
         }
@@ -73,6 +75,7 @@ public final class PlacementService {
 
     @discardableResult
     public func focusMonitor(_ choice: MonitorChoice, from window: WindowPort?) -> Bool {
+        mover.settleAll()
         let ordered = orderedDisplays()
         let index: Int
         switch choice {
@@ -116,6 +119,7 @@ public final class PlacementService {
             }
             data = try? encoder.encode(items)
         case .windows:
+            mover.settleAll()
             data = try? encoder.encode(accessibility.visibleWindows())
         }
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"

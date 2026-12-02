@@ -37,6 +37,9 @@ public protocol WindowMover: AnyObject {
     /// `from`: the window's frame now. `visualFrom`: where the move starts on screen when that is not the
     /// window itself (the preview plate, §5.10 「손가락을 떼면 판이 있는 자리로 창 이동」); nil = `from`.
     func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?)
+    /// Ends a running animation at its final state at once (the real frame is set). Call before reading
+    /// window state that an animation may still change, and before quitting.
+    func settleAll()
 }
 
 extension WindowMover {
@@ -55,6 +58,8 @@ public final class ImmediateMover: WindowMover {
             window.setOrigin(x: target.x, y: target.y)
         }
     }
+
+    public func settleAll() {}  // nothing ever runs
 }
 
 /// What the overlay shows (AX coordinates). `lit` empty = the whole selected display is lit (§5.5 table).

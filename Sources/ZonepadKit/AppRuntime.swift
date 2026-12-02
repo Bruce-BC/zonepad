@@ -99,6 +99,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        service?.mover.settleAll()  // a placement in flight still lands (`zonepad quit` / menu Quit mid-animation)
+        plate.hidePlate(fade: 0)
         tap?.stop()
         listener?.stop()
         store?.stopWatching()
@@ -146,7 +148,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Main thread, idle only: rebuilds the window mover when `animation.mode` / `duration_ms` change (§5.10).
     private func applyAnimation(_ c: ZonepadConfiguration) {
         if let s = animationSetting, s.mode == c.animationMode, s.durationMs == c.animationDurationMs { return }
-        (service.mover as? AnimationCoordinator)?.settleAll()
+        service.mover.settleAll()
         animationSetting = (c.animationMode, c.animationDurationMs)
         service.mover = AnimationCoordinator(mode: c.animationMode, motion: SystemMotionSettings(),
                                              immediate: ImmediateMover(),

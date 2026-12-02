@@ -30,6 +30,7 @@ final class FakeAccessibility: AccessibilityPort {
     var windows: [(snapshot: WindowSnapshot, window: FakeWindow)] = []
     var cursorMoves: [(Double, Double)] = []
     var onFocusedWindow: (() -> Void)?
+    var onVisibleWindows: (() -> Void)?
     func isTrusted() -> Bool { trusted }
     func isSecureInputActive() -> Bool { secureInput }
     func focusedWindow() -> WindowPort? { onFocusedWindow?(); return focused }
@@ -37,7 +38,7 @@ final class FakeAccessibility: AccessibilityPort {
     func window(for snapshot: WindowSnapshot) -> WindowPort? {
         windows.first { $0.snapshot.id == snapshot.id }?.window
     }
-    func visibleWindows() -> [WindowSnapshot] { windows.map(\.snapshot) }
+    func visibleWindows() -> [WindowSnapshot] { onVisibleWindows?(); return windows.map(\.snapshot) }
     func moveCursor(toX x: Double, y: Double) { cursorMoves.append((x, y)) }
     func add(id: Int, app: String = "App", pid: Int32? = nil, _ w: FakeWindow) {
         windows.append((WindowSnapshot(id: id, pid: pid ?? w.pid, app: app, title: "t\(id)", frame: w.frame!), w))

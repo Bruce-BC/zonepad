@@ -114,4 +114,57 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertEqual(pr[3]["name"] as? String, "sixths")
         XCTAssertEqual(pr[3]["columns"] as? Int, 3)
     }
+
+    // MARK: - a running window animation is settled before window state is read (§5.10)
+
+    /// Ghost animation running on `w` (frame a → target of 1.3.1); returns the animator and the log.
+    func animating(_ r: Rig, _ w: FakeWindow) -> (FakeAnimator, () -> [String]) {
+        let ghost = FakeAnimator()
+        var log: [String] = []
+        ghost.log = { log.append($0) }
+        r.ax.onFocusedWindow = { log.append("focusedWindow") }
+        r.ax.onVisibleWindows = { log.append("visibleWindows") }
+        r.service.mover = AnimationCoordinator(mode: .ghost, motion: FakeMotion().settings, immediate: ImmediateMover(),
+                                               ghost: ghost, live: FakeAnimator())
+        _ = r.service.place(.parse("1.3.1")!, window: w)
+        XCTAssertTrue(ghost.isRunning)
+        log.removeAll()
+        return (ghost, { log })
+    }
+
+    func testPlaceSettlesBeforeReadingTheWindowFrame() {
+        let r = Rig(); let w = win(100, 100)
+        let (ghost, _) = animating(r, w)
+        _ = r.service.place(.parse("1.3.4")!, window: w)  // CLI place (e.g. --app) on the same window
+        XCTAssertEqual(ghost.animations.last?.from, r.expected("1.3.1"), "the new move starts from the settled frame")
+    }
+
+    func testFocusSettlesFirst() {
+        let r = Rig(); let w = win(100, 100); r.ax.focused = w
+        let (_, log) = animating(r, w)
+        r.service.focus(.east)
+        XCTAssertEqual(log().prefix(2), ["finishNow", "focusedWindow"])
+    }
+
+    func testFocusMonitorSettlesFirst() {
+        let r = Rig(); let w = win(100, 100)
+        let (_, log) = animating(r, w)
+        r.service.focusMonitor(.index(2), from: w)
+        XCTAssertEqual(log().prefix(2), ["finishNow", "visibleWindows"])
+    }
+
+    func testListWindowsSettlesFirst() {
+        let r = Rig(); let w = win(100, 100)
+        let (_, log) = animating(r, w)
+        _ = r.service.listJSON(.windows)
+        XCTAssertEqual(log(), ["finishNow", "visibleWindows"])
+    }
+
+    func testImmediateMoverSettleAllIsNoOp() {
+        let m: WindowMover = ImmediateMover()
+        m.settleAll()
+        let w = win(100, 100)
+        m.move(w, to: Rect(x: 0, y: 0, width: 10, height: 10), from: w.frame)
+        XCTAssertEqual(w.setFrameCalls.count, 1)
+    }
 }

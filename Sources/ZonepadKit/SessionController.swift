@@ -104,7 +104,7 @@ public final class SessionController {
             switch effect {
             case .beginSession:
                 // a running window animation ends at its final state before the new target is read (§5.10)
-                (service.mover as? AnimationCoordinator)?.settleAll()
+                service.mover.settleAll()
                 hidePlate(configuration)
                 target = service.accessibility.focusedWindow()
                 targetGeometry = nil
