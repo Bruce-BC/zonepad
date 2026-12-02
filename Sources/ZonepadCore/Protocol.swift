@@ -86,7 +86,7 @@ public enum CLIParser {
             return req(cmd == "reload" ? .reload : cmd == "doctor" ? .doctor : .quit)
         case "place":
             guard let addr = a.first else { return fail("place needs an address like 1.3.12") }
-            guard ZoneAddress.parse(addr) != nil else { return fail("invalid address '\(addr)' (monitor.preset.zones, e.g. 1.3.12 or 0.q.1234)") }
+            guard ZoneAddress.parse(addr) != nil else { return fail("invalid address '\(addr)' (monitor.preset.zones, e.g. 1.3.12 or 0.q.12qw)") }
             var app: String? = nil
             var tail = Array(a.dropFirst())
             if !tail.isEmpty {

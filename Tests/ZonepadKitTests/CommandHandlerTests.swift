@@ -22,6 +22,16 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertFalse(r.handler().handle(.place(address: "2.1.1", app: "Nope")).ok)
     }
 
+    func testHandlerPlaceAcceptsLettersAndPrintsGridLetters() {  // §16.20
+        let r = Rig(); let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.focused = w
+        let res = r.handler().handle(.place(address: "2.q.15", app: nil))
+        XCTAssertEqual(res.message, "placed 2.q.12qw")
+        XCTAssertEqual(w.frame, r.expected("2.q.1w"))
+        XCTAssertEqual(r.handler().handle(.list(.presets)).message.split(separator: "\n").first { $0.hasPrefix("q ") },
+                       "q  sixths  2 rows × 3 columns  zones 1 2 3 q w e")
+    }
+
     func testHandlerBadAddress() {
         let r = Rig()
         let res = r.handler().handle(.place(address: "x", app: nil))

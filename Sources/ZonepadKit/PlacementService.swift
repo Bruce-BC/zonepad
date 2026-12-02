@@ -186,7 +186,7 @@ public final class PlacementService {
         let target = try? PlacementPlanner.target(for: address, displays: displays, currentIndex: currentIndex,
                                                   configuration: configuration).frame
         trace.record(pid: window.pid, placement: id, event: "start", frame: current,
-                     detail: "target=\(address.text) targetFrame=\(target.map(PlacementTrace.text) ?? "none") "
+                     detail: "target=\(address.text(using: configuration.presets[address.preset])) targetFrame=\(target.map(PlacementTrace.text) ?? "none") "
                          + "fullscreen=\(window.isFullScreen ? "yes" : "no")")
         return id
     }
@@ -301,10 +301,11 @@ public final class PlacementService {
         case .presets:
             for k in PresetKey.allCases {
                 guard let g = configuration.presets[k] else { continue }
-                lines.append("\(k.rawValue)  \(g.name)  \(g.rows) rows × \(g.columns) columns  zones \(g.zones.map(String.init).joined(separator: " "))")
+                let zones = g.readingOrder.map { String(g.label(for: $0)) }.joined(separator: " ")  // §16.20 grid letters
+                lines.append("\(k.rawValue)  \(g.name)  \(g.rows) rows × \(g.columns) columns  zones \(zones)")
             }
         case .favorites:
-            for (i, a) in favorites().enumerated() { lines.append("★\(i + 1)  \(a.text)") }
+            for (i, a) in favorites().enumerated() { lines.append("★\(i + 1)  \(a.text(using: configuration.presets[a.preset]))") }
         case .windows:
             mover.settleAll()
             for w in accessibility.visibleWindows() {
@@ -341,7 +342,9 @@ public final class PlacementService {
             data = try encoder.encode(items)
         case .favorites:
             struct Item: Encodable { let index: Int, address: String }
-            data = try encoder.encode(favorites().enumerated().map { Item(index: $0.offset + 1, address: $0.element.text) })
+            data = try encoder.encode(favorites().enumerated().map {
+                Item(index: $0.offset + 1, address: $0.element.text(using: configuration.presets[$0.element.preset]))
+            })
         case .windows:
             mover.settleAll()
             data = try encoder.encode(accessibility.visibleWindows())

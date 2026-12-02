@@ -325,9 +325,11 @@ public struct InputMachine: Sendable {
                 guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
                 return [.place(ZoneAddress(monitor: monitor, preset: preset, zones: [zone]))] + end(.placed)
             }
-            guard let zone = zoneNumber(for: key) else { return [.reject(.unexpectedKey)] }
-            guard let grid = configuration.presets[preset], grid.zones.contains(zone) else {
-                return [.reject(.zoneNotInPreset(zone))]
+            // §16.20: only the characters the grid wrote are zone keys (physical keys; `4` is no key in 123/qwe)
+            guard let grid = configuration.presets[preset], let zone = grid.zone(forKey: key) else {
+                guard let slot = ZoneSlots.slot(for: key) else { return [.reject(.unexpectedKey)] }
+                let inGrid = configuration.presets[preset]?.zones.contains(slot) ?? false
+                return [.reject(inGrid ? .unexpectedKey : .zoneNotInPreset(slot))]
             }
             // a locked zone never joins the gesture; its keyUp is swallowed and ignored
             guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
@@ -442,7 +444,7 @@ public struct InputMachine: Sendable {
     private mutating func zoneCursorArrow(_ direction: Direction, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
                                           context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
-        let free = grid.zones.filter { !context.locked.contains($0) }
+        let free = grid.readingOrder.filter { !context.locked.contains($0) }
         guard let first = free.first else { return [.reject(.noFreeZone)] }
         func centre(_ z: Int) -> (x: Double, y: Double)? {
             grid.cells(of: z).map { (Double($0.col) + Double($0.width) / 2, Double($0.row) + Double($0.height) / 2) }
@@ -503,11 +505,15 @@ public struct InputMachine: Sendable {
     private mutating func moveZoneCursor(backwards: Bool, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
                                          context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
-        let free = grid.zones.filter { !context.locked.contains($0) }  // ascending
+        let free = grid.readingOrder.filter { !context.locked.contains($0) }  // §16.20: reading order
         guard let first = free.first, let last = free.last else { return [.reject(.noFreeZone)] }
         let next: Int
         if let c = zoneCursor {
-            next = backwards ? (free.last(where: { $0 < c }) ?? last) : (free.first(where: { $0 > c }) ?? first)
+            // the cursor's place in reading order (a locked cursor zone still has one)
+            let order = grid.readingOrder
+            let pos = order.firstIndex(of: c) ?? -1
+            let rank = { (z: Int) in order.firstIndex(of: z) ?? -1 }
+            next = backwards ? (free.last(where: { rank($0) < pos }) ?? last) : (free.first(where: { rank($0) > pos }) ?? first)
         } else {
             next = backwards ? last : first
         }
@@ -578,8 +584,9 @@ public struct InputMachine: Sendable {
     }
 
     private mutating func zoneKeyUp(_ key: PhysicalKey, at t: Millis, monitor: MonitorChoice, preset: PresetKey) -> [InputEffect] {
-        guard let zone = zoneNumber(for: key), gesture.held.contains(zone), let anchor = gesture.anchor,
-              let grid = configuration.presets[preset] else { return [] }
+        // the preset key's own keyUp (it chose this preset) is never held, so it is no zone release (§16.20)
+        guard let grid = configuration.presets[preset], let zone = grid.zone(forKey: key), gesture.held.contains(zone),
+              let anchor = gesture.anchor else { return [] }
         gesture.held.remove(zone)
         if gesture.decision == nil {
             if zone == anchor {

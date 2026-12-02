@@ -391,7 +391,7 @@ final class SessionControllerTests: XCTestCase {
                                            lit: [], pending: [], rejected: []))
         XCTAssertEqual(r.fb.beeps, 0)
         // then the zone keys as usual
-        tap(s, .digit5)
+        tap(s, .w)  // §16.20: zone 5 of 123/qwe
         XCTAssertEqual(w.setFrameCalls.last, r.expected("2.q.5"))
 
         // move the window to builtin with preset w: `0` + tab now follows the window's monitor
@@ -572,7 +572,7 @@ final class SessionControllerTests: XCTestCase {
         let w = win(1000, 600); r.ax.focused = w
         prefix(s); tap(s, .grave)
         guard case .zones(_, _, _, _, _, _, _, let caption) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
-        XCTAssertEqual(caption, "★2 2.q.6", "2.3.1 is covered by a pinned window; the caption keeps the list number")
+        XCTAssertEqual(caption, "★2 2.q.e", "2.3.1 is covered by a pinned window; the caption keeps the list number")
         tap(s, .returnKey)
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.6")])
     }
@@ -826,5 +826,50 @@ final class SessionControllerTests: XCTestCase {
             XCTAssertNil(afterFail, "focus did not move: no ring either")
             tap(s, .escape)
         }
+    }
+
+    // MARK: - §16.20 ZP-49 zone keys and labels follow the grid characters
+
+    func testZoneSceneLabelsLetters() throws {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .q)
+        guard case .zones(_, let grid, _, _, _, _, _, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(ZoneLabelStyle.labels(grid).map(\.text), ["1", "2", "3", "q", "w", "e"])
+        XCTAssertEqual(ZoneLabelStyle.labels(grid).map(\.zone), [1, 2, 3, 4, 5, 6])
+        // 1 held, then w: the preview is the left two-thirds; releasing places it
+        down(s, .digit1); down(s, .w)
+        guard case .zones(_, _, _, let lit, _, _, _, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(lit, [1, 2, 4, 5])
+        up(s, .digit1); up(s, .w)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.q.1w")])
+        XCTAssertEqual(r.expected("2.q.1w"), r.expected("2.q.12qw"))
+        // a user-written digit grid keeps its digits, drawn in reading order
+        let old = try PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])
+        XCTAssertEqual(ZoneLabelStyle.labels(old).map(\.text), ["1", "2", "5", "3", "4", "6"])
+    }
+
+    func testZoneCursorReadingOrder() throws {
+        var c = ZonepadConfiguration.defaults
+        c.presets[.q] = try PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: c)
+        r.ax.focused = win(100, 100)
+        prefix(s); tap(s, .digit2); tap(s, .q)
+        var order: [Int] = []
+        for _ in 0..<6 {
+            tap(s, .tab)
+            guard case .zones(_, _, _, let lit, _, _, _, _) = o.lastScene, lit.count == 1 else { return XCTFail() }
+            order.append(lit.first!)
+        }
+        XCTAssertEqual(order, [1, 2, 5, 3, 4, 6])
+    }
+
+    func testFavoriteCaptionUsesGridLetters() {
+        let r = Rig(); let o = FakeOverlay()
+        let s = makeSession(r, o, config: favConfig(["2.q.1245"]))
+        r.ax.focused = win(100, 100)
+        prefix(s); tap(s, .grave)
+        guard case .zones(_, _, _, _, _, _, _, let caption) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(caption, "★1 2.q.12qw")
     }
 }

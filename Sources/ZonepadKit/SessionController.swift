@@ -247,8 +247,9 @@ public final class SessionController {
             case .previewFavorite(let index, let address):
                 // the name plate keeps the number `zonepad list favorites` prints, even when locks shortened the cycle
                 let number = (service.favorites().firstIndex(of: address) ?? index) + 1
+                let caption = "★\(number) \(address.text(using: configuration.presets[address.preset]))"  // §16.20 letters
                 guard let s = zonesScene(address.monitor, address.preset, lit: address.zones, pending: [],
-                                         configuration: configuration, caption: "★\(number) \(address.text)") else {
+                                         configuration: configuration, caption: caption) else {
                     hidePlate(configuration); continue
                 }
                 show(s)

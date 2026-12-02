@@ -83,6 +83,13 @@ enum MonitorCursorStyle {
     }
 }
 
+/// §16.20: zone labels are the characters the grid wrote (`1 2 3 q w e`), in reading order.
+enum ZoneLabelStyle {
+    static func labels(_ grid: PresetGrid) -> [(zone: Int, text: String)] {
+        grid.readingOrder.map { ($0, String(grid.label(for: $0))) }
+    }
+}
+
 /// Locked zone look (§16.6): heavier dim than the overlay's, and a lock glyph sized to the zone.
 enum LockedZoneStyle {
     static func dim(base: Double) -> Double { min(0.85, base + 0.3) }
@@ -142,7 +149,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             drawPresetCard(presets, recent: recent, cursor: cursor)
         case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption):
             guard display.id == displayID else { return }
-            for zone in grid.zones {
+            for (zone, text) in ZoneLabelStyle.labels(grid) {
                 guard let f = frames[zone] else { continue }
                 let r = local(f)
                 if locked.contains(zone) {
@@ -160,7 +167,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 } else {
                     stroke(r, color: NSColor(white: style.labelWhite, alpha: 0.6), width: style.borderScale)
                 }
-                label("\(zone)", in: r, size: (min(r.width, r.height) * 0.3).clamped(to: 18...160))
+                label(text, in: r, size: (min(r.width, r.height) * 0.3).clamped(to: 18...160))
             }
             if let caption { drawCaption(caption) }
         case .hints(let marks):

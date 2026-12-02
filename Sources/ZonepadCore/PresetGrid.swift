@@ -17,6 +17,29 @@ public enum GridError: Error, Equatable {
     case weightCount(expected: Int, got: Int)
     case nonPositiveWeight
     case nonFiniteWeight
+    /// §16.20: two characters of one grid name the same zone slot (e.g. `q` and `4`), in the order they appear.
+    case duplicateSlot(Character, Character)
+}
+
+/// §16.20 ZP-49: zone characters are the 3×3 keys `1 2 3 / q w e / a s d` (slots 1…9, the preset keys' layout);
+/// digits `4`–`9` name the same slots. Matched by physical key, so the keyboard layout and input source do not matter.
+public enum ZoneSlots {
+    public static let characters: [Character] = ["1", "2", "3", "q", "w", "e", "a", "s", "d"]
+
+    /// Slot 1…9 of a zone character (case-insensitive), nil for anything else.
+    public static func slot(for character: Character) -> Int? {
+        let c = Character(character.lowercased())
+        if let i = characters.firstIndex(of: c) { return i + 1 }
+        if c.isASCII, let d = c.wholeNumberValue, (4...9).contains(d) { return d }
+        return nil
+    }
+
+    /// Slot of a physical key (its unshifted ANSI character); nil when the key is no zone character.
+    public static func slot(for key: PhysicalKey) -> Int? {
+        let name = key.name
+        guard name.count == 1, let c = name.first else { return nil }
+        return slot(for: c)
+    }
 }
 
 public struct PresetGrid: Equatable, Sendable {
@@ -26,19 +49,30 @@ public struct PresetGrid: Equatable, Sendable {
     public let columnWeights: [Double]
     public let rowWeights: [Double]
     private let labelCells: [Int: CellRect]
+    /// §16.20: the character the grid wrote for each slot, and the physical key that selects it.
+    private let labelChars: [Int: Character]
+    private let labelKeys: [PhysicalKey: Int]
 
     public init(name: String, rows rowSpecs: [String], columnWeights: [Double]? = nil, rowWeights: [Double]? = nil) throws(GridError) {
         guard !rowSpecs.isEmpty else { throw .empty }
-        let tokens = rowSpecs.map { $0.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init) }
+        // §16.20: a row without blanks is one cell per character (`"123"`); otherwise blank-separated cells (`"1 2 3"`)
+        let tokens = rowSpecs.map { row -> [String] in
+            let split = row.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+            return split.count == 1 ? split[0].map(String.init) : split
+        }
         let cols = tokens[0].count
         guard cols > 0 else { throw .empty }
         var labels: [[Int]] = []
+        var chars: [Int: Character] = [:]
         for (r, row) in tokens.enumerated() {
             guard row.count == cols else { throw .raggedRows(row: r + 1) }
             var parsed: [Int] = []
             for t in row {
-                // zone labels are the zone keys 1–9 (§5.2)
-                guard let n = Int(t), (1...9).contains(n), t.allSatisfy(\.isASCII) else { throw .invalidCell(t) }
+                // zone labels are the zone keys (§5.2, §16.20): 1 2 3 q w e a s d, or the digits 4–9 for slots 4–9
+                guard t.count == 1, let ch = t.first, ch.isASCII, let n = ZoneSlots.slot(for: ch) else { throw .invalidCell(t) }
+                let c = Character(ch.lowercased())
+                if let seen = chars[n], seen != c { throw .duplicateSlot(seen, c) }
+                chars[n] = c
                 parsed.append(n)
             }
             labels.append(parsed)
@@ -72,9 +106,34 @@ public struct PresetGrid: Equatable, Sendable {
         self.columnWeights = cw
         self.rowWeights = rw
         self.labelCells = cells
+        self.labelChars = chars
+        var keys: [PhysicalKey: Int] = [:]
+        for (n, c) in chars { if let k = PhysicalKey(name: String(c)) { keys[k] = n } }
+        self.labelKeys = keys
     }
 
+    /// Zone slots in ascending order.
     public var zones: [Int] { labelCells.keys.sorted() }
+
+    /// §16.20: zones top → bottom, left → right by their top-left cell — the order of labels, addresses and the
+    /// tab cursor.
+    public var readingOrder: [Int] {
+        labelCells.sorted { ($0.value.row, $0.value.col) < ($1.value.row, $1.value.col) }.map(\.key)
+    }
+
+    /// The character the grid wrote for `zone` (`q` in `123/qwe`, `4` in `12/34`); the slot's digit if unknown.
+    public func label(for zone: Int) -> Character {
+        labelChars[zone] ?? Character(String(zone))
+    }
+
+    /// The zone a physical key selects: only the characters this grid wrote (`4` is no key in `123/qwe`).
+    public func zone(forKey key: PhysicalKey) -> Int? { labelKeys[key] }
+
+    /// Same cells, weights and characters, whatever the name (the §16.20 favourites warning).
+    public func hasSameLayout(as other: PresetGrid) -> Bool {
+        columns == other.columns && rows == other.rows && columnWeights == other.columnWeights
+            && rowWeights == other.rowWeights && labelCells == other.labelCells && labelChars == other.labelChars
+    }
 
     public func cells(of zone: Int) -> CellRect? { labelCells[zone] }
 
@@ -120,7 +179,7 @@ public enum DefaultPresets {
             (.one, "single", ["1"]),
             (.two, "halves", ["1 2"]),
             (.three, "quarters", ["1 2", "3 4"]),
-            (.q, "sixths", ["1 2 5", "3 4 6"]),
+            (.q, "sixths", ["123", "qwe"]),  // §16.20 ZP-49 (was 1 2 5 / 3 4 6)
             (.w, "main-left", ["1 1 2", "1 1 3"]),
             (.e, "main-top", ["1 1", "1 1", "2 3"]),
             (.a, "thirds", ["1 2 3"]),

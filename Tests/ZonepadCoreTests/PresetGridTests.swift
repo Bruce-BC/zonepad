@@ -5,7 +5,7 @@ final class PresetGridTests: XCTestCase {
     func testAllNineDefaultsExistWithSpecShapes() {
         XCTAssertEqual(Set(DefaultPresets.all.keys), Set(PresetKey.allCases))
         XCTAssertEqual(DefaultPresets.all[.three]!.zones, [1,2,3,4])
-        XCTAssertEqual(DefaultPresets.all[.q]!.cells(of: 5), CellRect(col: 2, row: 0, width: 1, height: 1))
+        XCTAssertEqual(DefaultPresets.all[.q]!.cells(of: 5), CellRect(col: 1, row: 1, width: 1, height: 1))  // §16.20 `w`
         XCTAssertEqual(DefaultPresets.all[.w]!.cells(of: 1), CellRect(col: 0, row: 0, width: 2, height: 2))
         XCTAssertEqual(DefaultPresets.all[.e]!.cells(of: 1), CellRect(col: 0, row: 0, width: 2, height: 2))
         XCTAssertEqual(DefaultPresets.all[.a]!.columns, 3); XCTAssertEqual(DefaultPresets.all[.d]!.rows, 3)
@@ -20,8 +20,10 @@ final class PresetGridTests: XCTestCase {
         XCTAssertEqual(g.rectangle(for: [1,2,3]), CellRect(col: 0, row: 0, width: 2, height: 2))
         XCTAssertEqual(g.rectangle(for: [1,2,3,4]), CellRect(col: 0, row: 0, width: 2, height: 2))
     }
+    /// The pre-v1.1 sixths grid `1 2 5 / 3 4 6`, still valid when a user writes it (§16.20).
+    static let oldSixths = try! PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])
     func testSixthsMergeRule() {
-        let g = DefaultPresets.all[.q]!
+        let g = Self.oldSixths
         XCTAssertEqual(g.rectangle(for: [1,2,3,4]), CellRect(col: 0, row: 0, width: 2, height: 2))
         for ok: Set<Int> in [[2,5],[4,6],[5,6],[1,2,5],[3,4,6],[2,4,5,6],[1,2,3,4,5,6]] { XCTAssertNotNil(g.rectangle(for: ok), "\(ok)") }
         XCTAssertEqual(g.rectangle(for: [1,5]), CellRect(col: 0, row: 0, width: 3, height: 1))
@@ -51,7 +53,9 @@ final class PresetGridTests: XCTestCase {
 }
 
 final class EnclosingRectangleTests: XCTestCase {
-    private func enc(_ k: PresetKey, _ z: Set<Int>) -> Set<Int>? { DefaultPresets.all[k]!.enclosingZones(for: z) }
+    private func enc(_ k: PresetKey, _ z: Set<Int>) -> Set<Int>? {
+        (k == .q ? PresetGridTests.oldSixths : DefaultPresets.all[k]!).enclosingZones(for: z)  // q: the user-written 125/346
+    }
     func testQuartersDiagonalIsWhole() {
         let g = DefaultPresets.all[.three]!
         for z: Set<Int> in [[1,4],[2,3]] {
@@ -77,3 +81,62 @@ final class EnclosingRectangleTests: XCTestCase {
         XCTAssertEqual(enc(.three, [1,2,3,4]), [1,2,3,4])
     }
 }
+
+// MARK: - §16.20 ZP-49 zone keys `1 2 3 q w e a s d`, 6-split `123/qwe`
+
+final class GridCharacterTests: XCTestCase {
+    let six = DefaultPresets.all[.q]!
+
+    func testSixSplitGridSlots() throws {
+        XCTAssertEqual(six.zones, [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(six.zones.map { six.label(for: $0) }, ["1", "2", "3", "q", "w", "e"])
+        XCTAssertEqual(six.cells(of: 3), CellRect(col: 2, row: 0, width: 1, height: 1))
+        XCTAssertEqual(six.cells(of: 4), CellRect(col: 0, row: 1, width: 1, height: 1))  // q
+        XCTAssertEqual(six.cells(of: 6), CellRect(col: 2, row: 1, width: 1, height: 1))  // e
+        // the zone keys are the physical keys the grid wrote
+        XCTAssertEqual(six.zone(forKey: .q), 4); XCTAssertEqual(six.zone(forKey: .w), 5); XCTAssertEqual(six.zone(forKey: .e), 6)
+        XCTAssertEqual(six.zone(forKey: .digit1), 1)
+        XCTAssertNil(six.zone(forKey: .digit4), "4 is not written in 123/qwe")
+        XCTAssertNil(six.zone(forKey: .a))
+        // the slot table: 1 2 3 q w e a s d = 1…9, digits 4–9 the same slots
+        let g = try PresetGrid(name: "x", rows: ["123", "qwe", "asd"])
+        XCTAssertEqual(g.zones, Array(1...9))
+        XCTAssertEqual(g.zones.map { g.label(for: $0) }, ["1", "2", "3", "q", "w", "e", "a", "s", "d"])
+        let digits = try PresetGrid(name: "x", rows: ["1 2 3", "4 5 6", "7 8 9"])
+        XCTAssertEqual(digits.cells(of: 7), g.cells(of: 7))
+        XCTAssertEqual(digits.label(for: 7), "7")
+        // spaced, unspaced and upper-case rows read alike
+        XCTAssertEqual(try PresetGrid(name: "sixths", rows: ["1 2 3", "Q W E"]), six)
+        // the other defaults keep their digits
+        XCTAssertEqual(DefaultPresets.all[.three]!.zones.map { DefaultPresets.all[.three]!.label(for: $0) }, ["1", "2", "3", "4"])
+    }
+    func testSixSplitLeftTwoThirds() {
+        XCTAssertEqual(six.enclosingZones(for: [1, 5]), [1, 2, 4, 5])  // 1+w
+        XCTAssertEqual(six.enclosingZones(for: [4, 2]), [1, 2, 4, 5])  // q+2
+        XCTAssertEqual(six.rectangle(for: [1, 5]), CellRect(col: 0, row: 0, width: 2, height: 2))
+    }
+    func testSixSplitRightTwoThirds() {
+        XCTAssertEqual(six.enclosingZones(for: [5, 3]), [2, 3, 5, 6])  // w+3
+        XCTAssertEqual(six.enclosingZones(for: [2, 6]), [2, 3, 5, 6])  // 2+e
+        XCTAssertEqual(six.rectangle(for: [2, 6]), CellRect(col: 1, row: 0, width: 2, height: 2))
+    }
+    func testSixSplitDiagonalWhole() {
+        XCTAssertEqual(six.enclosingZones(for: [1, 6]), [1, 2, 3, 4, 5, 6])  // 1+e
+        XCTAssertEqual(six.enclosingZones(for: [4, 3]), [1, 2, 3, 4, 5, 6])  // q+3
+        XCTAssertEqual(six.enclosingZones(for: [1, 3]), [1, 2, 3])          // top row
+        XCTAssertEqual(six.enclosingZones(for: [4, 6]), [4, 5, 6])          // bottom row
+        XCTAssertEqual(six.enclosingZones(for: [1, 4]), [1, 4])             // left third
+    }
+    func testGridDuplicateSlot() {
+        XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1 2 q", "4 w e"])) {
+            XCTAssertEqual($0 as? GridError, .duplicateSlot("q", "4"))
+        }
+        XCTAssertThrowsError(try PresetGrid(name: "x", rows: ["1x"])) { XCTAssertEqual($0 as? GridError, .invalidCell("x")) }
+    }
+    func testReadingOrder() throws {
+        XCTAssertEqual(six.readingOrder, [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(PresetGridTests.oldSixths.readingOrder, [1, 2, 5, 3, 4, 6])
+        XCTAssertEqual(DefaultPresets.all[.w]!.readingOrder, [1, 2, 3])
+    }
+}
+

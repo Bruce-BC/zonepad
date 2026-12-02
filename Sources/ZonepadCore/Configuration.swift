@@ -364,11 +364,20 @@ public struct ConfigurationLoader {
                     c.presets[key] = try PresetGrid(
                         name: p.name ?? DefaultPresets.all[key]?.name ?? name,
                         rows: p.grid, columnWeights: p.cols, rowWeights: p.rows)
+                } catch .duplicateSlot(let first, let second) {
+                    // §16.20: an ambiguous zone key is an error, not a dropped preset
+                    throw err("presets.\(name).grid: '\(first)' and '\(second)' are the same zone (1 2 3 q w e a s d = 1–9; "
+                              + "digits 4–9 name the same zones as q w e a s d), use one of them", "presets.\(name)", "grid")
                 } catch {
                     c.presets[key] = nil
                     warnings.append("presets.\(name): invalid grid (\(error)), preset removed")
                 }
             }
+        }
+        // §16.20: favourites written for the old 6-split (125/346) now point at other zones; warn, never convert
+        if c.favorites.contains(where: { $0.preset == .q }), let q = c.presets[.q], let d = DefaultPresets.all[.q],
+           q.hasSameLayout(as: d) {
+            warnings.append("favorites: q zones follow 123/qwe since v1.1")
         }
         return (c, warnings)
     }

@@ -159,12 +159,12 @@ final class InputMachineTests: XCTestCase {
         enterZones(preset: .q)
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1], preset: .q))
         XCTAssertEqual(fx(down(.digit2, 20)), pv([1, 2], preset: .q))
-        XCTAssertEqual(fx(down(.digit3, 30)), pv([1, 2, 3, 4], preset: .q))  // 1+2+3 encloses the big block
-        XCTAssertEqual(fx(down(.digit4, 40)), [])
+        XCTAssertEqual(fx(down(.q, 30)), pv([1, 2, 4, 5], preset: .q))  // §16.20: 1+2+q encloses the left two-thirds
+        XCTAssertEqual(fx(down(.w, 40)), [])
         XCTAssertEqual(fx(up(.digit1, 100)), [])
         XCTAssertEqual(fx(up(.digit2, 101)), [])
-        XCTAssertEqual(fx(up(.digit3, 102)), [])
-        XCTAssertEqual(fx(up(.digit4, 103)), placed([1, 2, 3, 4], preset: .q))
+        XCTAssertEqual(fx(up(.q, 102)), [])
+        XCTAssertEqual(fx(up(.w, 103)), placed([1, 2, 4, 5], preset: .q))
     }
 
     func testZoneNotInPresetRejected() {
@@ -1263,5 +1263,83 @@ final class InputMachineTests: XCTestCase {
         // history exists but is missing from the configuration: no orientation fallback either
         ctx.lastPreset = .s
         XCTAssertNil(ctx.recentPreset(for: .index(1), configuration: c))
+    }
+
+    // MARK: - §16.20 ZP-49 zone keys follow the grid characters
+
+    func testZoneStageQKeyIsZoneFour() {
+        enterZones(preset: .q)
+        send(up(.q, 5))  // the preset key goes up first
+        XCTAssertEqual(fx(down(.q, 10)), pv([4], preset: .q))
+        XCTAssertEqual(fx(up(.q, 20)), placed([4], preset: .q))
+    }
+
+    func testSixSplitLeftAndRightTwoThirdsKeys() {
+        enterZones(preset: .q)
+        send(up(.q, 5))
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1], preset: .q))
+        XCTAssertEqual(fx(down(.w, 20)), pv([1, 2, 4, 5], preset: .q))  // 1+w
+        XCTAssertEqual(fx(up(.w, 30)), pv([1], preset: .q))
+        XCTAssertEqual(fx(down(.w, 40)), pv([1, 2, 4, 5], preset: .q))
+        XCTAssertEqual(fx(up(.digit1, 50)), [])
+        XCTAssertEqual(fx(up(.w, 60)), placed([1, 2, 4, 5], preset: .q))
+        enterZones(preset: .q)
+        send(up(.q, 5))
+        XCTAssertEqual(fx(down(.digit2, 10)), pv([2], preset: .q))
+        XCTAssertEqual(fx(down(.e, 20)), pv([2, 3, 5, 6], preset: .q))  // 2+e
+        XCTAssertEqual(fx(up(.digit2, 30)), [])
+        XCTAssertEqual(fx(up(.e, 40)), placed([2, 3, 5, 6], preset: .q))
+    }
+
+    func testSixSplitOnlyGridCharacters() {
+        enterZones(preset: .q)
+        send(up(.q, 5))
+        // 4–6 name the same slots as q w e but the grid wrote letters; a s d are not in the grid
+        for k in [PhysicalKey.digit4, .digit5, .digit6] { XCTAssertEqual(fx(down(k, 10)), [.reject(.unexpectedKey)], k.name) }
+        XCTAssertEqual(fx(down(.a, 20)), [.reject(.zoneNotInPreset(7))])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .q))
+    }
+
+    func testPresetKeyUpNotZoneInput() {
+        enterZones(preset: .q)  // q still held: it chose the 6-split
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1], preset: .q))
+        let r = send(up(.q, 15))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [], "the preset key's keyUp is not a zone release")
+        XCTAssertEqual(fx(down(.w, 20)), pv([1, 2, 4, 5], preset: .q))
+        XCTAssertEqual(fx(up(.w, 30)), pv([1], preset: .q))
+        XCTAssertEqual(fx(up(.digit1, 300)), placed([1], preset: .q))  // past the release grace
+        // released before any zone key: nothing at all
+        enterZones(preset: .q)
+        XCTAssertEqual(fx(up(.q, 5)), [])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .q))
+    }
+
+    func testQuartersStillDigits() {
+        enterZones()
+        XCTAssertEqual(fx(down(.digit4, 10)), pv([4]))
+        XCTAssertEqual(fx(down(.q, 15)), [.reject(.unexpectedKey)], "q is not written in 12/34")
+        XCTAssertEqual(fx(down(.digit1, 20)), pv([1, 2, 3, 4]))
+        XCTAssertEqual(fx(up(.digit4, 30)), [])
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))
+    }
+
+    func testZoneCursorReadingOrder() throws {
+        var c = ZonepadConfiguration.defaults
+        c.presets[.q] = try PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])  // a user-written digit grid
+        m = InputMachine(configuration: c)
+        enterZones(preset: .q)
+        var order: [Int] = []
+        for i in 0..<7 {
+            guard case .preview(_, _, let z, _)? = fx(down(.tab, 10 + i)).first, let only = z.first else { return XCTFail() }
+            order.append(only)
+        }
+        XCTAssertEqual(order, [1, 2, 5, 3, 4, 6, 1], "top → bottom, left → right, wrapping")
+        XCTAssertEqual(fx(down(.tab, 30, .shift)), pv([6], preset: .q))
+        // locked zones are skipped in the same order
+        ctx.locked = [5]
+        XCTAssertEqual(fx(down(.tab, 40, .shift)), pv([4], preset: .q))
+        XCTAssertEqual(fx(down(.tab, 41, .shift)), pv([3], preset: .q))
+        XCTAssertEqual(fx(down(.tab, 42, .shift)), pv([2], preset: .q))
     }
 }

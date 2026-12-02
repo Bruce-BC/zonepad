@@ -40,10 +40,15 @@ public final class CommandHandler {
                 return ZonepadResponse(ok: false, message: "invalid address: \(text)")
             }
             let window = app.map { service.accessibility.frontWindow(ofApp: $0) } ?? service.accessibility.focusedWindow()
+            // §16.20 / §16.11: the reply names every zone the window covers, in the grid's letters (`2.q.1w` → `2.q.12qw`)
+            let grid = service.configuration.presets[address.preset]
+            var covered = address
+            if let all = grid?.enclosingZones(for: address.zones) { covered.zones = all }
+            let shown = covered.text(using: grid)
             switch service.place(address, window: window) {
-            case .placed: return ZonepadResponse(ok: true, message: "placed \(address.text)")
+            case .placed: return ZonepadResponse(ok: true, message: "placed \(shown)")
             case .movedOnly: return ZonepadResponse(ok: true, message: "window is not resizable; moved only")
-            case .exitingFullScreen: return ZonepadResponse(ok: true, message: "leaving full screen, then placing \(address.text)")
+            case .exitingFullScreen: return ZonepadResponse(ok: true, message: "leaving full screen, then placing \(shown)")
             case .noWindow:
                 return ZonepadResponse(ok: false, message: app.map { "no window for app \($0)" } ?? "no focused window")
             case .failed(let m): return ZonepadResponse(ok: false, message: m)

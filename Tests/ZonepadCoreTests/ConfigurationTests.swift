@@ -164,7 +164,7 @@ final class ConfigurationTests: XCTestCase {
         enabled = false
         """
         let (c, w) = try ConfigurationLoader.parse(text)
-        XCTAssertEqual(w, [])
+        XCTAssertEqual(w, ["favorites: q zones follow 123/qwe since v1.1"])  // §16.20: a 6-split favourite
         XCTAssertFalse(c.showOnPrefix)
         XCTAssertEqual(c.favorites, [ZoneAddress.parse("1.3.12")!, ZoneAddress.parse("2.q.1234")!,
                                      ZoneAddress(monitor: .current, preset: .one, zones: [1])])
@@ -240,5 +240,36 @@ final class ConfigurationTests: XCTestCase {
                 XCTAssertEqual(($0 as? ConfigError)?.line, 3, bad)
             }
         }
+    }
+
+    // MARK: - §16.20 ZP-49 6-split 123/qwe
+
+    func testDefaultSixSplitGrid() throws {
+        let q = try ConfigurationLoader.parse("").0.presets[.q]!
+        XCTAssertEqual(q.zones.map { q.label(for: $0) }, ["1", "2", "3", "q", "w", "e"])
+        // a user-written grid stays as written (digits keep working)
+        let old = try ConfigurationLoader.parse("[presets.q]\ngrid = [\"1 2 5\", \"3 4 6\"]\n").0.presets[.q]!
+        XCTAssertEqual(old.cells(of: 5), CellRect(col: 2, row: 0, width: 1, height: 1))
+        XCTAssertEqual(old.label(for: 5), "5")
+    }
+
+    func testGridDuplicateSlotError() {
+        XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[presets.q]\nname = \"x\"\ngrid = [\"12q\", \"4we\"]\n")) {
+            let e = $0 as? ConfigError
+            XCTAssertEqual(e?.line, 4)
+            XCTAssertTrue(e?.message.contains("presets.q") == true && e?.message.contains("'q'") == true
+                          && e?.message.contains("'4'") == true, e?.message ?? "")
+        }
+    }
+
+    func testSixSplitFavouriteWarning() throws {
+        let line = "favorites: q zones follow 123/qwe since v1.1"
+        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nlist = [\"1.3.12\", \"2.q.1234\"]\n").warnings, [line])
+        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nlist = [\"1.3.12\"]\n").warnings, [], "no 6-split favourite")
+        XCTAssertEqual(try ConfigurationLoader.parse(
+            "[favorites]\nlist = [\"2.q.1234\"]\n[presets.q]\ngrid = [\"1 2 5\", \"3 4 6\"]\n").warnings, [],
+            "the user wrote their own q grid")
+        // the favourite itself is not converted
+        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nlist = [\"2.q.1234\"]\n").0.favorites.first?.zones, [1, 2, 3, 4])
     }
 }
