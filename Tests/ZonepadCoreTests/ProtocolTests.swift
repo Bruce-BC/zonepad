@@ -1,0 +1,36 @@
+import XCTest
+@testable import ZonepadCore
+
+final class ProtocolTests: XCTestCase {
+    func testParseCommands() throws {
+        XCTAssertEqual(try CLIParser.parse(["place", "1.3.12"]).get(), .request(.place(address: "1.3.12", app: nil), json: false))
+        XCTAssertEqual(try CLIParser.parse(["place", "0.q.1234", "--app", "Ghostty"]).get(), .request(.place(address: "0.q.1234", app: "Ghostty"), json: false))
+        XCTAssertEqual(try CLIParser.parse(["focus", "west"]).get(), .request(.focusDirection(.west), json: false))
+        XCTAssertEqual(try CLIParser.parse(["focus", "monitor", "2"]).get(), .request(.focusMonitor(2), json: false))
+        XCTAssertEqual(try CLIParser.parse(["list", "windows", "--json"]).get(), .request(.list(.windows), json: true))
+        for c in ["reload", "doctor", "quit"] { XCTAssertNoThrow(try CLIParser.parse([c]).get()) }
+        XCTAssertEqual(try CLIParser.parse(["--help"]).get(), .help)
+        XCTAssertEqual(try CLIParser.parse([]).get(), .help)
+        XCTAssertEqual(try CLIParser.parse(["--version"]).get(), .version)
+        XCTAssertEqual(try CLIParser.parse(["app"]).get(), .runApp)
+        for bad in [["place"], ["place", "9.x.1"], ["focus", "up"], ["list", "apps"], ["nope"],
+                    ["focus", "monitor", "x"], ["place", "1.1.1", "--app"], ["reload", "extra"]] {
+            XCTAssertThrowsError(try CLIParser.parse(bad).get(), "\(bad)")
+        }
+    }
+
+    func testHelpListsEveryCommand() {
+        for w in ["place", "focus", "list", "reload", "doctor", "quit"] { XCTAssertTrue(CLIParser.helpText.contains(w)) }
+    }
+
+    func testRequestRoundTripsThroughJSON() throws {
+        let all: [ZonepadRequest] = [.place(address: "1.3.12", app: nil), .place(address: "0.q.1", app: "Ghostty"),
+            .focusDirection(.north), .focusMonitor(3), .list(.monitors), .list(.presets), .list(.windows), .reload, .doctor, .quit]
+        for r in all {
+            let data = try JSONEncoder().encode(r)
+            XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), r)
+        }
+        let resp = ZonepadResponse(ok: false, message: "m", json: "{}")
+        XCTAssertEqual(try JSONDecoder().decode(ZonepadResponse.self, from: JSONEncoder().encode(resp)), resp)
+    }
+}

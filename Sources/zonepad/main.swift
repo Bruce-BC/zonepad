@@ -1,1 +1,60 @@
-print("zonepad")
+import Foundation
+import ZonepadCore
+
+func err(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
+
+func runApp() -> Never {
+    err("zonepad: app mode not built yet")
+    exit(70)
+}
+
+func localDoctor() -> Never {
+    print("zonepad doctor (local)")
+    do {
+        let (cfg, warnings) = try ConfigurationLoader.load(url: ConfigurationLoader.defaultURL)
+        print("config: ok (\(ConfigurationLoader.defaultURL.path))")
+        for w in warnings { print("config warning: \(w)") }
+        for c in ShortcutAudit.conflicts(configuration: cfg, system: []) {
+            print("conflict: \(c.binding) \(c.chord) with \(c.with)")
+        }
+    } catch {
+        let line = error.line.map { " (line \($0))" } ?? ""
+        print("config: error\(line): \(error.message)")
+    }
+    print("app not running — permission and Secure Input not checked")
+    exit(2)
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+if args.isEmpty && Bundle.main.bundlePath.hasSuffix(".app") { runApp() }
+
+switch CLIParser.parse(args) {
+case .failure(let e):
+    err("zonepad: \(e.message)")
+    err(CLIParser.helpText)
+    exit(64)
+case .success(.help):
+    print(CLIParser.helpText)
+    exit(0)
+case .success(.version):
+    print("0.1.0")
+    exit(0)
+case .success(.runApp):
+    runApp()
+case .success(.request(let request, let json)):
+    let path = SocketTransport.defaultPath()
+    do {
+        let resp = try SocketTransport.send(request, path: path)
+        print(json ? (resp.json ?? resp.message) : resp.message)
+        exit(resp.ok ? 0 : 1)
+    } catch {
+        switch error {
+        case .notRunning:
+            if request == .doctor { localDoctor() }
+            err("zonepad app is not running (socket \(path))")
+            exit(2)
+        case .io(let m): err("zonepad: \(m)"); exit(1)
+        case .badResponse: err("zonepad: bad response from app"); exit(1)
+        }
+    }
+}
