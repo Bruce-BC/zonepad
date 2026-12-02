@@ -15,18 +15,15 @@ public final class CommandHandler {
     private static let notTrusted = ZonepadResponse(
         ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility")
 
+    /// One switch; requests that touch windows check the Accessibility permission first.
     public func handle(_ request: ZonepadRequest) -> ZonepadResponse {
         switch request {
         case .reload: return reload()
         case .doctor: return doctor()
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
-        case .list(.presets):
-            return ZonepadResponse(ok: true, message: "presets", json: service.listJSON(.presets))
-        default: break
-        }
-        guard service.accessibility.isTrusted() else { return Self.notTrusted }
-        switch request {
+        case .list(.presets): return list(.presets)  // configuration only: no permission needed
         case .place(let text, let app):
+            guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let address = ZoneAddress.parse(text) else {
                 return ZonepadResponse(ok: false, message: "invalid address: \(text)")
             }
@@ -40,17 +37,26 @@ public final class CommandHandler {
             case .failed(let m): return ZonepadResponse(ok: false, message: m)
             }
         case .focusDirection(let d):
+            guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return service.focus(d)
                 ? ZonepadResponse(ok: true, message: "focused \(d.rawValue)")
                 : ZonepadResponse(ok: false, message: "no window to the \(d.rawValue)")
         case .focusMonitor(let n):
+            guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return service.focusMonitor(.index(n), from: service.accessibility.focusedWindow())
                 ? ZonepadResponse(ok: true, message: "focused monitor \(n)")
                 : ZonepadResponse(ok: false, message: "no window on monitor \(n)")
         case .list(let kind):
-            return ZonepadResponse(ok: true, message: kind.rawValue, json: service.listJSON(kind))
-        case .reload, .doctor, .quit:
-            return ZonepadResponse(ok: false, message: "unreachable")
+            guard service.accessibility.isTrusted() else { return Self.notTrusted }
+            return list(kind)
+        }
+    }
+
+    private func list(_ kind: ListKind) -> ZonepadResponse {
+        do {
+            return ZonepadResponse(ok: true, message: kind.rawValue, json: try service.listJSON(kind))
+        } catch {
+            return ZonepadResponse(ok: false, message: "cannot encode \(kind.rawValue): \(error)")
         }
     }
 }

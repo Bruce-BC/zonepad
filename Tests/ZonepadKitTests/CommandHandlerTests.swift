@@ -37,6 +37,16 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(arr.map { $0["index"] as! Int }, [1, 2, 3])
     }
 
+    func testHandlerListEncodeErrorIsReportedNotEmpty() {
+        let r = Rig()
+        let bad = Rect(x: .nan, y: 0, width: 100, height: 100)  // JSONEncoder refuses non-finite numbers
+        r.disp.list = [DisplayInfo(id: "N", frame: bad, visibleFrame: bad)]
+        let res = r.handler().handle(.list(.monitors))
+        XCTAssertFalse(res.ok, "an encode failure is not an empty list")
+        XCTAssertNil(res.json)
+        XCTAssertTrue(res.message.contains("cannot encode"), res.message)
+    }
+
     func testHandlerWithoutPermissionFailsClearly() {
         let r = Rig(); r.ax.trusted = false
         for req: ZonepadRequest in [.place(address: "1.1.1", app: nil), .focusDirection(.west), .focusMonitor(1), .list(.windows)] {

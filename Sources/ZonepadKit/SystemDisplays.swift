@@ -11,9 +11,6 @@ public enum Coordinates {
     public static func cocoaRect(fromAX r: Rect, primaryHeight: Double) -> CGRect {
         CGRect(x: r.x, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
-
-    /// Height of the primary display (the one holding the menu bar, `NSScreen.screens[0]`).
-    public static var primaryHeight: Double { Double(NSScreen.screens.first?.frame.height ?? 0) }
 }
 
 /// Displays are read at every call, so reconfiguration is picked up at the next action (ZP-03).

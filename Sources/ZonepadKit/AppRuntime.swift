@@ -77,6 +77,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             return swallow
         }
         tap.onDisabled = { [weak self] in self?.session.reset(); self?.rescheduleTick() }  // tap thread
+        // effect side (main) → tap thread, e.g. ending a session whose monitor `0` has no captured window
+        session.performOnInputThread = { [weak self] block in
+            guard let self, let tap = self.tap else { return }
+            tap.perform { block(); self.rescheduleTick() }
+        }
         menu = MenuBarController(onReload: { [weak self] in self?.store.reload() },
                                  onOpenConfig: { [weak self] in self?.openConfig() },
                                  onQuit: { NSApp.terminate(nil) })

@@ -35,10 +35,15 @@ public final class SessionController {
     public var plate: PlatePort?
     /// macOS 「동작 줄이기」 for the plate (read at each use). Effect side.
     public var motion: MotionSettings = SystemMotionSettings()
+    /// Effect side → input thread: runs a block where `handle` runs (inline by default, `tap.perform` in the
+    /// app). Used when the effect side cannot carry a stage out, so the machine does not keep swallowing keys.
+    public var performOnInputThread: (@escaping () -> Void) -> Void = { $0() }
 
     private var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
     private var latest: ZonepadConfiguration
+    /// Input thread: counts sessions, so a cancel request from an older session's effects is ignored.
+    private var sessionSerial = 0
     // effect-side state: touched only inside scheduled blocks
     private var target: WindowPort?
     /// The captured window's frame, resizability and full-screen state, read once per session at the first preview.
@@ -64,10 +69,12 @@ public final class SessionController {
         // monitor count only matters inside modal stages; idle keystrokes stay cheap
         let count = machine.stage == .idle ? 0 : (displayCount.value ?? service.displays.displays().count)
         let result = machine.handle(event, monitorCount: count)
+        if result.effects.contains(.beginSession) { sessionSerial += 1 }
         if !result.effects.isEmpty {
             let effects = result.effects
             let config = machine.configuration
-            schedule { [weak self] in self?.run(effects, configuration: config) }
+            let serial = sessionSerial
+            schedule { [weak self] in self?.run(effects, configuration: config, session: serial) }
         }
         return result.swallow
     }
@@ -87,8 +94,9 @@ public final class SessionController {
     }
 
     /// Back to idle without placing (event tap disabled, permission lost): a keyUp may have been lost.
+    /// Keys whose keyDown was swallowed keep their keyUp swallowed.
     public func reset() {
-        machine = InputMachine(configuration: latest)
+        machine.reset(configuration: latest)
         let config = latest
         schedule { [weak self] in
             guard let self else { return }
@@ -96,9 +104,26 @@ public final class SessionController {
         }
     }
 
+    /// Input thread: ends session `serial` if it is still the running one (its effects found no target).
+    private func cancel(session serial: Int) {
+        guard serial == sessionSerial else { return }
+        let effects = machine.cancel()
+        guard !effects.isEmpty else { return }
+        let config = machine.configuration
+        schedule { [weak self] in self?.run(effects, configuration: config, session: serial) }
+    }
+
     // MARK: - effects
 
-    private func run(_ effects: [InputEffect], configuration: ZonepadConfiguration) {
+    /// Effect side: nothing to show for this stage (no captured window for monitor `0`, display gone):
+    /// beep, hide, and end the session on the input thread instead of letting it swallow keys until the timeout.
+    private func abandon(session serial: Int) {
+        feedback.beep()
+        hide()
+        performOnInputThread { [weak self] in self?.cancel(session: serial) }
+    }
+
+    private func run(_ effects: [InputEffect], configuration: ZonepadConfiguration, session serial: Int) {
         var rejected: Set<Int>?
         for effect in effects {
             switch effect {
@@ -106,6 +131,7 @@ public final class SessionController {
                 // a running window animation ends at its final state before the new target is read (§5.10)
                 service.mover.settleAll()
                 hidePlate(configuration)
+                service.plateReservedBySession = true
                 target = service.accessibility.focusedWindow()
                 targetGeometry = nil
                 scene = nil
@@ -114,12 +140,12 @@ public final class SessionController {
                 show(.observation(displays: service.orderedDisplays()))
             case .showPresets(let choice):
                 hidePlate(configuration)
-                guard let display = display(for: choice) else { feedback.beep(); hide(); continue }
+                guard let display = display(for: choice) else { abandon(session: serial); continue }
                 show(.presets(display: display, presets: configuration.presets))
             case .showZones(let choice, let preset):
                 hidePlate(configuration)  // nothing pressed yet: session start, or right after a reject
                 guard let s = zonesScene(choice, preset, lit: [], pending: [], configuration: configuration) else {
-                    feedback.beep(); hide(); continue
+                    abandon(session: serial); continue
                 }
                 show(s)
             case .preview(let choice, let preset, let zones, let pending):
@@ -138,6 +164,7 @@ public final class SessionController {
                 // the window goes where the plate is on screen now (§5.10); a ghost travel takes the plate over
                 let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
                 hidePlate(configuration)
+                service.plateReservedBySession = false  // the session's own move: the plate is free to travel
                 _ = service.place(address, window: target, visualFrom: visualFrom)
             case .focusMonitor(let choice):
                 _ = service.focusMonitor(choice, from: target)
@@ -155,6 +182,7 @@ public final class SessionController {
 
     private func endSession(configuration: ZonepadConfiguration) {
         hidePlate(configuration)
+        service.plateReservedBySession = false
         target = nil
         targetGeometry = nil
         hide()

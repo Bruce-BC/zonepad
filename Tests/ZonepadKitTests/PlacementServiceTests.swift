@@ -106,10 +106,10 @@ final class PlacementServiceTests: XCTestCase {
 
     func testListJSON() throws {
         let r = Rig()
-        let mon = try JSONSerialization.jsonObject(with: Data(r.service.listJSON(.monitors).utf8)) as! [[String: Any]]
+        let mon = try JSONSerialization.jsonObject(with: Data(try r.service.listJSON(.monitors).utf8)) as! [[String: Any]]
         XCTAssertEqual(mon.map { $0["index"] as! Int }, [1, 2, 3])
         XCTAssertEqual(mon.map { $0["id"] as! String }, ["L", "M", "B"])
-        let pr = try JSONSerialization.jsonObject(with: Data(r.service.listJSON(.presets).utf8)) as! [[String: Any]]
+        let pr = try JSONSerialization.jsonObject(with: Data(try r.service.listJSON(.presets).utf8)) as! [[String: Any]]
         XCTAssertEqual(pr.map { $0["key"] as! String }, ["1", "2", "3", "q", "w", "e", "a", "s", "d"])
         XCTAssertEqual(pr[3]["name"] as? String, "sixths")
         XCTAssertEqual(pr[3]["columns"] as? Int, 3)
@@ -156,7 +156,7 @@ final class PlacementServiceTests: XCTestCase {
     func testListWindowsSettlesFirst() {
         let r = Rig(); let w = win(100, 100)
         let (_, log) = animating(r, w)
-        _ = r.service.listJSON(.windows)
+        _ = try? r.service.listJSON(.windows)
         XCTAssertEqual(log(), ["finishNow", "visibleWindows"])
     }
 

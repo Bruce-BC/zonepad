@@ -203,6 +203,41 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertFalse(w.touched)
     }
 
+    func testCurrentMonitorWithoutTargetWindowEndsSession() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = nil  // nothing focused at the prefix
+        prefix(s)
+        XCTAssertTrue(down(s, .digit0))
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertTrue(s.isIdle, "the machine leaves the preset stage instead of swallowing keys until the timeout")
+        XCTAssertNil(s.deadline)
+        XCTAssertTrue(up(s, .digit0), "the keyUp of the swallowed 0 is still swallowed")
+        XCTAssertFalse(down(s, .q), "ordinary typing passes again")
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
+
+    func testStaleCancelFromEffectSideDoesNotEndANewerSession() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        var queue: [() -> Void] = []
+        s.schedule = { queue.append($0) }  // effects run later (main); the cancel hop runs inline (tap thread)
+        r.ax.focused = nil
+        prefix(s); tap(s, .digit0)  // session 1 waits in the preset stage
+        tap(s, .escape)             // ends session 1 on the tap thread
+        prefix(s)                   // session 2 armed before main ran session 1's effects
+        queue.forEach { $0() }
+        XCTAssertFalse(s.isIdle, "session 1's cancel must not end session 2")
+    }
+
+    func testResetKeepsOrphanKeyUpsSwallowed() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)
+        XCTAssertTrue(down(s, .tab, .option))  // prefix held while the tap is disabled
+        s.reset()
+        XCTAssertTrue(up(s, .tab), "its keyUp is swallowed as its keyDown was")
+        XCTAssertFalse(up(s, .tab))
+    }
+
     func testConfigurationUpdateDefersUntilIdle() {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         r.ax.focused = win(100, 100)
@@ -340,7 +375,7 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(ok.millis - now), 2)
         XCTAssertNotNil(ok.unit)
         // far in the future (> 10 s from now): now is used, nothing cached from it
-        let future = MonotonicClock.eventMillis(timestamp: n * 1_000, cached: nil, machNow: m, nanosNow: n)
+        let future = MonotonicClock.eventMillis(timestamp: UInt64.max / 2, cached: nil, machNow: m, nanosNow: n)  // no overflow at any uptime
         XCTAssertEqual(future.millis, now)
         XCTAssertNil(future.unit)
         // a cached unit that no longer fits this event: now is used, the cached unit is kept

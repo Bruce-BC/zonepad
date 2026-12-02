@@ -293,6 +293,36 @@ final class InputMachineTests: XCTestCase {
         XCTAssertFalse(send(up(.x, 40)).swallow)
     }
 
+    func testResetKeepsSwallowedKeysSoTheirKeyUpsAreSwallowed() {
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 5))
+        m.reset(configuration: .defaults)
+        XCTAssertEqual(m.stage, .idle)
+        XCTAssertNil(m.deadline)
+        XCTAssertTrue(send(up(.tab, 10)).swallow, "orphan keyUp of the swallowed prefix")
+        XCTAssertTrue(send(up(.digit2, 12)).swallow, "orphan keyUp of a swallowed modal key")
+        XCTAssertFalse(send(up(.tab, 14)).swallow, "only once")
+    }
+
+    func testFreshKeyDownForgetsAKeyUpThatWasLost() {
+        send(down(.tab, 0, .option))
+        m.reset(configuration: .defaults)  // the tab keyUp was lost while the tap was disabled
+        XCTAssertFalse(send(down(.tab, 50)).swallow, "plain tab passes")
+        XCTAssertFalse(send(up(.tab, 60)).swallow, "and so does its keyUp")
+    }
+
+    func testCancelEndsSessionAndKeepsSwallowedKeys() {
+        XCTAssertEqual(m.cancel(), [], "idle: nothing to cancel")
+        send(down(.tab, 0, .option))
+        send(down(.digit0, 5))
+        XCTAssertEqual(m.stage, .choosingPreset(.current))
+        XCTAssertEqual(m.cancel(), [.endSession(.cancelled)])
+        XCTAssertEqual(m.stage, .idle)
+        XCTAssertNil(m.deadline)
+        XCTAssertTrue(send(up(.digit0, 8)).swallow)
+        XCTAssertFalse(send(down(.q, 9)).swallow, "idle again: preset keys pass")
+    }
+
     func testModalKeyUpOfKeyPressedBeforeSessionPassesThrough() {
         XCTAssertFalse(send(down(.x, 0)).swallow)
         send(down(.tab, 5, .option))

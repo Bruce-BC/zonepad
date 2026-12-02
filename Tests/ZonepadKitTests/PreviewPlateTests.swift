@@ -160,6 +160,41 @@ final class PreviewPlateTests: XCTestCase {
         XCTAssertTrue(x.plate.events.isEmpty)
     }
 
+    func testCLIPlaceDuringSessionDoesNotTakeThePreviewPlate() {
+        let x = make(); toZones(x)
+        let other = FakeWindow(frame: Rect(x: 300, y: 300, width: 400, height: 300))
+        x.r.ax.apps["Other"] = other
+        down(x.s, .digit1); down(x.s, .digit2)
+        let preview = x.r.expected("1.3.12")
+        let before = x.plate.events
+        XCTAssertTrue(x.r.handler().handle(.place(address: "2.1.1", app: "Other")).ok)
+        XCTAssertEqual(other.setFrameCalls, [x.r.expected("2.1.1")], "the CLI move lands at once")
+        XCTAssertTrue(x.ghost.animations.isEmpty, "no ghost travel on the session's plate")
+        XCTAssertEqual(x.plate.events, before, "the preview plate is not moved or hidden")
+        XCTAssertEqual(x.plate.plateFrame, preview)
+        // the session's own placement still travels from the plate
+        let midSpring = Rect(x: 50, y: 60, width: 700, height: 400)
+        x.plate.presented = midSpring
+        up(x.s, .digit1); up(x.s, .digit2)
+        XCTAssertEqual(x.ghost.animations.count, 1)
+        XCTAssertEqual(x.ghost.animations.first?.from, midSpring)
+        x.ghost.complete()
+        XCTAssertEqual(x.w.setFrameCalls, [preview])
+        // after the session, CLI moves animate again
+        let again = x.r.handler().handle(.place(address: "2.3.2", app: "Other"))
+        XCTAssertTrue(again.ok, again.message)
+        XCTAssertEqual(x.ghost.animations.count, 2)
+    }
+
+    func testCLIPlaceBeforeAnyZoneKeyStillDoesNotTakeThePlate() {
+        let x = make(); toZones(x)  // zone stage, no plate yet
+        let other = FakeWindow(frame: Rect(x: 300, y: 300, width: 400, height: 300))
+        x.r.ax.apps["Other"] = other
+        XCTAssertTrue(x.r.handler().handle(.place(address: "2.1.1", app: "Other")).ok)
+        XCTAssertTrue(x.ghost.animations.isEmpty, "a travel now would be cut off by the next preview")
+        XCTAssertEqual(other.setFrameCalls, [x.r.expected("2.1.1")])
+    }
+
     // MARK: - AnimationCoordinator with a visual start
 
     func testCoordinatorGhostUsesVisualFromLiveIgnoresIt() {

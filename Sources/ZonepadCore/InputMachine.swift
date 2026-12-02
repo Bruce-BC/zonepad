@@ -82,6 +82,22 @@ public struct InputMachine: Sendable {
         }
     }
 
+    /// Back to idle without placing (event tap disabled, permission lost), on `configuration`. Keys whose
+    /// keyDown was swallowed stay recorded, so their keyUps are still swallowed instead of reaching an app
+    /// that never saw the keyDown.
+    public mutating func reset(configuration new: ZonepadConfiguration) {
+        stage = .idle
+        gesture = ZoneGesture()
+        deadline = nil
+        pendingConfiguration = nil
+        configuration = new
+    }
+
+    /// Ends a running session as cancelled (the effect side found nothing to act on); [] when idle.
+    public mutating func cancel() -> [InputEffect] {
+        stage == .idle ? [] : end(.cancelled)
+    }
+
     public mutating func handle(_ event: InputEvent, monitorCount: Int) -> InputResult {
         switch event {
         case .tick(let t):
@@ -120,6 +136,8 @@ public struct InputMachine: Sendable {
             swallowedDown.insert(s.key)
             return InputResult(swallow: true, effects: [.focus(dir)])
         }
+        // a new press of a key still recorded as swallowed means its keyUp was lost (tap disabled): forget it
+        swallowedDown.remove(s.key)
         return InputResult(swallow: false, effects: [])
     }
 

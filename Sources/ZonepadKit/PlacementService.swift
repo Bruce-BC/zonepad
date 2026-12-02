@@ -11,6 +11,10 @@ public final class PlacementService {
     public let feedback: FeedbackPort
     public var mover: WindowMover
     public var configuration: ZonepadConfiguration
+    /// Main thread. True while a key session runs (set by `SessionController`): the shared plate belongs to its
+    /// preview, so other moves (CLI `place`) land at once instead of taking the plate over for a ghost travel.
+    public var plateReservedBySession = false
+    private let immediate = ImmediateMover()
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
@@ -42,7 +46,7 @@ public final class PlacementService {
             return .failed(Self.message(for: error))
         }
         let resizable = window.isResizable
-        mover.move(window, to: target, from: current, visualFrom: visualFrom)
+        (plateReservedBySession ? immediate : mover).move(window, to: target, from: current, visualFrom: visualFrom)
         return resizable
             ? .placed(target)
             : .movedOnly(Rect(x: target.x, y: target.y, width: current.width, height: current.height))
@@ -99,17 +103,18 @@ public final class PlacementService {
         if configuration.cursorFollowsFocus { accessibility.moveCursor(toX: frame.midX, y: frame.midY) }
     }
 
-    public func listJSON(_ kind: ListKind) -> String {
+    /// Throws when the list cannot be encoded (e.g. a non-finite frame); never reports that as an empty list.
+    public func listJSON(_ kind: ListKind) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let data: Data?
+        let data: Data
         switch kind {
         case .monitors:
             struct Item: Encodable { let index: Int, id: String, frame: Rect, visibleFrame: Rect }
             let items = orderedDisplays().enumerated().map {
                 Item(index: $0.offset + 1, id: $0.element.id, frame: $0.element.frame, visibleFrame: $0.element.visibleFrame)
             }
-            data = try? encoder.encode(items)
+            data = try encoder.encode(items)
         case .presets:
             struct Item: Encodable { let key: String, name: String, rows: Int, columns: Int, zones: [Int] }
             let items = PresetKey.allCases.compactMap { k in
@@ -117,11 +122,11 @@ public final class PlacementService {
                     Item(key: k.rawValue, name: $0.name, rows: $0.rows, columns: $0.columns, zones: $0.zones)
                 }
             }
-            data = try? encoder.encode(items)
+            data = try encoder.encode(items)
         case .windows:
             mover.settleAll()
-            data = try? encoder.encode(accessibility.visibleWindows())
+            data = try encoder.encode(accessibility.visibleWindows())
         }
-        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return String(decoding: data, as: UTF8.self)
     }
 }
