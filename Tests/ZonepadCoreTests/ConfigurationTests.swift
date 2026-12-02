@@ -118,4 +118,62 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertNil(c.presets[.q]); XCTAssertNil(c.presets[.w]); XCTAssertNotNil(c.presets[.a])
         XCTAssertEqual(w.count, 2); XCTAssertTrue(w[0].hasPrefix("presets.q:")); XCTAssertTrue(w[1].hasPrefix("presets.w:"))
     }
+
+    // MARK: - v1.1 keys (spec §16)
+
+    func testV11DefaultsMatchSpec() throws {
+        let d = ZonepadConfiguration.defaults
+        XCTAssertTrue(d.showOnPrefix); XCTAssertEqual(d.favorites, []); XCTAssertTrue(d.favoritesAuto)
+        XCTAssertEqual(d.favoritesAutoCount, 5); XCTAssertTrue(d.pinningEnabled)
+        let empty = try ConfigurationLoader.parse("").0
+        XCTAssertEqual(empty.showOnPrefix, d.showOnPrefix); XCTAssertEqual(empty.favorites, d.favorites)
+        XCTAssertEqual(empty.favoritesAuto, d.favoritesAuto); XCTAssertEqual(empty.favoritesAutoCount, d.favoritesAutoCount)
+        XCTAssertEqual(empty.pinningEnabled, d.pinningEnabled)
+        // the existing spec example has none of the new keys: defaults apply
+        let c = try ConfigurationLoader.parse(specExample).0
+        XCTAssertTrue(c.showOnPrefix); XCTAssertEqual(c.favorites, []); XCTAssertTrue(c.pinningEnabled)
+    }
+    func testParsesV11Keys() throws {
+        let text = """
+        [overlay]
+        show_on_prefix = false
+
+        [favorites]
+        list = ["1.3.12", "2.q.1234", "0.1.1"]
+        auto = false
+        auto_count = 3
+
+        [pinning]
+        enabled = false
+        """
+        let (c, w) = try ConfigurationLoader.parse(text)
+        XCTAssertEqual(w, [])
+        XCTAssertFalse(c.showOnPrefix)
+        XCTAssertEqual(c.favorites, [ZoneAddress.parse("1.3.12")!, ZoneAddress.parse("2.q.1234")!,
+                                     ZoneAddress(monitor: .current, preset: .one, zones: [1])])
+        XCTAssertFalse(c.favoritesAuto)
+        XCTAssertEqual(c.favoritesAutoCount, 3)
+        XCTAssertFalse(c.pinningEnabled)
+    }
+    func testFavoritesInvalidAddressErrorHasLine() {
+        XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[favorites]\nlist = [\"1.3.12\", \"bad\"]\n")) {
+            XCTAssertEqual(($0 as? ConfigError)?.line, 3)
+            XCTAssertTrue(($0 as? ConfigError)?.message.contains("bad") == true)
+        }
+    }
+    func testAutoCountOutOfRangeErrors() {
+        for v in ["0", "10"] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("[favorites]\nauto = true\nauto_count = \(v)\n"), v) {
+                XCTAssertEqual(($0 as? ConfigError)?.line, 3, v)
+                XCTAssertTrue(($0 as? ConfigError)?.message.contains("auto_count") == true, v)
+            }
+        }
+        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nauto_count = 1\n").0.favoritesAutoCount, 1)
+        XCTAssertEqual(try ConfigurationLoader.parse("[favorites]\nauto_count = 9\n").0.favoritesAutoCount, 9)
+    }
+    func testV11TypeErrorsCarryLine() {
+        func line(_ t: String) -> Int? { do { _ = try ConfigurationLoader.parse(t); return nil } catch { return (error as ConfigError).line } }
+        XCTAssertEqual(line("gap = 1\n[overlay]\nshow_on_prefix = \"yes\"\n"), 3)
+        XCTAssertEqual(line("[pinning]\nenabled = 1\n"), 2)
+    }
 }

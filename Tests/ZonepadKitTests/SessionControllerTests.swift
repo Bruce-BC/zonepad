@@ -17,6 +17,13 @@ final class FakeOverlay: OverlayPort {
 final class SessionControllerTests: XCTestCase {
     var now: Millis = 1_000
 
+    /// v1 key flow: the first prefix only arms, the second shows the monitor numbers (spec §16.2 off).
+    var silentArmed: ZonepadConfiguration {
+        var c = ZonepadConfiguration.defaults
+        c.showOnPrefix = false
+        return c
+    }
+
     func makeSession(_ r: Rig, _ o: FakeOverlay, config: ZonepadConfiguration = .defaults) -> SessionController {
         SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
                           configuration: config)
@@ -60,7 +67,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testSessionShowsScenesInOrder() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmed)
         r.ax.focused = win(100, 100)
         XCTAssertTrue(down(s, .tab, .option)); up(s, .tab)
         XCTAssertTrue(o.scenes.isEmpty, "armed shows nothing")
@@ -100,7 +107,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testSessionCancelHidesWithoutMove() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmed)
         let w = win(100, 100); r.ax.focused = w
         prefix(s); prefix(s); tap(s, .digit1)
         XCTAssertTrue(down(s, .escape)); up(s, .escape)

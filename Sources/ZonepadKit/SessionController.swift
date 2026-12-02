@@ -170,6 +170,8 @@ public final class SessionController {
                 _ = service.focusMonitor(choice, from: target)
             case .focus(let direction):
                 _ = service.focus(direction)
+            case .previewFavorite, .showHints, .focusHint:
+                break  // v1.1 scenes and hint focus land with plan Task 3 (spec §16.3, §16.4)
             case .endSession:
                 endSession(configuration: configuration)
             }

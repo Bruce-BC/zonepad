@@ -156,3 +156,18 @@ public func monitorNumber(for key: PhysicalKey) -> Int? { digitKeys.firstIndex(o
 
 public enum Direction: String, CaseIterable, Codable, Sendable { case west, south, north, east }
 public enum AnimationMode: String, Codable, Sendable { case ghost, live, none }
+
+/// Window hint labels (§16.4): `1`–`9`, then `a`–`z`, assigned front-to-back; 35 at most.
+public enum HintLabels {
+    public static let keys: [PhysicalKey] = [
+        .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
+        .a, .b, .c, .d, .e, .f, .g, .h, .i, .j, .k, .l, .m, .n, .o, .p, .q, .r, .s, .t, .u, .v, .w, .x, .y, .z,
+    ]
+
+    public static func index(of key: PhysicalKey) -> Int? { keys.firstIndex(of: key) }
+
+    /// The label drawn for hint `index`; "" outside `keys`.
+    public static func text(at index: Int) -> String {
+        keys.indices.contains(index) ? keys[index].name : ""
+    }
+}

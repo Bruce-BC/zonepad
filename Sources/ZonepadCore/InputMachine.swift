@@ -15,6 +15,23 @@ public enum InputEvent: Equatable, Sendable {
     case keyDown(KeyStroke, at: Millis)
     case keyUp(PhysicalKey, at: Millis)
     case tick(at: Millis)
+    /// Modifier state after a flagsChanged event; never swallowed (§16.3: releasing the prefix modifier commits).
+    case modifiers(Modifiers, at: Millis)
+}
+
+/// What the effect side knows at the moment of an event (spec §16). The machine reads it per event and
+/// keeps none of it: favourites, locked zones and the current monitor may change between events.
+public struct InputContext: Equatable, Sendable {
+    public var monitorCount: Int
+    /// Favourite placements in cycle order (already filtered to addresses that resolve now).
+    public var favorites: [ZoneAddress]
+    /// Zones of the shown preset that overlap a pinned window (§16.6).
+    public var locked: Set<Int>
+    /// 1-based index of the monitor holding the target window, if known.
+    public var currentMonitor: Int?
+    public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil) {
+        self.monitorCount = monitorCount; self.favorites = favorites; self.locked = locked; self.currentMonitor = currentMonitor
+    }
 }
 
 public enum InputStage: Equatable, Sendable {
@@ -23,6 +40,10 @@ public enum InputStage: Equatable, Sendable {
     case observing
     case choosingPreset(MonitorChoice)
     case choosingZones(MonitorChoice, PresetKey)
+    /// Favourite `index` of the context's list is previewed (§16.3).
+    case cyclingFavorites(index: Int)
+    /// Window hint labels are shown (§16.4).
+    case hinting
 }
 
 public enum RejectReason: Equatable, Sendable {
@@ -31,9 +52,12 @@ public enum RejectReason: Equatable, Sendable {
     case zoneNotInPreset(Int)
     case notRectangle(Set<Int>)
     case unexpectedKey
+    case noFavorites
+    case zoneLocked(Int)
+    case noFreeZone
 }
 
-public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor }
+public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
 
 public enum InputEffect: Equatable, Sendable {
     case beginSession
@@ -48,6 +72,9 @@ public enum InputEffect: Equatable, Sendable {
     case focusMonitor(MonitorChoice)
     case focus(Direction)
     case endSession(EndReason)
+    case previewFavorite(index: Int, ZoneAddress)
+    case showHints
+    case focusHint(index: Int)
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -68,6 +95,10 @@ public struct InputMachine: Sendable {
     /// Keys whose keyDown was swallowed and whose keyUp has not arrived yet.
     private var swallowedDown: Set<PhysicalKey> = []
     private var gesture = ZoneGesture()
+    /// Set when a favourites cycle starts: releasing the prefix modifiers then commits (cmd+tab style).
+    private var commitOnRelease = false
+    /// Zone stage: zone the tab cursor is on (§16.5); nil until tab is pressed or after a zone digit.
+    private var zoneCursor: Int?
 
     public init(configuration: ZonepadConfiguration) { self.configuration = configuration }
 
@@ -88,6 +119,8 @@ public struct InputMachine: Sendable {
     public mutating func reset(configuration new: ZonepadConfiguration) {
         stage = .idle
         gesture = ZoneGesture()
+        commitOnRelease = false
+        zoneCursor = nil
         deadline = nil
         pendingConfiguration = nil
         configuration = new
@@ -99,7 +132,17 @@ public struct InputMachine: Sendable {
     }
 
     public mutating func handle(_ event: InputEvent, monitorCount: Int) -> InputResult {
+        handle(event, context: InputContext(monitorCount: monitorCount))
+    }
+
+    public mutating func handle(_ event: InputEvent, context: InputContext) -> InputResult {
         switch event {
+        case .modifiers(let mods, let t):
+            guard case .cyclingFavorites(let index) = stage, commitOnRelease,
+                  !mods.isSuperset(of: configuration.prefix.modifiers) else {
+                return InputResult(swallow: false, effects: [])
+            }
+            return InputResult(swallow: false, effects: commitFavorite(index, at: t, context: context))
         case .tick(let t):
             if stage != .idle, let d = deadline, t >= d {
                 return InputResult(swallow: false, effects: end(.timedOut))
@@ -115,7 +158,7 @@ public struct InputMachine: Sendable {
             if stage == .idle { return idleKeyDown(stroke, at: t) }
             swallowedDown.insert(stroke.key)
             if stroke.isRepeat { return InputResult(swallow: true, effects: []) }
-            return InputResult(swallow: true, effects: modalKeyDown(stroke.key, at: t, monitorCount: monitorCount))
+            return InputResult(swallow: true, effects: modalKeyDown(stroke, at: t, context: context))
         }
     }
 
@@ -129,6 +172,10 @@ public struct InputMachine: Sendable {
         let chord = KeyChord(modifiers: s.modifiers, key: s.key)
         if chord == configuration.prefix {
             swallowedDown.insert(s.key)
+            if configuration.showOnPrefix {
+                enter(.observing, at: t)
+                return InputResult(swallow: true, effects: [.beginSession, .showObservation])
+            }
             enter(.armed, at: t)
             return InputResult(swallow: true, effects: [.beginSession])
         }
@@ -141,32 +188,56 @@ public struct InputMachine: Sendable {
         return InputResult(swallow: false, effects: [])
     }
 
-    // MARK: - modal stages (keys matched by keycode, modifiers ignored)
+    // MARK: - modal stages (keys matched by keycode, modifiers ignored except shift on tab)
 
-    private mutating func modalKeyDown(_ key: PhysicalKey, at t: Millis, monitorCount: Int) -> [InputEffect] {
-        if key == .escape { return end(.cancelled) }
-        if key == .delete { return back(at: t) }
-        switch stage {
-        case .idle:
-            return []
-        case .armed, .observing:
-            if key == configuration.prefix.key {
-                if stage == .observing { return [] }
+    private mutating func modalKeyDown(_ stroke: KeyStroke, at t: Millis, context: InputContext) -> [InputEffect] {
+        let key = stroke.key
+        let backwards = stroke.modifiers.contains(.shift)
+        if stage == .hinting {
+            // esc here steps back instead of cancelling (§16.4)
+            if key == .escape || key == .delete {
                 enter(.observing, at: t)
                 return [.showObservation]
             }
-            guard let n = monitorNumber(for: key) else { return [.reject(.unexpectedKey)] }
-            let choice: MonitorChoice
-            if n == 0 {
-                choice = .current
-            } else if n <= monitorCount {
-                choice = .index(n)
-            } else {
-                return [.reject(.monitorOutOfRange(n))]
+            guard let i = HintLabels.index(of: key) else { return [.reject(.unexpectedKey)] }
+            return [.focusHint(index: i)] + end(.focusedWindow)
+        }
+        if key == .escape { return end(.cancelled) }
+        if key == .delete { return back(at: t) }
+        switch stage {
+        case .idle, .hinting:
+            return []
+        case .armed:
+            if key == configuration.prefix.key {
+                enter(.observing, at: t)
+                return [.showObservation]
             }
-            enter(.choosingPreset(choice), at: t)
-            return [.showPresets(choice)]
+            return monitorKey(key, at: t, context: context)
+        case .observing:
+            if key == .tab { return startCycle(stroke, backwards: backwards, at: t, context: context) }
+            if key == configuration.prefix.key { return [] }
+            if let dir = observationDirection(for: key) {
+                enter(.observing, at: t)  // the session stays; the next placement targets the new focus
+                return [.focus(dir)]
+            }
+            if key == .f {
+                enter(.hinting, at: t)
+                return [.showHints]
+            }
+            return monitorKey(key, at: t, context: context)
+        case .cyclingFavorites(let index):
+            if key == .tab {
+                let favs = context.favorites
+                guard !favs.isEmpty else { return noFavoritesLeft(at: t) }
+                let n = favs.count, i = min(index, n - 1)
+                let next = backwards ? (i - 1 + n) % n : (i + 1) % n
+                enter(.cyclingFavorites(index: next), at: t)
+                return [.previewFavorite(index: next, favs[next])]
+            }
+            if key == .returnKey { return commitFavorite(index, at: t, context: context) }
+            return monitorKey(key, at: t, context: context)  // a digit drops the cycle for the 4-step flow
         case .choosingPreset(let monitor):
+            if key == .tab { return nextMonitor(from: monitor, backwards: backwards, at: t, context: context) }
             if key == .returnKey {
                 return [.focusMonitor(monitor)] + end(.focusedMonitor)
             }
@@ -175,12 +246,103 @@ public struct InputMachine: Sendable {
             enter(.choosingZones(monitor, preset), at: t)
             return [.showZones(monitor, preset)]
         case .choosingZones(let monitor, let preset):
+            if key == .tab { return moveZoneCursor(backwards: backwards, at: t, monitor: monitor, preset: preset, context: context) }
+            if key == .returnKey {
+                guard gesture.held.isEmpty, let zone = zoneCursor else { return [.reject(.unexpectedKey)] }
+                guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
+                return [.place(ZoneAddress(monitor: monitor, preset: preset, zones: [zone]))] + end(.placed)
+            }
             guard let zone = zoneNumber(for: key) else { return [.reject(.unexpectedKey)] }
             guard let grid = configuration.presets[preset], grid.zones.contains(zone) else {
                 return [.reject(.zoneNotInPreset(zone))]
             }
+            // a locked zone never joins the gesture; its keyUp is swallowed and ignored
+            guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
+            zoneCursor = nil
             return zoneKeyDown(zone, grid: grid, monitor: monitor, preset: preset)
         }
+    }
+
+    /// Digit → preset stage of that monitor (0 = current); anything else is unexpected.
+    private mutating func monitorKey(_ key: PhysicalKey, at t: Millis, context: InputContext) -> [InputEffect] {
+        guard let n = monitorNumber(for: key) else { return [.reject(.unexpectedKey)] }
+        let choice: MonitorChoice
+        if n == 0 {
+            choice = .current
+        } else if n <= context.monitorCount {
+            choice = .index(n)
+        } else {
+            return [.reject(.monitorOutOfRange(n))]
+        }
+        enter(.choosingPreset(choice), at: t)
+        return [.showPresets(choice)]
+    }
+
+    private func observationDirection(for key: PhysicalKey) -> Direction? {
+        switch key {
+        case .h, .left: .west
+        case .j, .down: .south
+        case .k, .up: .north
+        case .l, .right: .east
+        default: nil
+        }
+    }
+
+    // MARK: - favourites cycle (§16.3)
+
+    private mutating func startCycle(_ stroke: KeyStroke, backwards: Bool, at t: Millis, context: InputContext) -> [InputEffect] {
+        let favs = context.favorites
+        guard !favs.isEmpty else { return [.reject(.noFavorites)] }
+        let prefixMods = configuration.prefix.modifiers
+        // only a tab pressed while the prefix modifiers are still down commits on their release
+        commitOnRelease = !prefixMods.isEmpty && stroke.modifiers.isSuperset(of: prefixMods)
+        let i = backwards ? favs.count - 1 : 0
+        enter(.cyclingFavorites(index: i), at: t)
+        return [.previewFavorite(index: i, favs[i])]
+    }
+
+    private mutating func commitFavorite(_ index: Int, at t: Millis, context: InputContext) -> [InputEffect] {
+        let favs = context.favorites
+        guard !favs.isEmpty else { return noFavoritesLeft(at: t) }
+        return [.place(favs[min(index, favs.count - 1)])] + end(.placed)
+    }
+
+    /// The list emptied during a cycle (monitor unplugged, zones locked): back to the monitor numbers.
+    private mutating func noFavoritesLeft(at t: Millis) -> [InputEffect] {
+        enter(.observing, at: t)
+        return [.reject(.noFavorites), .showObservation]
+    }
+
+    // MARK: - tab in the preset and zone stages (§16.5)
+
+    private mutating func nextMonitor(from monitor: MonitorChoice, backwards: Bool, at t: Millis, context: InputContext) -> [InputEffect] {
+        let count = context.monitorCount
+        guard count >= 1 else { return [.reject(.unexpectedKey)] }
+        let from: Int
+        switch monitor {
+        case .index(let n): from = n
+        case .current: from = context.currentMonitor ?? 1
+        }
+        let start = min(max(from, 1), count)
+        let next = backwards ? (start - 2 + count) % count + 1 : start % count + 1
+        enter(.choosingPreset(.index(next)), at: t)
+        return [.showPresets(.index(next))]
+    }
+
+    private mutating func moveZoneCursor(backwards: Bool, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
+                                         context: InputContext) -> [InputEffect] {
+        guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
+        let free = grid.zones.filter { !context.locked.contains($0) }  // ascending
+        guard let first = free.first, let last = free.last else { return [.reject(.noFreeZone)] }
+        let next: Int
+        if let c = zoneCursor {
+            next = backwards ? (free.last(where: { $0 < c }) ?? last) : (free.first(where: { $0 > c }) ?? first)
+        } else {
+            next = backwards ? last : first
+        }
+        zoneCursor = next
+        deadline = t + configuration.modalTimeoutMs
+        return [.preview(monitor, preset, zones: [next], pending: [])]
     }
 
     private mutating func back(at t: Millis) -> [InputEffect] {
@@ -190,6 +352,9 @@ public struct InputMachine: Sendable {
         case .observing, .choosingPreset:
             enter(.armed, at: t)
             return [.hideOverlay]
+        case .cyclingFavorites, .hinting:
+            enter(.observing, at: t)
+            return [.showObservation]
         case .choosingZones(let monitor, _):
             enter(.choosingPreset(monitor), at: t)
             return [.showPresets(monitor)]
@@ -199,12 +364,15 @@ public struct InputMachine: Sendable {
     private mutating func enter(_ next: InputStage, at t: Millis) {
         stage = next
         gesture = ZoneGesture()
+        zoneCursor = nil
         deadline = t + configuration.modalTimeoutMs
     }
 
     private mutating func end(_ reason: EndReason) -> [InputEffect] {
         stage = .idle
         gesture = ZoneGesture()
+        commitOnRelease = false
+        zoneCursor = nil
         deadline = nil
         if let next = pendingConfiguration {
             configuration = next

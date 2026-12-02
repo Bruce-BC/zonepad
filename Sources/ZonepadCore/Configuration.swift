@@ -21,6 +21,15 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var animationMode: AnimationMode
     public var animationDurationMs: Int
     public var presets: [PresetKey: PresetGrid]
+    /// §16.2: the prefix keyDown shows the monitor numbers at once (false = silent armed stage first).
+    public var showOnPrefix: Bool
+    /// §16.3: `[favorites] list`, in file order; the effect side filters and merges them with the auto list.
+    public var favorites: [ZoneAddress]
+    public var favoritesAuto: Bool
+    /// Valid 1–9.
+    public var favoritesAutoCount: Int
+    /// §16.6: lock zones overlapping windows zonepad placed.
+    public var pinningEnabled: Bool
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -47,7 +56,12 @@ public struct ZonepadConfiguration: Equatable, Sendable {
         labelWhite: 0.92,
         animationMode: .ghost,
         animationDurationMs: 250,
-        presets: DefaultPresets.all
+        presets: DefaultPresets.all,
+        showOnPrefix: true,
+        favorites: [],
+        favoritesAuto: true,
+        favoritesAutoCount: 5,
+        pinningEnabled: true
     )
 }
 
@@ -66,9 +80,11 @@ private struct RawConfig: Decodable {
     var overlay: RawOverlay?
     var animation: RawAnimation?
     var presets: [String: RawPresetResult]?
+    var favorites: RawFavorites?
+    var pinning: RawPinning?
 
     enum CodingKeys: String, CodingKey {
-        case prefix, reserved, focus, monitors, overlay, animation, presets, gap
+        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
         case overlayDelayMs = "overlay_delay_ms"
@@ -98,8 +114,18 @@ private struct RawMonitors: Decodable {
 private struct RawOverlay: Decodable {
     var dim: Double?
     var labelWhite: Double?
-    enum CodingKeys: String, CodingKey { case dim; case labelWhite = "label_white" }
+    var showOnPrefix: Bool?
+    enum CodingKeys: String, CodingKey { case dim; case labelWhite = "label_white"; case showOnPrefix = "show_on_prefix" }
 }
+
+private struct RawFavorites: Decodable {
+    var list: [String]?
+    var auto: Bool?
+    var autoCount: Int?
+    enum CodingKeys: String, CodingKey { case list, auto; case autoCount = "auto_count" }
+}
+
+private struct RawPinning: Decodable { var enabled: Bool? }
 
 private struct RawAnimation: Decodable {
     var mode: String?
@@ -257,7 +283,28 @@ public struct ConfigurationLoader {
                 guard (0...1).contains(w) else { throw err("overlay.label_white must be within 0...1", "overlay", "label_white") }
                 c.labelWhite = w
             }
+            if let b = o.showOnPrefix { c.showOnPrefix = b }
         }
+
+        if let f = raw.favorites {
+            if let list = f.list {
+                var addresses: [ZoneAddress] = []
+                for s in list {
+                    guard let a = ZoneAddress.parse(s) else {
+                        throw err("favorites.list: '\(s)' is not a zone address (<monitor>.<preset>.<zones>, e.g. 1.3.12)", "favorites", "list")
+                    }
+                    addresses.append(a)
+                }
+                c.favorites = addresses
+            }
+            if let b = f.auto { c.favoritesAuto = b }
+            if let n = f.autoCount {
+                guard (1...9).contains(n) else { throw err("favorites.auto_count must be within 1...9", "favorites", "auto_count") }
+                c.favoritesAutoCount = n
+            }
+        }
+
+        if let b = raw.pinning?.enabled { c.pinningEnabled = b }
 
         if let a = raw.animation {
             if let m = a.mode {
