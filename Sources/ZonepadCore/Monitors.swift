@@ -10,12 +10,14 @@ public struct DisplayInfo: Equatable, Codable, Sendable {
 }
 
 public enum MonitorOrdering {
-    /// Left to right by `frame.minX`; equal x → smaller y (higher on screen) first.
+    /// Left to right by `frame.minX`; equal x → smaller y (higher on screen) first; identical origin → by id,
+    /// so mirrored displays keep one order whatever order the system lists them in.
     /// `.uuids` pins listed displays first (in list order, unknown UUIDs ignored), rest left to right.
     public static func ordered(_ displays: [DisplayInfo], order: MonitorOrder) -> [DisplayInfo] {
         let sorted = displays.sorted {
             if $0.frame.minX != $1.frame.minX { return $0.frame.minX < $1.frame.minX }
-            return $0.frame.minY < $1.frame.minY
+            if $0.frame.minY != $1.frame.minY { return $0.frame.minY < $1.frame.minY }
+            return $0.id < $1.id
         }
         switch order {
         case .leftToRight:

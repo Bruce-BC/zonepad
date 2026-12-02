@@ -17,6 +17,14 @@ final class MonitorsTests: XCTestCase {
         XCTAssertEqual(MonitorOrdering.ordered([lower, mid], order: .leftToRight).map(\.id), ["M", "X"])
     }
 
+    func testIdenticalOriginFallsBackToIDOrder() {
+        // mirrored / identical-origin displays: the order must not depend on the input order
+        let a = DisplayInfo(id: "A", frame: mid.frame, visibleFrame: mid.visibleFrame)
+        let b = DisplayInfo(id: "B2", frame: mid.frame, visibleFrame: mid.visibleFrame)
+        XCTAssertEqual(MonitorOrdering.ordered([b, a], order: .leftToRight).map(\.id), ["A", "B2"])
+        XCTAssertEqual(MonitorOrdering.ordered([a, b], order: .leftToRight).map(\.id), ["A", "B2"])
+    }
+
     func testUUIDOrderPinsListedFirstThenLeftToRight() {
         XCTAssertEqual(MonitorOrdering.ordered([builtin, mid, left], order: .uuids(["B", "nope"])).map(\.id), ["B", "L", "M"])
     }

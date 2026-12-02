@@ -194,6 +194,14 @@ public struct ConfigurationLoader {
             do { return try KeyChord.parse(s) }
             catch { throw err("\(table.map { $0 + "." } ?? "")\(key): \(error.message)", table, key) }
         }
+        /// A chord zonepad takes from every app: with only shift it would swallow ordinary typing.
+        func globalChord(_ s: String, _ table: String?, _ key: String) throws(ConfigError) -> KeyChord {
+            let c = try chord(s, table, key)
+            guard !c.modifiers.isDisjoint(with: [.control, .option, .command]) else {
+                throw err("\(table.map { $0 + "." } ?? "")\(key): chord '\(s)' needs ctrl, alt or cmd (shift alone would take ordinary typing)", table, key)
+            }
+            return c
+        }
         func nonNegative(_ v: Int?, _ table: String?, _ key: String, _ target: inout Int) throws(ConfigError) {
             guard let v else { return }
             guard v >= 0 else { throw err("\(table.map { $0 + "." } ?? "")\(key) must be >= 0", table, key) }
@@ -201,7 +209,7 @@ public struct ConfigurationLoader {
         }
 
         if let s = raw.prefix {
-            let p = try chord(s, nil, "prefix")
+            let p = try globalChord(s, nil, "prefix")
             // these keys select monitors / zones, cancel, go back or confirm inside the modal stages
             let modalKeys: [PhysicalKey] = [.digit0, .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9,
                                             .escape, .delete, .returnKey]
@@ -210,7 +218,11 @@ public struct ConfigurationLoader {
             }
             c.prefix = p
         }
-        try nonNegative(raw.modalTimeoutMs, nil, "modal_timeout_ms", &c.modalTimeoutMs)
+        if let t = raw.modalTimeoutMs {
+            // 0 would end every session at its first tick; a negative value never lets it start
+            guard t > 0 else { throw err("modal_timeout_ms must be > 0", nil, "modal_timeout_ms") }
+            c.modalTimeoutMs = t
+        }
         try nonNegative(raw.mergeReleaseGraceMs, nil, "merge_release_grace_ms", &c.mergeReleaseGraceMs)
         try nonNegative(raw.overlayDelayMs, nil, "overlay_delay_ms", &c.overlayDelayMs)
         if let g = raw.gap {
@@ -227,10 +239,10 @@ public struct ConfigurationLoader {
         // A file without [focus] disables focus chords; a partial table binds only its directions.
         var focus: [Direction: KeyChord] = [:]
         if let f = raw.focus {
-            if let s = f.west { focus[.west] = try chord(s, "focus", "west") }
-            if let s = f.south { focus[.south] = try chord(s, "focus", "south") }
-            if let s = f.north { focus[.north] = try chord(s, "focus", "north") }
-            if let s = f.east { focus[.east] = try chord(s, "focus", "east") }
+            if let s = f.west { focus[.west] = try globalChord(s, "focus", "west") }
+            if let s = f.south { focus[.south] = try globalChord(s, "focus", "south") }
+            if let s = f.north { focus[.north] = try globalChord(s, "focus", "north") }
+            if let s = f.east { focus[.east] = try globalChord(s, "focus", "east") }
         }
         c.focus = focus
 

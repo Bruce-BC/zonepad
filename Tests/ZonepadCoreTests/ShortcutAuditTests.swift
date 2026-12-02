@@ -22,6 +22,26 @@ final class ShortcutAuditTests: XCTestCase {
         XCTAssertTrue(r.contains { $0.binding == "prefix" && $0.with == "focus.east" })
     }
 
+    func testFocusFocusClashReported() {
+        var c = ZonepadConfiguration.defaults
+        c.focus[.east] = c.focus[.west]
+        let r = ShortcutAudit.conflicts(configuration: c, system: [])
+        XCTAssertEqual(r, [ShortcutConflict(binding: "focus.west", chord: c.focus[.west]!, with: "focus.east")])
+        XCTAssertEqual(ShortcutAudit.conflicts(configuration: .defaults, system: []), [])
+    }
+
+    func testParseSkipsNonFiniteAndHugeDoubles() {
+        let sys = SystemShortcut.parse(symbolicHotKeys: [
+            "1": ["enabled": true, "value": ["parameters": [32, Double.nan, 262144]]],
+            "2": ["enabled": true, "value": ["parameters": [32, 49, Double.infinity]]],
+            "3": ["enabled": true, "value": ["parameters": [32, 1e300, 262144]]],
+            "4": ["enabled": true, "value": ["parameters": [32, 49.5, 262144]]],
+            "5": ["enabled": Double.nan, "value": ["parameters": [32, 49, 262144]]],
+            "6": ["enabled": true, "value": ["parameters": [32, 49.0, 262144.0]]],
+        ])
+        XCTAssertEqual(sys, [SystemShortcut(id: 6, chord: try! .parse("ctrl+space"))])
+    }
+
     func testParseLeniencyAndSkips() {
         let sys = SystemShortcut.parse(symbolicHotKeys: [
             "1": ["enabled": 1, "value": ["parameters": [NSNumber(value: 65535), NSNumber(value: 65535), 0]]],

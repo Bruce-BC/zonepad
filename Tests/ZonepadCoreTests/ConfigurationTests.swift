@@ -95,6 +95,23 @@ final class ConfigurationTests: XCTestCase {
         }
         XCTAssertNoThrow(try ConfigurationLoader.parse("prefix = \"ctrl+;\"\n"))
     }
+    func testNonPositiveModalTimeoutRejected() {
+        for v in ["0", "-5"] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\nmodal_timeout_ms = \(v)\n"), v) {
+                XCTAssertEqual(($0 as? ConfigError)?.line, 2, v)
+                XCTAssertTrue(($0 as? ConfigError)?.message.contains("modal_timeout_ms") == true, v)
+            }
+        }
+        XCTAssertEqual(try ConfigurationLoader.parse("modal_timeout_ms = 1\n").0.modalTimeoutMs, 1)
+    }
+    func testChordWithoutCtrlAltCmdRejectedForPrefixAndFocus() {
+        func line(_ t: String) -> Int? { do { _ = try ConfigurationLoader.parse(t); return nil } catch { return (error as ConfigError).line } }
+        XCTAssertEqual(line("gap = 1\nprefix = \"shift+a\"\n"), 2)
+        XCTAssertEqual(line("[focus]\nwest = \"alt+h\"\neast = \"shift+l\"\n"), 3)
+        XCTAssertNoThrow(try ConfigurationLoader.parse("prefix = \"shift+cmd+a\"\n[focus]\nwest = \"ctrl+shift+h\"\n"))
+        // reserved chords are only compared by doctor; they never take keys
+        XCTAssertNoThrow(try ConfigurationLoader.parse("reserved = [\"shift+a\"]\n"))
+    }
     func testInfiniteGapRejected() { XCTAssertThrowsError(try ConfigurationLoader.parse("gap = inf\n")) }
     func testPresetMissingGridOrBadWeightsRemovesOnlyThatPreset() throws {
         let (c, w) = try ConfigurationLoader.parse("[presets.q]\nname = \"x\"\n\n[presets.w]\ngrid = [\"1 2\"]\ncols = \"bad\"\n")

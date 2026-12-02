@@ -6,10 +6,10 @@ public struct SystemShortcut: Equatable, Sendable {
     public init(id: Int, chord: KeyChord) { self.id = id; self.chord = chord }
 
     private static func int(_ any: Any?) -> Int? {
+        // exact conversions only: a fractional, non-finite or out-of-range number is not a key code
         switch any {
-        case let n as NSNumber: return n.intValue
         case let i as Int: return i
-        case let d as Double: return Int(d)
+        case let d as Double: return d.isFinite ? Int(exactly: d) : nil
         case let s as String: return Int(s)
         default: return nil
         }
@@ -63,10 +63,9 @@ public enum ShortcutAudit {
             for s in system where s.chord == chord {
                 result.append(ShortcutConflict(binding: name, chord: chord, with: "macOS #\(s.id)"))
             }
-            if i == 0 {
-                for (other, oc) in bindings.dropFirst() where oc == chord {
-                    result.append(ShortcutConflict(binding: name, chord: chord, with: other))
-                }
+            // every pair once: prefix vs focus and focus vs focus (e.g. west == east)
+            for (other, oc) in bindings.dropFirst(i + 1) where oc == chord {
+                result.append(ShortcutConflict(binding: name, chord: chord, with: other))
             }
         }
         return result
