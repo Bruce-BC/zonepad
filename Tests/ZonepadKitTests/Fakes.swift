@@ -42,7 +42,16 @@ final class FakeAccessibility: AccessibilityPort {
     func window(for snapshot: WindowSnapshot) -> WindowPort? {
         windows.first { $0.snapshot.id == snapshot.id }?.window
     }
-    func visibleWindows() -> [WindowSnapshot] { onVisibleWindows?(); return windows.map(\.snapshot) }
+    /// true = the listed frames follow the windows' current frames (a real window list after a move).
+    var liveFrames = false
+    func visibleWindows() -> [WindowSnapshot] {
+        onVisibleWindows?()
+        return windows.map { entry in
+            var snap = entry.snapshot
+            if liveFrames, let f = entry.window.frame { snap.frame = f }
+            return snap
+        }
+    }
     func moveCursor(toX x: Double, y: Double) { cursorMoves.append((x, y)) }
     func add(id: Int, app: String = "App", pid: Int32? = nil, _ w: FakeWindow) {
         windows.append((WindowSnapshot(id: id, pid: pid ?? w.pid, app: app, title: "t\(id)", frame: w.frame!), w))

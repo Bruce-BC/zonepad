@@ -35,6 +35,9 @@ public final class SessionContextCache: @unchecked Sendable {
         public var monitorFrames: [Rect] = []
         /// §17.3: labelled windows of the shown picker; nil while no picker list is known.
         public var pickerWindowCount: Int?
+        /// §17.8: zones of the zone screen shown last that windows placed earlier in the batch cover (their pins);
+        /// [] outside a batch or with pinning off; the machine ignores it with `allow_same_zone`.
+        public var batchCovered: Set<Int> = []
         public init() {}
     }
     private let lock = NSLock()
@@ -54,7 +57,7 @@ public final class SessionContextCache: @unchecked Sendable {
         return InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
                             currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset,
                             wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames,
-                            pickerWindowCount: v.pickerWindowCount)
+                            pickerWindowCount: v.pickerWindowCount, batchCovered: v.batchCovered)
     }
 }
 
@@ -119,7 +122,7 @@ public final class SessionController {
     /// Windows behind the shown hint labels, in label order (§16.4).
     private var hintWindows: [WindowSnapshot] = []
     /// Locked zones per display id + preset for this target; cleared when the target or the session changes.
-    private var lockCache: [String: Set<Int>] = [:]
+    private var lockCache: [String: ZoneLocks] = [:]
     /// §16.12: the empty monitor for this session's target (wildcard on), shown as the `⇥ tab` keycap.
     private var wildcardMonitor: Int?
     /// §16.13 / §16.14: the cursors the machine reported last; reset when their stage is shown afresh.
@@ -147,7 +150,7 @@ public final class SessionController {
     /// App icon of the window placed in each zone, per zone screen (`"<monitor>|<preset>"`).
     private var batchIcons: [String: [Int: CGImage]] = [:]
     /// Frames the batch placed windows at: their pins do not lock zones for the next heads (they are `filled`).
-    private var batchPlacedFrames: [Rect] = []
+    private var batchPlacedFrames: [(frame: Rect, ref: WindowRef)] = []
     /// The card of the window just placed, flying to its zone on screen `screen`; nil once another screen is shown.
     private var departing: (card: PickerCardView, screen: String)?
 
@@ -252,7 +255,7 @@ public final class SessionController {
                 wildcardMonitor = nil
                 dropPicker()
                 dropBatch()
-                context.update { $0.currentMonitor = nil; $0.locked = []; $0.wildcardMonitor = nil }
+                context.update { $0.currentMonitor = nil; $0.locked = []; $0.batchCovered = []; $0.wildcardMonitor = nil }
                 if displayCount.value != nil { refreshDisplayCount() }
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
@@ -311,6 +314,7 @@ public final class SessionController {
                 if !showWindowPicker(configuration) { abandon(session: serial); dropRest = true }
             case .showMultiPicker:
                 hidePlate(configuration)
+                dropBatch()  // review fix 1: `g` again during a batch starts over; the old deck must not linger
                 pendingCapture = false  // §17.8: the batch, not the focused window, is what gets placed
                 if !showWindowPicker(configuration, multi: true) { abandon(session: serial); dropRest = true }
             case .multiSelection(let refs):
@@ -633,7 +637,9 @@ public final class SessionController {
         let last = batchRemaining.count == 1
         let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
         hidePlate(configuration)
-        guard let window = batchPorts[ref], window.frame != nil else { return }
+        // review fix 1 (minor): the machine already dropped the head; beep so the user notices it left the batch
+        // (`.noWindow` / `.failed` below beep inside the service; a fresh lock beeps here)
+        guard let window = batchPorts[ref], window.frame != nil else { feedback.beep(); return }
         if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); return }
         let ordered = service.orderedDisplays()
         let planned = try? PlacementPlanner.target(for: address, displays: ordered,
@@ -645,8 +651,8 @@ public final class SessionController {
         if last { service.plateReservedBySession = false }  // the session ends: the last move may travel (§5.10)
         let outcome = service.place(address, window: window, visualFrom: last ? visualFrom : nil)
         switch outcome {
-        case .placed(let r), .movedOnly(let r): batchPlacedFrames.append(r)
-        case .exitingFullScreen: if let planned { batchPlacedFrames.append(planned) }
+        case .placed(let r), .movedOnly(let r): batchPlacedFrames.append((r, ref))
+        case .exitingFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
         case .noWindow, .failed: return
         }
         let screen = Self.screenKey(address.monitor, address.preset)
@@ -662,7 +668,7 @@ public final class SessionController {
     }
 
     /// The right-edge deck for the zone screen of `preset` on `display` (§17.8); nil outside a batch.
-    private func batchDeck(display: DisplayInfo, choice: MonitorChoice, preset: PresetKey,
+    private func batchDeck(display: DisplayInfo, choice: MonitorChoice, preset: PresetKey, covered: ZoneLocks,
                            configuration: ZonepadConfiguration) -> ZoneDeck? {
         guard !batchRemaining.isEmpty else { return nil }
         let layout = DeckLayout.layout(count: batchRemaining.count, visible: configuration.multi.visibleCards,
@@ -676,10 +682,11 @@ public final class SessionController {
                                   icon: base?.icon, preview: base?.preview, highlighted: i == 0, alpha: 1, solid: true)
         }
         let screen = Self.screenKey(choice, preset)
-        let icons = (batchIcons[screen] ?? [:]).filter { batchFilled.contains($0.key) }
+        // §17.8: this screen's own placements plus zones that batch windows placed on another split cover
+        let icons = covered.coveredIcons.merging((batchIcons[screen] ?? [:]).filter { batchFilled.contains($0.key) }) { $1 }
         return ZoneDeck(cards: cards, more: layout.more, badge: layout.badge,
                         departing: departing?.screen == screen ? departing?.card : nil,
-                        filled: batchFilled, filledIcons: icons)
+                        filled: batchFilled.union(covered.covered), filledIcons: icons)
     }
 
     static func screenKey(_ choice: MonitorChoice, _ preset: PresetKey) -> String {
@@ -700,6 +707,7 @@ public final class SessionController {
         batchIcons = [:]
         batchPlacedFrames = []
         departing = nil
+        context.update { $0.batchCovered = [] }
     }
 
     private func apply(_ configuration: ZonepadConfiguration) {
@@ -785,11 +793,13 @@ public final class SessionController {
                             configuration: ZonepadConfiguration, caption: String? = nil) -> OverlayScene? {
         guard let display = display(for: choice), let grid = configuration.presets[preset] else { return nil }
         let frames = zoneFrames(grid, on: display, configuration: configuration)
-        let locked = lockedZones(display: display, preset: preset, frames: frames, configuration: configuration, fresh: false)
-        context.update { $0.locked = locked }  // §16.6: the machine rejects these zone keys
+        let locks = zoneLocks(display: display, preset: preset, frames: frames, configuration: configuration, fresh: false)
+        // §16.6: the machine rejects locked zone keys; §17.8: and zones the batch's earlier windows cover
+        context.update { $0.locked = locks.locked; $0.batchCovered = locks.covered }
         return .zones(display: display, grid: grid, frames: frames, lit: lit, pending: pending, rejected: [],
-                      locked: locked, caption: caption,
-                      deck: batchDeck(display: display, choice: choice, preset: preset, configuration: configuration))
+                      locked: locks.locked, caption: caption,
+                      deck: batchDeck(display: display, choice: choice, preset: preset, covered: locks,
+                                      configuration: configuration))
     }
 
     private func zoneFrames(_ grid: PresetGrid, on display: DisplayInfo, configuration: ZonepadConfiguration) -> [Int: Rect] {
@@ -801,19 +811,43 @@ public final class SessionController {
         return frames
     }
 
-    /// §16.6: zones of `preset` on `display` that a pinned window covers, the target's own pin excluded; [] when
+    /// What pins do to one zone screen: `locked` (§16.6) by pins of other windows; `covered` (§17.8) by the pins
+    /// of windows this batch placed, with the icon of the window covering each such zone.
+    struct ZoneLocks {
+        var locked: Set<Int> = []
+        var covered: Set<Int> = []
+        var coveredIcons: [Int: CGImage] = [:]
+    }
+
+    /// §16.6: zones of `preset` on `display` that a pinned window covers, the target's own pin excluded; nothing when
     /// pinning is off. Cached per display and preset for the current target unless `fresh`.
-    private func lockedZones(display: DisplayInfo, preset: PresetKey, frames: [Int: Rect],
-                             configuration: ZonepadConfiguration, fresh: Bool) -> Set<Int> {
-        guard service.pins.isEnabled(configuration) else { return [] }
+    /// §17.8 (review fix round 1): a window this batch placed does not lock zones, it fills them — on its own screen
+    /// through the machine's `filled`, on any other split through `covered` — drawn as filled always, refused by the
+    /// machine unless `allow_same_zone` (the machine ignores `batchCovered` then, as it ignores `filled`).
+    private func zoneLocks(display: DisplayInfo, preset: PresetKey, frames: [Int: Rect],
+                           configuration: ZonepadConfiguration, fresh: Bool) -> ZoneLocks {
+        guard service.pins.isEnabled(configuration) else { return ZoneLocks() }
         let key = "\(display.id)|\(preset.rawValue)"
         if !fresh, let cached = lockCache[key] { return cached }
         var pinned = service.pinnedFrames(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
-        // §17.8: windows this batch placed fill their zones (`filled`, `allow_same_zone`), they do not lock them
-        if !batchPlacedFrames.isEmpty { pinned.removeAll { p in batchPlacedFrames.contains { PinStore.near($0, p) } } }
-        let locked = ZoneLocking.locked(zoneFrames: frames, pinned: pinned)
-        lockCache[key] = locked
-        return locked
+        var placed: [(frame: Rect, ref: WindowRef)] = []
+        if !batchPlacedFrames.isEmpty {
+            pinned.removeAll { p in
+                guard let hit = batchPlacedFrames.first(where: { PinStore.near($0.frame, p) }) else { return false }
+                placed.append((p, hit.ref))
+                return true
+            }
+        }
+        var locks = ZoneLocks(locked: ZoneLocking.locked(zoneFrames: frames, pinned: pinned))
+        for entry in placed {
+            let zones = ZoneLocking.locked(zoneFrames: frames, pinned: [entry.frame])
+            locks.covered.formUnion(zones)
+            if let icon = batchViews[entry.ref]?.icon {
+                for zone in zones where locks.coveredIcons[zone] == nil { locks.coveredIcons[zone] = icon }
+            }
+        }
+        lockCache[key] = locks
+        return locks
     }
 
     /// Whether `address` includes a locked zone (pinning on only); an address that does not resolve is not locked
@@ -822,7 +856,7 @@ public final class SessionController {
         guard service.pins.isEnabled(configuration), let display = display(for: address.monitor),
               let grid = configuration.presets[address.preset] else { return false }
         let frames = zoneFrames(grid, on: display, configuration: configuration)
-        let locked = lockedZones(display: display, preset: address.preset, frames: frames, configuration: configuration, fresh: fresh)
-        return !locked.isDisjoint(with: address.zones)
+        let locks = zoneLocks(display: display, preset: address.preset, frames: frames, configuration: configuration, fresh: fresh)
+        return !locks.locked.isDisjoint(with: address.zones)
     }
 }

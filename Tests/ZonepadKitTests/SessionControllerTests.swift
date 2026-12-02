@@ -1264,4 +1264,79 @@ final class MultiMappingSessionTests: XCTestCase {
         XCTAssertEqual(w[0].setFrameCalls.last, r.expected("2.3.1"))
         XCTAssertEqual(r.fb.beeps, 0)
     }
+
+    /// Review fix round 1 (Important 1): `g` again during a batch with a single pick is a single placement — the old
+    /// batch's deck, head and exclusions are gone on the effect side too.
+    func testRepickDuringBatchDropsOldDeck() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.liveFrames = true
+        let w = windows(r, 3)
+        pick(s, [.digit1, .digit2, .digit3])
+        tap(s, .digit2); tap(s, .digit3)
+        tap(s, .digit1)  // window 1 → 2.3.1, the batch goes on
+        tap(s, .escape); tap(s, .escape)
+        tap(s, .g); tap(s, .digit2); tap(s, .returnKey)  // label 2 = window 2 (still second from the top)
+        XCTAssertEqual(w[1].focusCalls, 1, "a single pick raises and focuses the window")
+        tap(s, .digit2); tap(s, .digit3)
+        XCTAssertNotNil(o.lastScene)
+        XCTAssertNil(deck(o), "no old deck on a single placement")
+        tap(s, .digit4)
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.4")])
+        XCTAssertTrue(w[2].setFrameCalls.isEmpty, "the old batch's next head is not placed")
+        XCTAssertTrue(s.isIdle)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    /// Review fix round 1 (Important 2): with pinning on, zones that windows placed earlier in the batch cover show
+    /// and act as filled on every other split of that monitor (a single placement would see them locked).
+    func testBatchPinnedZonesFilledOnOtherSplit() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.liveFrames = true
+        let w = windows(r, 3)
+        pick(s, [.digit1, .digit2, .digit3])
+        tap(s, .digit2); tap(s, .digit2)          // mid, halves
+        tap(s, .digit1); tap(s, .digit2)          // window 1 left, window 2 right → no zone left → preset screen
+        XCTAssertEqual(r.fb.beeps, 1, "out of zones")
+        tap(s, .digit3)                           // quad on the same monitor
+        guard case .zones(_, _, _, _, _, _, let locked, _, let d?) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(d.filled, [1, 2, 3, 4], "the halves cover every quarter: drawn as filled")
+        XCTAssertEqual(locked, [], "batch windows fill, they do not lock")
+        tap(s, .digit1)
+        XCTAssertEqual(r.fb.beeps, 2, "refused like a filled zone")
+        XCTAssertTrue(w[2].setFrameCalls.isEmpty)
+        // another monitor is untouched by the batch
+        tap(s, .escape); tap(s, .escape); tap(s, .digit1); tap(s, .digit3)
+        XCTAssertEqual(deck(o)?.filled, [])
+        tap(s, .digit1)
+        XCTAssertEqual(w[2].setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertTrue(s.isIdle)
+        // allow_same_zone: the covered quarter takes the next window
+        var c = ZonepadConfiguration.defaults
+        c.multi.allowSameZone = true
+        let r2 = Rig(); let o2 = FakeOverlay(); let s2 = makeSession(r2, o2, config: c)
+        r2.ax.liveFrames = true
+        let w2 = windows(r2, 2)
+        pick(s2, [.digit1, .digit2])
+        tap(s2, .digit2); tap(s2, .digit2); tap(s2, .digit1)   // window 1 → left half
+        tap(s2, .escape); tap(s2, .digit3)                      // quad: 1 and 3 covered, drawn filled, still allowed
+        XCTAssertEqual(deck(o2)?.filled, [1, 3])
+        tap(s2, .digit1)
+        XCTAssertEqual(w2[1].setFrameCalls, [r2.expected("2.3.1")])
+        XCTAssertEqual(r2.fb.beeps, 0)
+    }
+
+    /// Review fix round 1 (Minor 3): a head that can no longer be placed leaves the batch with a beep.
+    func testUnplaceableHeadBeeps() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = windows(r, 3)
+        pick(s, [.digit1, .digit2, .digit3])
+        tap(s, .digit2); tap(s, .digit3)
+        w[0].frame = nil  // AX lost it, though it is still listed on screen
+        tap(s, .digit1)
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [2, 3], "it left the batch")
+        tap(s, .digit2)
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertEqual(r.fb.beeps, 1)
+    }
 }

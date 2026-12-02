@@ -206,7 +206,8 @@ extension InputMachineTests {
         // the same split again has no free zone: refused on the preset screen
         XCTAssertEqual(fx(down(.digit2, 90)), [.reject(.noFreeZone)])
         XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
-        // another split on that monitor starts empty (zones of a different grid; pinning locks what is covered)
+        // another split on that monitor has no zones filled *by key* on that screen; the zones the windows placed
+        // earlier now cover arrive from the effect side as `batchCovered` (testBatchCoveredZonesCountAsFilled)
         XCTAssertEqual(fx(down(.digit3, 100)), [.batchState(remaining: [5], filled: []), .showZones(.index(2), .three)])
         // locked zones (pinned windows, §16.6) count too
         m = InputMachine(configuration: .defaults)
@@ -276,5 +277,38 @@ extension InputMachineTests {
         XCTAssertEqual(m.dropFromBatch([7]), [], "not in the batch: nothing changes")
         XCTAssertEqual(m.dropFromBatch([1]), [.focusBatchFirst, .endSession(.placed)])
         XCTAssertEqual(m.stage, .idle)
+    }
+
+    /// Review fix round 1: zones of the shown screen that windows placed earlier in this batch cover (their pins,
+    /// on another split or monitor screen) behave like filled zones: refused, skipped by the cursor, not free.
+    func testBatchCoveredZonesCountAsFilled() {
+        pickBatch([.digit1, .digit2, .digit3])
+        send(down(.digit2, 50)); send(down(.digit3, 60))
+        ctx.batchCovered = [1, 3]  // e.g. the left half placed on split 2 before
+        XCTAssertEqual(fx(down(.digit1, 70)), [.reject(.zoneFilled(1))])
+        send(up(.digit1, 71))
+        XCTAssertEqual(fx(down(.tab, 80)), pv([2]), "the cursor skips the covered zones")
+        // 2+4 (the right column) is free: placed; then 1 3 covered and 2 4 filled leave no zone → preset screen
+        send(down(.digit2, 90)); send(down(.digit4, 91)); send(up(.digit4, 92))
+        XCTAssertEqual(fx(up(.digit2, 93)), [batchPlaced([2, 4]), .batchState(remaining: [1, 2], filled: [2, 4]),
+                                             .reject(.noFreeZone), .showPresets(.index(2))])
+        // a merge of two free keys whose rectangle takes a covered zone is refused at the release
+        m = InputMachine(configuration: .defaults)
+        pickBatch([.digit1, .digit2, .digit3])
+        send(down(.digit2, 150)); send(down(.digit3, 160))
+        ctx.batchCovered = [1]
+        send(down(.digit2, 170)); send(down(.digit3, 171)); send(up(.digit3, 172))
+        XCTAssertEqual(fx(up(.digit2, 173)), [.reject(.zoneFilled(1)), .showZones(.index(2), .three)],
+                       "2+3 encloses the covered 1")
+        XCTAssertEqual(m.batch, [0, 1, 2])
+        // allow_same_zone lifts it
+        var c = ZonepadConfiguration.defaults
+        c.multi.allowSameZone = true
+        m = InputMachine(configuration: c)
+        pickBatch([.digit1, .digit2])
+        send(down(.digit2, 250)); send(down(.digit3, 260))
+        XCTAssertEqual(ctx.batchCovered, [1])
+        XCTAssertEqual(zoneTap(.digit1, 270), [batchPlaced([1]), .batchState(remaining: [1], filled: [1]),
+                                               .showZones(.index(2), .three)])
     }
 }

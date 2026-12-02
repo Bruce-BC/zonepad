@@ -53,13 +53,18 @@ public struct InputContext: Equatable, Sendable {
     /// §17.3: number of windows the shown picker labelled; nil = not known yet (a label key is then accepted and the
     /// effect side checks it).
     public var pickerWindowCount: Int?
+    /// §17.8 (review fix round 1): zones of the shown zone screen that windows placed earlier in the running batch
+    /// cover (their pins); they count as filled — refused, skipped, not free — unless `allow_same_zone`.
+    public var batchCovered: Set<Int>
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
-                orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil) {
+                orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil,
+                batchCovered: Set<Int> = []) {
         self.monitorCount = monitorCount; self.favorites = favorites; self.locked = locked; self.currentMonitor = currentMonitor
         self.recentPresets = recentPresets; self.lastPreset = lastPreset
         self.wildcardMonitor = wildcardMonitor; self.orientations = orientations; self.monitorFrames = monitorFrames
         self.pickerWindowCount = pickerWindowCount
+        self.batchCovered = batchCovered
     }
 
     /// §16.9 (changed 2026-12-02, user bug): the preset tab picks on any preset screen (also the tile marked
@@ -410,7 +415,7 @@ public struct InputMachine: Sendable {
             }
             // a locked zone never joins the gesture; its keyUp is swallowed and ignored
             guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
-            guard !blockedByBatch.contains(zone) else { return [.reject(.zoneFilled(zone))] }  // §17.8, same way
+            guard !blockedByBatch(context).contains(zone) else { return [.reject(.zoneFilled(zone))] }  // §17.8, same way
             zoneCursor = nil
             return zoneKeyDown(zone, grid: grid, monitor: monitor, preset: preset)
         }
@@ -528,7 +533,7 @@ public struct InputMachine: Sendable {
     private mutating func zoneCursorArrow(_ direction: Direction, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
                                           context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
-        let blocked = context.locked.union(blockedByBatch)
+        let blocked = context.locked.union(blockedByBatch(context))
         let free = grid.readingOrder.filter { !blocked.contains($0) }
         guard let first = free.first else { return [.reject(.noFreeZone)] }
         func centre(_ z: Int) -> (x: Double, y: Double)? {
@@ -589,7 +594,7 @@ public struct InputMachine: Sendable {
     private mutating func moveZoneCursor(backwards: Bool, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
                                          context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
-        let blocked = context.locked.union(blockedByBatch)
+        let blocked = context.locked.union(blockedByBatch(context))
         let free = grid.readingOrder.filter { !blocked.contains($0) }  // §16.20: reading order
         guard let first = free.first, let last = free.last else { return [.reject(.noFreeZone)] }
         let next: Int
@@ -698,7 +703,8 @@ public struct InputMachine: Sendable {
         guard !batch.isEmpty else { return [.place(address)] + end(.placed) }
         let screen = ZoneScreen(monitor: address.monitor, preset: address.preset)
         let done = filledByScreen[screen] ?? []
-        if !configuration.multi.allowSameZone, let hit = address.zones.intersection(done).min() {
+        // zones filled on this screen and zones the batch's earlier windows cover (from the effect side)
+        if !configuration.multi.allowSameZone, let hit = address.zones.intersection(done.union(context.batchCovered)).min() {
             gesture = ZoneGesture()
             zoneCursor = nil
             deadline = t + configuration.modalTimeoutMs
@@ -710,7 +716,8 @@ public struct InputMachine: Sendable {
         filledByScreen[screen] = now
         if batch.isEmpty { return [.placeBatchHead(address)] + finishBatch() }
         let effects: [InputEffect] = [.placeBatchHead(address), .batchState(remaining: batch, filled: now)]
-        if let grid = configuration.presets[address.preset], freeZones(grid, locked: context.locked, filled: now).isEmpty {
+        if let grid = configuration.presets[address.preset],
+           freeZones(grid, locked: context.locked, filled: now.union(context.batchCovered)).isEmpty {
             enter(.choosingPreset(address.monitor), at: t)
             return effects + [.reject(.noFreeZone), .showPresets(address.monitor)]
         }
@@ -739,9 +746,10 @@ public struct InputMachine: Sendable {
         batchPlaced > 0 ? [.focusBatchFirst] + end(.placed) : end(.cancelled)
     }
 
-    /// Zones of the shown screen a batch window may not take (filled earlier in this batch), unless allowed.
-    private var blockedByBatch: Set<Int> {
-        batch.isEmpty || configuration.multi.allowSameZone ? [] : filled
+    /// Zones of the shown screen a batch window may not take — filled on this screen earlier in this batch, or
+    /// covered by a window the batch placed on another screen (`context.batchCovered`) — unless allowed.
+    private func blockedByBatch(_ context: InputContext) -> Set<Int> {
+        batch.isEmpty || configuration.multi.allowSameZone ? [] : filled.union(context.batchCovered)
     }
 
     private func freeZones(_ grid: PresetGrid, locked: Set<Int>, filled: Set<Int>) -> [Int] {
