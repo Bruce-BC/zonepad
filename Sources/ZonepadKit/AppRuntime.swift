@@ -104,6 +104,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                                  onQuit: { NSApp.terminate(nil) })
         commands = makeCommandHandler()
         store.startWatching()
+        // §16.19 ZP-48 step 0: Space changes are logged for placements in flight when `[debug] placement_trace` is on
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.service.spaceDidChange()
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             // displays themselves are re-read at every action (ZP-03); the count feeds the tap thread

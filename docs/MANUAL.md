@@ -219,3 +219,4 @@ grid = ["1 2 5",
 - `esc` 로 이전 단계에 가면 모니터 · 프리셋 · 구역 커서 모두 초기화
 - `zonepad list monitors` 에 방향 (`landscape` · `portrait`) 과 `empty` 열 · `zonepad doctor` 에 `wildcard: on|off`
 - 대각 병합: 두 구역을 누르면 감싸는 직사각형으로 — 4분할 `1+4` = 전체 · 6분할 `1+4` = 왼쪽 큰 구역 · `2+6` = 오른쪽 큰 구역 (프로토타입에서는 6절 표대로 `1+4` 거부)
+- 배치 진단 기록: 설정 `[debug] placement_trace = true` (기본 false) → 배치마다 시작 · 전체 화면 해제 확인 읽기 · 적용 frame · 0.2 · 0.5 · 1.0 초 뒤 frame · Space 전환 시각을 `~/Library/Logs/Zonepad/placement.log` 에 한 줄씩 · 창 제목은 기록 안 함 · 끄면 파일 안 만듦 (전체 화면 해제 뒤 어긋남 원인 확인용)

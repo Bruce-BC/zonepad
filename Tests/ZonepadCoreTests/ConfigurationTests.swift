@@ -227,4 +227,18 @@ final class ConfigurationTests: XCTestCase {
             XCTAssertEqual(($0 as? ConfigError)?.line, 3)
         }
     }
+
+    // MARK: - [debug] placement_trace (spec §16.19 ZP-48 step 0)
+
+    func testConfigPlacementTrace() throws {
+        XCTAssertFalse(ZonepadConfiguration.defaults.placementTrace)
+        XCTAssertFalse(try ConfigurationLoader.parse("").0.placementTrace)
+        XCTAssertTrue(try ConfigurationLoader.parse("[debug]\nplacement_trace = true\n").0.placementTrace)
+        XCTAssertFalse(try ConfigurationLoader.parse("[debug]\nplacement_trace = false\n").0.placementTrace)
+        for bad in ["\"yes\"", "1"] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[debug]\nplacement_trace = \(bad)\n"), bad) {
+                XCTAssertEqual(($0 as? ConfigError)?.line, 3, bad)
+            }
+        }
+    }
 }

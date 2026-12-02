@@ -36,6 +36,9 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     /// §16.12 ZP-42: `[wildcard] enabled` — the first tab on the monitor numbers jumps to an empty monitor and the
     /// preset tab falls back to the monitor's orientation default when nothing was placed yet.
     public var wildcardEnabled: Bool = true
+    /// §16.19 ZP-48 step 0: `[debug] placement_trace` — log each placement's frames to
+    /// `~/Library/Logs/Zonepad/placement.log` (diagnosis only; never window titles).
+    public var placementTrace: Bool = false
 
     public static let defaults = ZonepadConfiguration(
         prefix: KeyChord(modifiers: .option, key: .tab),
@@ -88,9 +91,10 @@ private struct RawConfig: Decodable {
     var pinning: RawPinning?
     var focusControl: RawFocusControl?
     var wildcard: RawWildcard?
+    var debug: RawDebug?
 
     enum CodingKeys: String, CodingKey {
-        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard
+        case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -135,6 +139,11 @@ private struct RawFavorites: Decodable { var list: [String]? }
 private struct RawPinning: Decodable { var enabled: Bool? }
 
 private struct RawWildcard: Decodable { var enabled: Bool? }
+
+private struct RawDebug: Decodable {
+    var placementTrace: Bool?
+    enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace" }
+}
 
 /// §17.3: `prefix` lands with the window picker (Task 5); unknown keys are ignored until then.
 private struct RawFocusControl: Decodable { var labels: String? }
@@ -321,6 +330,7 @@ public struct ConfigurationLoader {
 
         if let b = raw.pinning?.enabled { c.pinningEnabled = b }
         if let b = raw.wildcard?.enabled { c.wildcardEnabled = b }
+        if let b = raw.debug?.placementTrace { c.placementTrace = b }
 
         if let text = raw.focusControl?.labels {
             do { c.focusControlLabels = try HintLabels.parse(text) } catch {

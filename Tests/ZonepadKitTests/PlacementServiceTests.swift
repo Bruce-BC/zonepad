@@ -326,3 +326,66 @@ final class PlacementServiceTests: XCTestCase {
         XCTAssertEqual(w.setFrameCalls.count, 1)
     }
 }
+
+// MARK: - §16.19 ZP-48 step 0: placement trace (reads only, no correction)
+
+final class PlacementTraceServiceTests: XCTestCase {
+    final class Recorder { var lines: [String] = [] }
+
+    func rig(on: Bool) -> (Rig, Recorder) {
+        var config = ZonepadConfiguration.defaults
+        config.placementTrace = on
+        let r = Rig(config: config)
+        let rec = Recorder()
+        r.service.trace = PlacementTrace(write: { rec.lines.append($0) }, appName: { _ in "App" })
+        return (r, rec)
+    }
+    func events(_ rec: Recorder) -> [String] {
+        rec.lines.compactMap { l in l.split(separator: " ").first { $0.hasPrefix("event=") }.map { String($0.dropFirst(6)) } }
+    }
+
+    func testTraceSchedulesRereadsWhenOnOnly() {
+        let (r, rec) = rig(on: true)
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        let target = r.expected("2.3.1")
+        XCTAssertEqual(r.service.place(.parse("2.3.1")!, window: w), .placed(target))
+        XCTAssertEqual(r.sched.pending.map(\.delay), [0.2, 0.5, 1.0], "re-reads after the setFrame")
+        // the app reverts the window between the reads: the trace records it and nothing corrects it
+        let reverted = Rect(x: 100, y: 100, width: 400, height: 300)
+        r.sched.pending.removeFirst().work()
+        w.frame = reverted
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls, [target], "reads only — no correction in step 0")
+        XCTAssertEqual(events(rec), ["start", "setFrame", "reread", "reread", "reread"])
+        XCTAssertTrue(rec.lines[0].contains("target=2.3.1"), rec.lines[0])
+        XCTAssertTrue(rec.lines[0].contains("fullscreen=no"), rec.lines[0])
+        XCTAssertTrue(rec.lines[0].contains("targetFrame="), rec.lines[0])
+        XCTAssertTrue(rec.lines[2].contains("after=0.2"), rec.lines[2])
+        XCTAssertTrue(rec.lines[2].contains("frame=\(PlacementTrace.text(target))"), rec.lines[2])
+        XCTAssertTrue(rec.lines[3].contains("after=0.5") && rec.lines[3].contains("frame=100,100,400x300"), rec.lines[3])
+        XCTAssertTrue(rec.lines[4].contains("after=1.0"), rec.lines[4])
+        // space changes after the last re-read are not part of any placement
+        r.service.spaceDidChange()
+        XCTAssertEqual(rec.lines.count, 5)
+
+        let (off, offRec) = rig(on: false)
+        _ = off.service.place(.parse("2.3.1")!, window: FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300)))
+        XCTAssertTrue(off.sched.pending.isEmpty, "off: nothing scheduled")
+        off.service.spaceDidChange()
+        XCTAssertTrue(offRec.lines.isEmpty)
+    }
+
+    func testTraceFullScreenPollsAndSpaceChange() {
+        let (r, rec) = rig(on: true)
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300)); w.isFullScreen = true
+        w.onExitFullScreen = { w.isFullScreen = false; w.frame = Rect(x: 200, y: 200, width: 800, height: 600) }
+        _ = r.service.place(.parse("2.3.12")!, window: w)
+        r.service.spaceDidChange()
+        r.sched.runAll()
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.12")])
+        XCTAssertEqual(events(rec), ["start", "space-change", "fullscreen-poll", "fullscreen-poll", "fullscreen-poll",
+                                     "setFrame", "reread", "reread", "reread"])
+        XCTAssertTrue(rec.lines[0].contains("fullscreen=yes"), rec.lines[0])
+        XCTAssertTrue(rec.lines[2].contains("fullscreen=no") && rec.lines[2].contains("frame=200,200,800x600"), rec.lines[2])
+    }
+}

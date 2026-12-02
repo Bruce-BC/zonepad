@@ -27,6 +27,12 @@ public final class PlacementService {
     /// ZP-45 full-screen exit: wait before the first check (the Space transition), poll interval, poll limit,
     /// and how many equal frames in a row count as settled.
     static let fullScreenFirstCheck = 0.35, fullScreenPoll = 0.1, fullScreenMaxPolls = 30, fullScreenStableReads = 3
+    /// §16.19 ZP-48 step 0: `[debug] placement_trace` sink, and when the frame is read again after a placement.
+    public var trace = PlacementTrace()
+    static let traceRereads: [Double] = [0.2, 0.5, 1.0]
+    private var traceSerial = 0
+    /// Traced placements from their start until their last re-read (or until they give up), by serial.
+    private var tracedInFlight: [Int: WindowPort] = [:]
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
@@ -95,36 +101,46 @@ public final class PlacementService {
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
         let ordered = orderedDisplays()
         let currentIndex = MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered)
+        let traceID = traceStart(address, window: window, current: current, displays: ordered, currentIndex: currentIndex)
         if window.isFullScreen {
             // ZP-45: leave full screen first; `0` (current monitor) stays the monitor the full-screen window was on
             window.exitFullScreen()
-            awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex, polls: 0, lastFrame: nil, stable: 0)
+            awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex, polls: 0, lastFrame: nil, stable: 0,
+                                   traceID: traceID)
             return .exitingFullScreen
         }
-        return place(address, window: window, current: current, currentIndex: currentIndex, visualFrom: visualFrom)
+        return place(address, window: window, current: current, currentIndex: currentIndex, visualFrom: visualFrom,
+                     traceID: traceID)
     }
 
     private func awaitWindowedThenPlace(_ address: ZoneAddress, window: WindowPort, currentIndex: Int?,
-                                        polls: Int, lastFrame: Rect?, stable: Int) {
+                                        polls: Int, lastFrame: Rect?, stable: Int, traceID: Int?) {
         schedule(polls == 0 ? Self.fullScreenFirstCheck : Self.fullScreenPoll) { [weak self] in
             guard let self else { return }
             let frame = window.frame
-            let settled = !window.isFullScreen && frame != nil && frame == lastFrame
+            let fullScreen = window.isFullScreen
+            if let traceID {
+                self.trace.record(pid: window.pid, placement: traceID, event: "fullscreen-poll", frame: frame,
+                                  detail: "n=\(polls + 1) fullscreen=\(fullScreen ? "yes" : "no")")
+            }
+            let settled = !fullScreen && frame != nil && frame == lastFrame
             let count = settled ? stable + 1 : 0
             if count + 1 >= Self.fullScreenStableReads, let frame {
                 self.mover.settleAll()
-                _ = self.place(address, window: window, current: frame, currentIndex: currentIndex, visualFrom: nil)
+                _ = self.place(address, window: window, current: frame, currentIndex: currentIndex, visualFrom: nil,
+                               traceID: traceID)
             } else if polls + 1 >= Self.fullScreenMaxPolls {
                 self.feedback.beep()  // still full screen (or never settled): leave it where it is
+                if let traceID { self.traceEnd(traceID, window: window, event: "gave-up", frame: frame) }
             } else {
                 self.awaitWindowedThenPlace(address, window: window, currentIndex: currentIndex,
-                                            polls: polls + 1, lastFrame: frame, stable: count)
+                                            polls: polls + 1, lastFrame: frame, stable: count, traceID: traceID)
             }
         }
     }
 
     private func place(_ address: ZoneAddress, window: WindowPort, current: Rect, currentIndex: Int?,
-                       visualFrom: Rect?) -> PlacementOutcome {
+                       visualFrom: Rect?, traceID: Int? = nil) -> PlacementOutcome {
         let ordered = orderedDisplays()
         let target: Rect, monitorIndex: Int
         do {
@@ -132,11 +148,18 @@ public final class PlacementService {
                 for: address, displays: ordered, currentIndex: currentIndex, configuration: configuration)
         } catch {
             feedback.beep()
+            if let traceID { traceEnd(traceID, window: window, event: "failed", frame: current) }
             return .failed(Self.message(for: error))
         }
         let resizable = window.isResizable
         let activeMover: WindowMover = plateReservedBySession ? immediate : mover
         activeMover.move(window, to: target, from: current, visualFrom: visualFrom)
+        if let traceID {
+            let applied = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
+            trace.record(pid: window.pid, placement: traceID, event: resizable ? "setFrame" : "setOrigin", frame: applied,
+                         detail: "moving=\(activeMover.isMoving ? "yes" : "no")")
+            traceRereads(traceID, window: window)
+        }
         recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
         // Pin the frame the window actually reached only when it is final: the mover is idle and the window is
         // where it was sent (within the pin tolerance). Otherwise (an animation in flight, or an app still
@@ -149,6 +172,51 @@ public final class PlacementService {
             pins.record(pid: window.pid, frame: final, settled: false)
         }
         return resizable ? .placed(target) : .movedOnly(final)
+    }
+
+    // MARK: - placement trace (§16.19 ZP-48 step 0: reads only, never a correction)
+
+    /// Logs the start of a placement and returns its serial; nil (nothing logged, nothing scheduled) when off.
+    private func traceStart(_ address: ZoneAddress, window: WindowPort, current: Rect, displays: [DisplayInfo],
+                            currentIndex: Int?) -> Int? {
+        guard configuration.placementTrace else { return nil }
+        traceSerial += 1
+        let id = traceSerial
+        tracedInFlight[id] = window
+        let target = try? PlacementPlanner.target(for: address, displays: displays, currentIndex: currentIndex,
+                                                  configuration: configuration).frame
+        trace.record(pid: window.pid, placement: id, event: "start", frame: current,
+                     detail: "target=\(address.text) targetFrame=\(target.map(PlacementTrace.text) ?? "none") "
+                         + "fullscreen=\(window.isFullScreen ? "yes" : "no")")
+        return id
+    }
+
+    /// Re-reads the frame at 0.2 / 0.5 / 1.0 s after the move (all delays from now); the last ends the placement.
+    private func traceRereads(_ id: Int, window: WindowPort) {
+        for (i, delay) in Self.traceRereads.enumerated() {
+            schedule(delay) { [weak self] in
+                guard let self else { return }
+                let detail = "after=\(String(format: "%.1f", delay)) moving=\(self.mover.isMoving ? "yes" : "no")"
+                if i == Self.traceRereads.count - 1 {
+                    self.traceEnd(id, window: window, event: "reread", frame: window.frame, detail: detail)
+                } else {
+                    self.trace.record(pid: window.pid, placement: id, event: "reread", frame: window.frame, detail: detail)
+                }
+            }
+        }
+    }
+
+    private func traceEnd(_ id: Int, window: WindowPort, event: String, frame: Rect?, detail: String? = nil) {
+        trace.record(pid: window.pid, placement: id, event: event, frame: frame, detail: detail)
+        tracedInFlight[id] = nil
+    }
+
+    /// `NSWorkspace.activeSpaceDidChangeNotification` (main): logged for every traced placement still in flight.
+    public func spaceDidChange() {
+        for (id, window) in tracedInFlight.sorted(by: { $0.key < $1.key }) {
+            trace.record(pid: window.pid, placement: id, event: "space-change", frame: window.frame,
+                         detail: "fullscreen=\(window.isFullScreen ? "yes" : "no")")
+        }
     }
 
     static func message(for error: Error) -> String {
