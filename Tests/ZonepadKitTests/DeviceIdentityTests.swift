@@ -5,9 +5,15 @@ import XCTest
 final class InMemorySecretStore: SecretStore {
     var items: [String: Data] = [:]
     var failWrites = false
-    func read(_ account: String) throws -> Data? { items[account] }
+    var failReads = false
+    var writes = 0
+    func read(_ account: String) throws -> Data? {
+        if failReads { throw KeychainError.status(-25293) }  // errSecAuthFailed
+        return items[account]
+    }
     func write(_ data: Data, account: String) throws {
         if failWrites { throw KeychainError.status(-1) }
+        writes += 1
         items[account] = data
     }
     func remove(_ account: String) throws { items[account] = nil }

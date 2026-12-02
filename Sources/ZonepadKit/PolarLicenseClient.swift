@@ -3,8 +3,13 @@ import ZonepadCore
 
 public enum ValidationResult: Equatable, Sendable {
     case valid(expiresAt: Date?)
-    /// The provider says explicitly that the key or this activation is gone (refund, cancel, disable, portal release).
+    /// The provider says explicitly that the key is revoked or disabled (refund, cancel, disable): the only answer
+    /// that ends a lifetime key (§18.3 · §18.9).
     case revoked
+    /// HTTP 404: the key or activation was not found. Not an explicit revoke (§18.9 §6: a deleted organization, a moved
+    /// path or a closed provider answer the same), so no key kind acts on it — subscription / test keys run out
+    /// through their expiry and grace.
+    case notFound
 }
 
 public enum LicenseError: Error, Equatable, Sendable {
@@ -128,7 +133,7 @@ public struct PolarLicenseClient: LicenseProvider {
     public func validate(_ r: LicenseRecord) async throws -> ValidationResult {
         let (status, body) = try await post("validate", ["key": r.key, "organization_id": settings.organizationID,
                                                          "activation_id": r.activationID])
-        if status == 404 { return .revoked }  // key or this activation no longer exists (refund, portal release)
+        if status == 404 { return .notFound }  // no conclusion (§18.9 §6): only an explicit status revokes
         guard (200..<300).contains(status) else { throw LicenseError.network }  // anything else: no conclusion
         guard let data = try? JSONDecoder().decode(KeyData.self, from: body) else { throw LicenseError.network }
         if let s = data.status, s == "revoked" || s == "disabled" { return .revoked }

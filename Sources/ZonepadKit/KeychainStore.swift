@@ -9,7 +9,23 @@ public protocol SecretStore: AnyObject {
     func remove(_ account: String) throws
 }
 
+/// One read of a stored item: there, not there, or not readable (Keychain error, undecodable data).
+public enum StoreRead<T> {
+    case found(T)
+    case absent
+    case failed
+}
+
 public extension SecretStore {
+    /// Tells a missing item apart from one that cannot be read, so a read error is never taken for "no record".
+    func fetch<T: Decodable>(_ type: T.Type, account: String) -> StoreRead<T> {
+        let data: Data?
+        do { data = try read(account) } catch { return .failed }
+        guard let data else { return .absent }
+        guard let value = try? JSONDecoder().decode(T.self, from: data) else { return .failed }
+        return .found(value)
+    }
+
     /// The decoded item; nil when absent, unreadable or not decodable.
     func load<T: Decodable>(_ type: T.Type, account: String) -> T? {
         guard let data = try? read(account) else { return nil }

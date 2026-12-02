@@ -140,6 +140,71 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(s.entitlement, .expired)
     }
 
+    // §18.9 §6: provider API 404 (organization gone, path moved, provider shut down) keeps a lifetime key working
+    func testValidateNotFoundKeepsLifetime() async {
+        let p = FakeLicenseProvider()
+        let store = InMemorySecretStore()
+        store.items[LicenseService.licenseAccount] = try! JSONEncoder().encode(record(.lifetime))
+        store.items[LicenseService.trialAccount] = try! JSONEncoder().encode(
+            TrialRecord(firstLaunch: now.addingTimeInterval(-400 * 86_400), lastSeen: now))
+        let s = makeService(p, store: store)
+        p.validateResult = .success(.notFound)
+        await s.refresh()
+        XCTAssertEqual(s.entitlement, .licensed(.lifetime))
+        XCTAssertNotNil(store.items[LicenseService.licenseAccount], "record kept")
+        XCTAssertNotNil(s.license)
+    }
+
+    func testValidateNotFoundLetsSubscriptionRunOut() async {
+        let p = FakeLicenseProvider()
+        p.activateResult = .success(record(.subscription))
+        let s = makeService(p)
+        _ = await s.activate(key: "ZPS-1")
+        let validated = s.license?.lastValidated
+        now = now.addingTimeInterval(86_400 * 3)
+        p.validateResult = .success(.notFound)
+        await s.refresh()
+        XCTAssertNotNil(s.license, "kept; expiry + grace end it")
+        XCTAssertEqual(s.license?.lastValidated, validated, "a 404 is no validation")
+        XCTAssertEqual(s.entitlement, .grace(daysLeft: 12))
+    }
+
+    // Keychain read error (denied prompt, auth failure, corrupt item): fail open, never write a new trial over the real one
+    func testKeychainReadErrorFailsOpenAndRecovers() async {
+        let store = InMemorySecretStore()
+        let realTrial = TrialRecord(firstLaunch: now.addingTimeInterval(-30 * 86_400), lastSeen: now.addingTimeInterval(-86_400))
+        let saved = try! JSONEncoder().encode(realTrial)
+        store.items[LicenseService.trialAccount] = saved
+        store.failReads = true
+        let p = FakeLicenseProvider()
+        let s = makeService(p, store: store)
+        XCTAssertEqual(store.items[LicenseService.trialAccount], saved, "no trial written over the real one")
+        XCTAssertEqual(store.writes, 0)
+        XCTAssertTrue(s.allowsTiling, "fail-open while unreadable")
+        XCTAssertEqual(s.menuLine, "라이선스 저장소 읽기 실패")
+        XCTAssertTrue(s.doctorLine.hasPrefix("license: 라이선스 저장소 읽기 실패"), s.doctorLine)
+        await s.tick()  // still failing: nothing written, no provider call
+        XCTAssertEqual(store.writes, 0)
+        XCTAssertTrue(s.allowsTiling)
+
+        store.failReads = false
+        await s.tick()  // the read succeeds → real records in effect
+        XCTAssertEqual(s.entitlement, .expired, "the real trial, not a fresh one")
+        XCTAssertFalse(s.allowsTiling)
+        XCTAssertEqual(s.menuLine, "체험 종료")
+        let after = store.items[LicenseService.trialAccount].flatMap { try? JSONDecoder().decode(TrialRecord.self, from: $0) }
+        XCTAssertEqual(after?.firstLaunch, realTrial.firstLaunch)
+    }
+
+    func testCorruptItemCountsAsReadError() {
+        let store = InMemorySecretStore()
+        store.items[LicenseService.trialAccount] = Data("not json".utf8)
+        let s = makeService(FakeLicenseProvider(), store: store)
+        XCTAssertEqual(store.items[LicenseService.trialAccount], Data("not json".utf8), "never overwritten")
+        XCTAssertTrue(s.allowsTiling)
+        XCTAssertEqual(s.menuLine, "라이선스 저장소 읽기 실패")
+    }
+
     func testRefreshUpdatesSubscriptionValidation() async {
         let p = FakeLicenseProvider()
         let store = InMemorySecretStore()
@@ -241,7 +306,7 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(disabled, .revoked)
         t.reply(404, #"{"error":"ResourceNotFound"}"#)
         let gone = try await c.validate(rec)
-        XCTAssertEqual(gone, .revoked)
+        XCTAssertEqual(gone, .notFound, "§18.9 §6: a 404 is not an explicit revoke")
         t.reply(500, "")
         await assertThrows(.network) { _ = try await c.validate(rec) }
 

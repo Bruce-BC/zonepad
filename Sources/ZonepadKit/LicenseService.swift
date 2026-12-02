@@ -21,6 +21,7 @@ public final class LicenseService: @unchecked Sendable {
     public static let notRequiredLine = "license: not required (final build)"
     public static let limitMessage = "이 키는 2대에서 쓰는 중 — 『기기 관리』 에서 쓰지 않는 Mac 을 해제"
     public static let notConfiguredMessage = "라이선스 서버 설정 없음"
+    public static let storeUnreadableMessage = "라이선스 저장소 읽기 실패"
     /// Between two checks with the provider (§18.3: at launch and every 24 h).
     public static let refreshInterval: TimeInterval = 24 * 3_600
 
@@ -34,6 +35,9 @@ public final class LicenseService: @unchecked Sendable {
     private var record: LicenseRecord?
     private var trial: TrialRecord
     private var lastRefresh: Date?
+    /// The Keychain records could not be read (denied prompt, auth failure, corrupt item): tiling stays on, nothing
+    /// is written over them, and `tick()` retries the read.
+    private var readFailed = false
     /// Main thread: runs after the records change (menu refresh).
     public var onChange: (() -> Void)?
 
@@ -50,15 +54,42 @@ public final class LicenseService: @unchecked Sendable {
     /// The license-free build touches no Keychain item.
     public func start() {
         guard LicenseState.isRequired else { return }
-        let stored = store.load(LicenseRecord.self, account: Self.licenseAccount)
-        let t = LicenseState.touch(store.load(TrialRecord.self, account: Self.trialAccount), now: now())
+        _ = load()
+    }
+
+    /// Reads both records; false = a read failed: the in-memory state stays, nothing is written (no fresh trial over
+    /// the real one) and `readFailed` is set until a later read succeeds.
+    private func load() -> Bool {
+        var stored: LicenseRecord?
+        var previous: TrialRecord?
+        var failed = false
+        switch store.fetch(LicenseRecord.self, account: Self.licenseAccount) {
+        case .found(let r): stored = r
+        case .absent: break
+        case .failed: failed = true
+        }
+        switch store.fetch(TrialRecord.self, account: Self.trialAccount) {
+        case .found(let t): previous = t
+        case .absent: break
+        case .failed: failed = true
+        }
+        if failed {
+            lock.withLock { readFailed = true }
+            return false
+        }
+        let t = LicenseState.touch(previous, now: now())
         try? store.save(t, account: Self.trialAccount)
-        lock.withLock { record = stored; trial = t }
+        lock.withLock { record = stored; trial = t; readFailed = false }
+        return true
     }
 
     /// Periodic (hourly in the app): `lastSeen` forward, and a provider check once 24 h have passed.
     public func tick() async {
         guard LicenseState.isRequired else { return }
+        if lock.withLock({ readFailed }) {
+            guard load() else { return }  // still unreadable: no write, no provider call
+            changed()
+        }
         let (t, due) = lock.withLock {
             trial = LicenseState.touch(trial, now: now())
             return (trial, lastRefresh.map { now().timeIntervalSince($0) >= Self.refreshInterval } ?? true)
@@ -76,18 +107,23 @@ public final class LicenseService: @unchecked Sendable {
         return LicenseState.evaluate(license: r, trial: t, now: now(), lastRevoked: false, calendar: calendar)
     }
 
-    /// Thread-safe; the event-tap gate.
-    public var allowsTiling: Bool { entitlement.allowsTiling }
+    /// Thread-safe; the event-tap gate. Fail-open while the records cannot be read.
+    public var allowsTiling: Bool { lock.withLock { readFailed } || entitlement.allowsTiling }
+
+    /// The Keychain records could not be read at the last attempt.
+    public var storeUnreadable: Bool { lock.withLock { readFailed } }
 
     /// Menu bar status line; nil in the license-free build (no license items).
     public var menuLine: String? {
         guard LicenseState.isRequired else { return nil }
+        if storeUnreadable { return Self.storeUnreadableMessage }
         return LicenseState.menuLine(entitlement, license: license, timeZone: calendar.timeZone)
     }
 
     /// `zonepad doctor` / `zonepad license status`.
     public var doctorLine: String {
         guard LicenseState.isRequired else { return Self.notRequiredLine }
+        if storeUnreadable { return "license: \(Self.storeUnreadableMessage) (Keychain) — tiling stays on; read retried hourly" }
         let r = license
         let e = entitlement
         var line = "license: " + LicenseState.plainLine(e, license: r, timeZone: calendar.timeZone)
@@ -147,6 +183,8 @@ public final class LicenseService: @unchecked Sendable {
         let result: ValidationResult
         do { result = try await provider.validate(r) } catch { return }
         switch result {
+        case .notFound:
+            return  // §18.9 §6: not a revoke; the record stays, no validation recorded
         case .revoked:
             forget(r)
         case .valid(let expiresAt):

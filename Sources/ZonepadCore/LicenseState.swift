@@ -66,7 +66,7 @@ public enum LicenseState {
     }
 
     /// The rules themselves, whatever the build flag: lifetime until an explicit revoke; subscription until its end,
-    /// then 14 days of grace; test key until its expiry; otherwise the 7-day trial.
+    /// then 14 days of grace; test key until its expiry, then expired; otherwise the 7-day trial.
     static func rules(license: LicenseRecord?, trial: TrialRecord, now: Date, lastRevoked: Bool,
                       calendar: Calendar) -> Entitlement {
         if let license, !lastRevoked {
@@ -75,6 +75,7 @@ public enum LicenseState {
                 return .licensed(.lifetime)  // offline forever; only an explicit revoke ends it
             case .test:
                 guard let end = license.expiresAt, now >= end else { return .licensed(.test) }
+                return .expired  // brief: no grace and no rest of the trial after a test key
             case .subscription:
                 guard let end = subscriptionEnd(license) else { return .licensed(.subscription) }
                 if now < end { return .licensed(.subscription) }

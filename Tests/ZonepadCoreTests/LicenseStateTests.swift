@@ -59,6 +59,10 @@ final class LicenseStateTests: XCTestCase {
         let r = record(.test, expires: day(30), validated: day(0))
         XCTAssertEqual(eval(r, past, now: day(29)), .licensed(.test))
         XCTAssertEqual(eval(r, past, now: day(30, hours: 1)), .expired, "no grace for test keys")
+        // brief: "test then .expired" — an expired test key never gives back the rest of the trial
+        let early = record(.test, expires: day(3), validated: day(0))
+        XCTAssertEqual(eval(early, trial(day(0)), now: day(2)), .licensed(.test))
+        XCTAssertEqual(eval(early, trial(day(0)), now: day(4)), .expired, "trial day 4 is still running, the test key is not")
     }
 
     func testTrialSevenCalendarDays() {
