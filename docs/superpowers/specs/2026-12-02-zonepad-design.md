@@ -1003,7 +1003,8 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 
 ### 16.22 ZP-59 전체 화면 앱이 떠 있는 모니터로 매핑 — 창이 뒤로 넘어가지 않게 (2026-12-03 사용자 버그 보고)
 
-- 상태: 정책 기록 · 구현 전 (설치본에 없음) · 「튕겨져 나온다」 의 해석은 사용자 확인 전 (DIRECTIVES §5)
+- 상태: 정책 기록 · 구현 전 (설치본에 없음) · 해석 확정 2026-12-03 사용자 답 「A가 디폴트 b는 옵션으로 설정가능」 = 기본 해석 A · 해석 B 는 설정 option
+- 설정: `[placement] target_fullscreen = "exit" | "refuse"` (기본 `"exit"` = 해석 A · `"refuse"` = 해석 B) · 그 밖의 값 = `ConfigError` (기존 키와 같은 줄 번호 형식) · 설정 창 (§24) 의 배치 항목에 같은 선택 · CLI `place` 거절 응답 `target monitor N is showing a full-screen app (target_fullscreen = refuse)` · exit code 1
 - 증상: 다른 모니터에 전체 화면 앱이 떠 있을 때 그 모니터로 창 (패널) 을 매핑하면 창이 전체 화면 뒤로 넘어가 보이지 않음 [사용자]
 - 원인 [추정 — trace 미확인]
   - macOS 전체 화면 = 모니터마다 별도 Space · 그 모니터에서 보이는 것은 전체 화면 Space 하나
@@ -1023,7 +1024,8 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 - 진단 (`[debug] placement_trace`): `target-fullscreen` 줄 — 모니터 번호 · display id · 앱 pid · 결과 (`exited` · `timeout` · `ambiguous` · `none`) · 창 제목 없음
 - 시험 (fake): 대상 모니터 전체 화면 → 그 창에 해제 요청 · 끝난 뒤 배치 + focus · 늦게 끝나도 기다림 · 3 초 초과 = 미이동 + 경고음 + ZE307 · 판정 애매 = 미이동 · 와일드카드가 그 모니터를 건너뜀 · 다중 매핑에서 해제 1회 · CLI 문구 · 옮기는 창 · 대상 모니터 둘 다 전체 화면
 - 실기: 모니터 2대 · 모니터 2 에 Safari 전체 화면 · 모니터 1 의 Ghostty → `2.3.12` → Safari 가 튕겨 나오고 Ghostty 가 모니터 2 위 절반에 보임 · 3회 · 브라우저 동영상 전체 화면 (§16.19 ZP-48 과 같은 Chromium 경로) · Split View 전체 화면 (두 앱이 한 Space) 은 실기 미확인 — 한 창 해제로 Split View 전체가 풀리는지 확인 뒤 정함
-- 해석 B (사용자가 B 로 답하면 2–3 대체): 대상 모니터가 전체 화면이면 배치 거절 · 창은 제자리 + 「튕겨 돌아오는」 짧은 animation + 경고음 · 전체 화면 앱은 그대로
+- 해석 B (`target_fullscreen = "refuse"`, 동작 2–4 대체): 판정 1 이 전체 화면 모니터면 배치 거절 · 창은 제자리 + 「튕겨 돌아오는」 짧은 animation (대상 모니터 쪽으로 최대 24 pt 밀렸다 돌아옴 · 180 ms · `[animation] mode = "off"` 면 생략) + 경고음 · 전체 화면 앱은 그대로 · ZE307 아님 (설정대로 동작한 것) · trace `target-fullscreen` 결과 `refused` · 와일드카드는 해석 A 와 같이 그 모니터를 건너뜀 · 다중 매핑에서는 그 머리 창만 거절하고 덱에 남김 (다른 구역 · 모니터로 다시 고를 수 있음)
+- 시험 추가 (해석 B, fake): 설정 파싱 (`exit` · `refuse` · 잘못된 값 오류) · 거절 = 창 frame 불변 + 해제 요청 0회 + 경고음 · CLI 거절 문구 · 다중 매핑 덱 유지
 
 ## 17. focus-control — Mission Control 창 선택 (매핑 전 단계, ZP-40)
 
