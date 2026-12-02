@@ -42,6 +42,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var tap: EventTapController!
     private var listener: SocketListener?
     private var menu: MenuBarController!
+    /// Mode and duration the current window mover was built with (main thread).
+    private var animationSetting: (mode: AnimationMode, durationMs: Int)?
     // tap thread only
     private var permissionTimer: Timer?
     private var tickTimer: Timer?
@@ -57,10 +59,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         let config = store.current
         service = PlacementService(accessibility: accessibility, displays: SystemDisplays(), feedback: SystemFeedback(),
                                    mover: ImmediateMover(), configuration: config)
+        applyAnimation(config)
         overlay = OverlayController(configuration: config)
         session = SessionController(service: service, overlay: overlay, feedback: service.feedback,
                                     clock: MonotonicClock.now, configuration: config)
         session.schedule = { DispatchQueue.main.async(execute: $0) }
+        // runs on main whenever a configuration takes effect, which the session allows only while idle
+        session.configurationApplied = { [weak self] c in self?.applyAnimation(c) }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
         tap = EventTapController { [weak self] event in  // tap thread
             guard let self else { return false }
@@ -132,6 +137,17 @@ final class AppController: NSObject, NSApplicationDelegate {
             overlay?.configuration = c
         }
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
+    }
+
+    /// Main thread, idle only: rebuilds the window mover when `animation.mode` / `duration_ms` change (§5.10).
+    private func applyAnimation(_ c: ZonepadConfiguration) {
+        if let s = animationSetting, s.mode == c.animationMode, s.durationMs == c.animationDurationMs { return }
+        (service.mover as? AnimationCoordinator)?.settleAll()
+        animationSetting = (c.animationMode, c.animationDurationMs)
+        service.mover = AnimationCoordinator(mode: c.animationMode, motion: SystemMotionSettings(),
+                                             immediate: ImmediateMover(),
+                                             ghost: GhostWindowAnimator(durationMs: c.animationDurationMs),
+                                             live: LiveWindowAnimator(durationMs: c.animationDurationMs))
     }
 
     /// Main thread.

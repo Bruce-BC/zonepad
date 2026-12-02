@@ -29,6 +29,8 @@ public final class SessionController {
     public var schedule: (@escaping () -> Void) -> Void = { $0() }
     /// When set, `handle` reads the monitor count from here instead of querying `DisplayPort`.
     public let displayCount = DisplayCountCache()
+    /// Effect side (main in the app): runs each time a configuration takes effect, i.e. only while idle.
+    public var configurationApplied: ((ZonepadConfiguration) -> Void)?
 
     private var machine: InputMachine
     /// Latest configuration received; the machine and the service apply it only when idle.
@@ -72,7 +74,7 @@ public final class SessionController {
         latest = configuration
         machine.updateConfiguration(configuration)
         if machine.stage == .idle {
-            schedule { [weak self] in self?.service.configuration = configuration }
+            schedule { [weak self] in self?.apply(configuration) }
         }
     }
 
@@ -93,6 +95,8 @@ public final class SessionController {
         for effect in effects {
             switch effect {
             case .beginSession:
+                // a running window animation ends at its final state before the new target is read (§5.10)
+                (service.mover as? AnimationCoordinator)?.settleAll()
                 target = service.accessibility.focusedWindow()
                 scene = nil
                 if displayCount.value != nil { refreshDisplayCount() }
@@ -133,7 +137,12 @@ public final class SessionController {
     private func endSession(configuration: ZonepadConfiguration) {
         target = nil
         hide()
+        apply(configuration)
+    }
+
+    private func apply(_ configuration: ZonepadConfiguration) {
         service.configuration = configuration
+        configurationApplied?(configuration)
     }
 
     private func show(_ s: OverlayScene) {

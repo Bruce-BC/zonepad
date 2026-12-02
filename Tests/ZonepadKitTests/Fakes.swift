@@ -10,8 +10,10 @@ final class FakeWindow: WindowPort {
     var setFrameCalls: [Rect] = []
     var setOriginCalls: [(Double, Double)] = []
     var focusCalls = 0
+    /// Runs inside `setFrame` (e.g. to advance a fake clock as a slow AX call would).
+    var onSetFrame: ((Rect) -> Void)?
     init(frame: Rect?, pid: Int32 = 100) { self.frame = frame; self.pid = pid }
-    func setFrame(_ r: Rect) { setFrameCalls.append(r); frame = r }
+    func setFrame(_ r: Rect) { setFrameCalls.append(r); frame = r; onSetFrame?(r) }
     func setOrigin(x: Double, y: Double) {
         setOriginCalls.append((x, y))
         if var f = frame { f.x = x; f.y = y; frame = f }
@@ -27,9 +29,10 @@ final class FakeAccessibility: AccessibilityPort {
     var apps: [String: FakeWindow] = [:]
     var windows: [(snapshot: WindowSnapshot, window: FakeWindow)] = []
     var cursorMoves: [(Double, Double)] = []
+    var onFocusedWindow: (() -> Void)?
     func isTrusted() -> Bool { trusted }
     func isSecureInputActive() -> Bool { secureInput }
-    func focusedWindow() -> WindowPort? { focused }
+    func focusedWindow() -> WindowPort? { onFocusedWindow?(); return focused }
     func frontWindow(ofApp name: String) -> WindowPort? { apps[name] }
     func window(for snapshot: WindowSnapshot) -> WindowPort? {
         windows.first { $0.snapshot.id == snapshot.id }?.window
