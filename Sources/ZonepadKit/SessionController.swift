@@ -27,6 +27,11 @@ public final class SessionContextCache: @unchecked Sendable {
         public var favorites: [ZoneAddress] = []
         /// Zones of the zone screen shown last that a pinned window covers; [] when pinning is off.
         public var locked: Set<Int> = []
+        /// §16.12: the monitor the first tab on the numbers jumps to (wildcard on, read after the capture); nil = none.
+        public var wildcardMonitor: Int?
+        /// §16.12 / §16.13: orientation and frame of each monitor in the current order (1-based / index 0 = monitor 1).
+        public var orientations: [Int: Orientation] = [:]
+        public var monitorFrames: [Rect] = []
         public init() {}
     }
     private let lock = NSLock()
@@ -44,7 +49,8 @@ public final class SessionContextCache: @unchecked Sendable {
     public func context(monitorCount: Int) -> InputContext {
         let v = value
         return InputContext(monitorCount: monitorCount, favorites: v.favorites, locked: v.locked,
-                            currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset)
+                            currentMonitor: v.currentMonitor, recentPresets: v.recentPresets, lastPreset: v.lastPreset,
+                            wildcardMonitor: v.wildcardMonitor, orientations: v.orientations, monitorFrames: v.monitorFrames)
     }
 }
 
@@ -104,6 +110,11 @@ public final class SessionController {
     private var hintWindows: [WindowSnapshot] = []
     /// Locked zones per display id + preset for this target; cleared when the target or the session changes.
     private var lockCache: [String: Set<Int>] = [:]
+    /// §16.12: the empty monitor for this session's target (wildcard on), shown as the `⇥ tab` keycap.
+    private var wildcardMonitor: Int?
+    /// §16.13 / §16.14: the cursors the machine reported last; reset when their stage is shown afresh.
+    private var monitorCursor: Int?
+    private var presetCursor: PresetKey?
 
     public init(service: PlacementService, overlay: OverlayPort, feedback: FeedbackPort,
                 clock: @escaping () -> Millis, configuration: ZonepadConfiguration) {
@@ -201,18 +212,24 @@ public final class SessionController {
                 scene = nil
                 hintWindows = []
                 lockCache = [:]
-                context.update { $0.currentMonitor = nil; $0.locked = [] }
+                wildcardMonitor = nil
+                context.update { $0.currentMonitor = nil; $0.locked = []; $0.wildcardMonitor = nil }
                 if displayCount.value != nil { refreshDisplayCount() }
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
-                show(.observation(displays: service.orderedDisplays()))
+                monitorCursor = nil
+                showObservation()
+            case .monitorCursor(let n):
+                monitorCursor = n
+                showObservation()
             case .showPresets(let choice):
                 hidePlate(configuration)
                 context.update { $0.locked = [] }  // until the next zone screen computes its own
-                guard let display = display(for: choice) else { abandon(session: serial); continue }
-                // the tile marked `(tab)` is the preset the machine picks on tab (same rule, same context)
-                let recent = context.context(monitorCount: 0).recentPreset(for: choice, presets: configuration.presets)
-                show(.presets(display: display, presets: configuration.presets, recent: recent))
+                presetCursor = nil
+                if !showPresets(choice, configuration: configuration) { abandon(session: serial); continue }
+            case .presetCursor(let choice, let preset):
+                presetCursor = preset
+                if !showPresets(choice, configuration: configuration) { abandon(session: serial); continue }
             case .showZones(let choice, let preset):
                 hidePlate(configuration)  // nothing pressed yet: session start, or right after a reject
                 guard let s = zonesScene(choice, preset, lit: [], pending: [], configuration: configuration) else {
@@ -295,6 +312,43 @@ public final class SessionController {
         let current = window.flatMap { service.currentMonitorIndex(of: $0) }
         context.update { $0.currentMonitor = current }
         refreshFavorites(configuration)
+        refreshWildcard(configuration)
+    }
+
+    /// Effect side, after the first frame (§16.2): the empty monitor for the target (§16.12) and the monitors'
+    /// orientations; the monitor numbers on screen get the `⇥ tab` keycap.
+    private func refreshWildcard(_ configuration: ZonepadConfiguration) {
+        let displays = service.orderedDisplays()
+        refreshDisplayContext(displays)
+        let wildcard = inSession && configuration.wildcardEnabled ? service.emptyMonitorIndex(target: target) : nil
+        wildcardMonitor = wildcard
+        context.update { $0.wildcardMonitor = wildcard }
+        if case .observation = scene { showObservation() }
+    }
+
+    /// Orientation and frame of each monitor, for the preset tab fallback and the monitor arrows (§16.12, §16.13).
+    private func refreshDisplayContext(_ displays: [DisplayInfo]) {
+        var orientations: [Int: Orientation] = [:]
+        for (i, d) in displays.enumerated() {
+            orientations[i + 1] = Orientation.of(width: d.visibleFrame.width, height: d.visibleFrame.height)
+        }
+        context.update { $0.orientations = orientations; $0.monitorFrames = displays.map(\.frame) }
+    }
+
+    /// The monitor numbers with the wildcard keycap and the monitor cursor (§16.12, §16.14).
+    private func showObservation() {
+        let displays = service.orderedDisplays()
+        refreshDisplayContext(displays)
+        show(.observation(displays: displays, wildcard: wildcardMonitor, cursor: monitorCursor))
+    }
+
+    /// The preset card for `choice`; false when its display is gone. The tile marked `⇥ tab` is the preset the
+    /// machine picks on tab (same rule, same context); `presetCursor` is the arrow cursor (§16.13).
+    private func showPresets(_ choice: MonitorChoice, configuration: ZonepadConfiguration) -> Bool {
+        guard let display = display(for: choice) else { return false }
+        let recent = context.context(monitorCount: 0).recentPreset(for: choice, configuration: configuration)
+        show(.presets(display: display, presets: configuration.presets, recent: recent, cursor: presetCursor))
+        return true
     }
 
     /// Effect side: copies the service's recent presets (§16.9), keyed by the current monitor order.
@@ -315,7 +369,10 @@ public final class SessionController {
 
     private func endSession(configuration: ZonepadConfiguration) {
         // the next session's window is not captured yet
-        context.update { $0.currentMonitor = nil; $0.locked = [] }
+        context.update { $0.currentMonitor = nil; $0.locked = []; $0.wildcardMonitor = nil }
+        wildcardMonitor = nil
+        monitorCursor = nil
+        presetCursor = nil
         hidePlate(configuration)
         service.plateReservedBySession = false
         inSession = false

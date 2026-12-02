@@ -19,6 +19,9 @@ public final class CommandHandler {
         return "prefix → overlay: \(ms) ms" + (delayedMs > 0 ? " (delayed \(delayedMs) ms by overlay_delay_ms, not included)" : "")
     }
 
+    /// §16.12 doctor line: whether the wildcard flow is on.
+    public static func wildcardLine(_ c: ZonepadConfiguration) -> String { "wildcard: \(c.wildcardEnabled ? "on" : "off")" }
+
     private static let notTrusted = ZonepadResponse(
         ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility")
 

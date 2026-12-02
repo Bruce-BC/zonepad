@@ -9,6 +9,12 @@ public struct DisplayInfo: Equatable, Codable, Sendable {
     }
 }
 
+/// §16.12: a display's shape, judged on its visible frame (width ≥ height → landscape).
+public enum Orientation: String, Codable, Sendable {
+    case landscape, portrait
+    public static func of(width: Double, height: Double) -> Orientation { width >= height ? .landscape : .portrait }
+}
+
 public enum MonitorOrdering {
     /// Left to right by `frame.minX`; equal x → smaller y (higher on screen) first; identical origin → by id,
     /// so mirrored displays keep one order whatever order the system lists them in.

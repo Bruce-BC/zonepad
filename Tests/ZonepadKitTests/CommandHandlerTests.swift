@@ -126,4 +126,31 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(CommandHandler.prefixLatencyLine(12, delayedMs: 0), "prefix → overlay: 12 ms")
         XCTAssertEqual(CommandHandler.prefixLatencyLine(nil, delayedMs: 80), "prefix → overlay: not measured yet")
     }
+
+    // MARK: - wildcard (spec §16.12)
+
+    func testListMonitorsShowsOrientationAndEmpty() throws {
+        let r = Rig()
+        let portrait = DisplayInfo(id: "P", frame: Rect(x: 1920, y: 0, width: 1080, height: 1920),
+                                   visibleFrame: Rect(x: 1920, y: 25, width: 1080, height: 1895))
+        r.disp.list = [portrait, FakeDisplays.mid, FakeDisplays.left]
+        r.ax.focused = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))  // the window `place` would move, on mid
+        r.ax.add(id: 5, FakeWindow(frame: Rect(x: -1900, y: -150, width: 1000, height: 800), pid: 200))  // fills left
+        let res = r.handler().handle(.list(.monitors))
+        let lines = res.message.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 4, res.message)
+        XCTAssertTrue(lines[1].hasPrefix("1  ") && lines[1].hasSuffix("  landscape"), lines[1])
+        XCTAssertTrue(lines[2].hasPrefix("2  ") && lines[2].hasSuffix("  landscape  empty"), lines[2])
+        XCTAssertTrue(lines[3].hasPrefix("3  ") && lines[3].hasSuffix("  portrait  empty"), lines[3])
+        let arr = try JSONSerialization.jsonObject(with: Data(res.json!.utf8)) as! [[String: Any]]
+        XCTAssertEqual(arr.map { $0["orientation"] as! String }, ["landscape", "landscape", "portrait"])
+        XCTAssertEqual(arr.map { $0["empty"] as! Bool }, [false, true, true])
+    }
+
+    func testDoctorShowsWildcard() {
+        XCTAssertEqual(CommandHandler.wildcardLine(.defaults), "wildcard: on")
+        var c = ZonepadConfiguration.defaults
+        c.wildcardEnabled = false
+        XCTAssertEqual(CommandHandler.wildcardLine(c), "wildcard: off")
+    }
 }

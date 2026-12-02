@@ -148,6 +148,10 @@ final class OverlayHostView: NSView {
         let fromPath = dim.presentation()?.path ?? dim.path  // in-flight value → interrupted springs stay smooth
         let toPath = Self.dimPath(size: size, hole: next.hole)
         let fadeFrom: Float = root.opacity < 1 ? (root.presentation()?.opacity ?? 0) : 0
+        // §16.14 lock-on: with a monitor cursor its display is lighter and the others darker
+        let fill = NSColor(white: 0, alpha: MonitorCursorStyle.dim(
+            base: style.dim, cursor: MonitorCursorStyle.cursorFlag(scene: scene, displayID: displayID))).cgColor
+        let fillFrom = dim.presentation()?.fillColor ?? dim.fillColor
         state = next
         painter.update(scene: scene, displayID: displayID, displayFrame: displayFrame, style: style)
 
@@ -157,7 +161,7 @@ final class OverlayHostView: NSView {
         root.opacity = 1
         dim.frame = root.bounds
         dim.contentsScale = scale
-        dim.fillColor = NSColor(white: 0, alpha: style.dim).cgColor
+        dim.fillColor = fill
         content.bounds = root.bounds
         content.position = CGPoint(x: size.width / 2, y: size.height / 2)
         content.contentsScale = scale
@@ -176,6 +180,13 @@ final class OverlayHostView: NSView {
             a.toValue = 1
             a.duration = OverlayController.appearFade
             root.add(a, forKey: "fade")
+        }
+        if !plan.fadeIn, !reduceMotion, let fillFrom, fillFrom != fill {
+            let a = CABasicAnimation(keyPath: "fillColor")
+            a.fromValue = fillFrom
+            a.toValue = fill
+            a.duration = OverlayController.fade
+            dim.add(a, forKey: "dim.fill")
         }
         if case .spring = plan.hole, let fromPath, settling > 0 {
             let a = SpringTuning.critical(keyPath: "path", settling: settling)

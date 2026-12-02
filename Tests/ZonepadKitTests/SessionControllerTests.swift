@@ -30,6 +30,13 @@ final class SessionControllerTests: XCTestCase {
         return c
     }
 
+    /// v1 scenes (§16.9) without the §16.12 keycap and orientation fallback.
+    var silentArmedWildcardOff: ZonepadConfiguration {
+        var c = silentArmed
+        c.wildcardEnabled = false
+        return c
+    }
+
     func makeSession(_ r: Rig, _ o: FakeOverlay, config: ZonepadConfiguration = .defaults) -> SessionController {
         SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { [unowned self] in self.now },
                           configuration: config)
@@ -73,7 +80,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testSessionShowsScenesInOrder() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmed)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmedWildcardOff)
         r.ax.focused = win(100, 100)
         XCTAssertTrue(down(s, .tab, .option)); up(s, .tab)
         XCTAssertTrue(o.scenes.isEmpty, "armed shows nothing")
@@ -113,7 +120,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testSessionCancelHidesWithoutMove() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmed)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: silentArmedWildcardOff)
         let w = win(100, 100); r.ax.focused = w
         prefix(s); prefix(s); tap(s, .digit1)
         // §16.10: esc steps back to the monitor numbers, then ends the session (was: one esc cancels)
@@ -138,7 +145,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testDeleteInPresetsShowsMonitorNumbers() {  // §16.10 (was testBackToArmedHidesOverlay: delete hid the overlay)
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         r.ax.focused = win(100, 100)
         prefix(s); tap(s, .digit1)
         tap(s, .delete)
@@ -164,7 +171,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testRejectedKeyBeepsAndKeepsStage() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         r.ax.focused = win(100, 100)
         prefix(s)
         XCTAssertTrue(down(s, .digit7))  // monitor 7 is not connected
@@ -185,7 +192,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testCurrentMonitorResolvesFromCapturedWindow() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         let w = FakeWindow(frame: Rect(x: 2000, y: 100, width: 400, height: 300)); r.ax.focused = w  // on builtin
         prefix(s)
         r.ax.focused = win(100, 100)
@@ -336,7 +343,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testCachedDisplayCountBoundsMonitorChoice() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         r.ax.focused = win(100, 100)
         s.displayCount.value = 3
         prefix(s)  // session start re-reads the count (3) on the effect side
@@ -354,7 +361,7 @@ final class SessionControllerTests: XCTestCase {
     // MARK: - recent split on tab (§16.9 ZP-38)
 
     func testPresetsSceneMarksRecent() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         let w = win(100, 100); r.ax.focused = w  // on mid
         let presets = ZonepadConfiguration.defaults.presets
         prefix(s); tap(s, .digit2)
@@ -406,7 +413,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testPresetTabWithoutRecentBeeps() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         r.ax.focused = win(100, 100)
         prefix(s); tap(s, .digit2)
         XCTAssertTrue(down(s, .tab)); up(s, .tab)
@@ -502,7 +509,8 @@ final class SessionControllerTests: XCTestCase {
         r.ax.onFocusedWindow = { log.append("focusedWindow") }
         r.ax.onVisibleWindows = { log.append("visibleWindows") }
         down(s, .tab, .option)
-        XCTAssertEqual(log, ["show observation", "flush", "focusedWindow"],
+        // §16.12: the window list for the wildcard keycap is read after the capture, then the numbers are redrawn
+        XCTAssertEqual(log, ["show observation", "flush", "focusedWindow", "visibleWindows", "show observation"],
                        "the numbers are committed to the screen before any AX query")
         // the target is still the window focused at the prefix
         tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
@@ -603,7 +611,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     func testInSessionFocusRetargets() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)  // §16.9 scenes without the §16.12 keycap / fallback
         let source = win(100, 100)  // on mid (monitor 2)
         let west = win(-1000, 100)  // on left (monitor 1)
         r.ax.focused = source
@@ -719,5 +727,79 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(CommandHandler.prefixLatencyLine(s.lastPrefixLatencyMs, delayedMs: s.lastPrefixDelayMs),
                        "prefix → overlay: 0 ms (delayed 120 ms by overlay_delay_ms, not included)")
     }
-}
 
+    // MARK: - wildcard and cursors (spec §16.12, §16.13, §16.14)
+
+    var wildcardOff: ZonepadConfiguration {
+        var c = ZonepadConfiguration.defaults
+        c.wildcardEnabled = false
+        return c
+    }
+
+    let ordered = [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin]
+
+    func testObservationSceneMarksWildcard() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)  // on mid
+        r.ax.add(id: 5, FakeWindow(frame: Rect(x: -1900, y: -150, width: 1000, height: 800), pid: 200))  // fills left
+        prefix(s)
+        XCTAssertEqual(o.scenes.first, .observation(displays: ordered), "the first frame never waits for the window list")
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 3, cursor: nil),
+                       "mid holds only the target, builtin is empty: tab will pick builtin")
+        tap(s, .tab)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 3, cursor: 3))
+        tap(s, .escape)
+        XCTAssertTrue(s.isIdle)
+        // no empty monitor: no keycap, tab goes to the next number
+        r.ax.add(id: 6, FakeWindow(frame: Rect(x: 1920, y: 25, width: 1512, height: 957), pid: 300))  // fills builtin
+        r.ax.add(id: 7, FakeWindow(frame: Rect(x: 0, y: 25, width: 1920, height: 1055), pid: 400))  // fills mid
+        prefix(s)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: nil, cursor: nil))
+        tap(s, .tab)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: nil, cursor: 3))
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    func testObservationSceneWithoutWildcardWhenOff() {
+        let r = Rig(config: wildcardOff); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)
+        r.ax.focused = win(100, 100)
+        var listed = 0
+        r.ax.onVisibleWindows = { listed += 1 }
+        prefix(s)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered))
+        XCTAssertEqual(listed, 0, "wildcard off: no window list is read for it")
+        tap(s, .tab)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: nil, cursor: 3))
+    }
+
+    func testSceneCarriesCursor() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        r.ax.focused = win(100, 100)  // on mid; no other window: every monitor is empty → wildcard = left (1)
+        let presets = ZonepadConfiguration.defaults.presets
+        prefix(s)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: nil))
+        tap(s, .right)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: 3))
+        tap(s, .left)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: 2))
+        tap(s, .returnKey)
+        // nothing placed yet: the landscape default `2` is the tab preset
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: presets, recent: .two, cursor: nil))
+        tap(s, .down)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: presets, recent: .two, cursor: .two))
+        tap(s, .down)
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.mid, presets: presets, recent: .two, cursor: .w))
+        // esc back to the numbers drops the cursors
+        tap(s, .escape)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: nil))
+        // cmd+tab style: tab with alt held, then releasing alt opens that monitor's presets
+        down(s, .tab, .option); up(s, .tab)
+        XCTAssertEqual(o.lastScene, .observation(displays: ordered, wildcard: 1, cursor: 1))
+        now += 10
+        XCTAssertFalse(s.handle(.modifiers([], at: now)))
+        XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: presets, recent: .two, cursor: nil))
+        tap(s, .tab); tap(s, .digit1)
+        XCTAssertEqual(r.ax.focused!.setFrameCalls, [r.expected("1.2.1")])
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+}

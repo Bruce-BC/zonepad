@@ -47,10 +47,10 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.stage, .armed)
         XCTAssertEqual(fx(down(.tab, 10, .option)), [.showObservation])
         XCTAssertEqual(m.stage, .observing)
-        // §16.14: the favourites cycle starts on grave; the prefix key again (tab) does nothing until Task 3c
+        // §16.14: the prefix key again (tab) moves the monitor cursor (current monitor unknown → monitor 1)
         let again = send(down(.tab, 15, .option))
         XCTAssertTrue(again.swallow)
-        XCTAssertEqual(again.effects, [])
+        XCTAssertEqual(again.effects, [.monitorCursor(1)])
         XCTAssertEqual(m.stage, .observing)
         XCTAssertEqual(fx(down(.digit1, 20)), [.showPresets(.index(1))])
         XCTAssertEqual(m.stage, .choosingPreset(.index(1)))
@@ -584,10 +584,9 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(.modifiers([], at: 30)), [])
     }
 
-    func testDirectionKeysInObservationFocusAndStay() {
+    func testDirectionKeysInObservationFocusAndStay() {  // §16.13: h j k l only (arrows move the monitor cursor)
         send(down(.tab, 0, .option))
-        let cases: [(PhysicalKey, Direction)] = [(.h, .west), (.j, .south), (.k, .north), (.l, .east),
-                                                 (.left, .west), (.right, .east), (.up, .north), (.down, .south)]
+        let cases: [(PhysicalKey, Direction)] = [(.h, .west), (.j, .south), (.k, .north), (.l, .east)]
         for (i, (key, dir)) in cases.enumerated() {
             let t = 1000 * (i + 1)
             let r = send(down(key, t))
@@ -637,23 +636,6 @@ final class InputMachineTests: XCTestCase {
         send(down(.f, 10))
         XCTAssertEqual(fx(down(.digit1, 20)), [.reject(.unexpectedKey)], "not in the configured list")
         XCTAssertEqual(fx(down(.k, 30)), [.focusHint(index: 1), .endSession(.focusedWindow)])
-    }
-
-    func testTabOnMonitorNumbersNoLongerStartsFavorites() {  // §16.14: tab is reserved for the monitor cursor (Task 3c)
-        ctx.favorites = [fav1, fav2]
-        send(down(.tab, 0, .option))
-        let plain = send(down(.tab, 10))
-        XCTAssertTrue(plain.swallow)
-        XCTAssertEqual(plain.effects, [])
-        XCTAssertEqual(fx(down(.tab, 20, .shift)), [])
-        XCTAssertEqual(m.stage, .observing)
-        // with another prefix key, tab on the numbers is just an unexpected key
-        var c = ZonepadConfiguration.defaults
-        c.prefix = KeyChord(modifiers: .control, key: .semicolon)
-        m = InputMachine(configuration: c)
-        send(down(.semicolon, 100, .control))
-        XCTAssertEqual(fx(down(.tab, 110)), [.reject(.unexpectedKey)])
-        XCTAssertEqual(m.stage, .observing)
     }
 
     func testEscapeInHintingReturnsToObservation() {
@@ -978,5 +960,308 @@ final class InputMachineTests: XCTestCase {
         send(down(.digit1, 10)); send(down(.digit4, 20))
         XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
         XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))
+    }
+
+    // MARK: - wildcard + monitor cursor (spec §16.12 ZP-42, §16.14 ZP-44)
+
+    /// Three 1000×800 monitors side by side, left to right (AX coordinates).
+    func sideBySide() -> [Rect] {
+        (0..<3).map { Rect(x: Double($0) * 1000, y: 0, width: 1000, height: 800) }
+    }
+
+    func wildcardOff() -> ZonepadConfiguration {
+        var c = ZonepadConfiguration.defaults
+        c.wildcardEnabled = false
+        return c
+    }
+
+    func testMonitorTabCyclesAndWraps() {
+        ctx.currentMonitor = 2
+        send(down(.tab, 0, .option))
+        let r = send(down(.tab, 10, .option))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.monitorCursor(3)])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 10 + 3000)
+        XCTAssertEqual(fx(down(.tab, 20, .option)), [.monitorCursor(1)])
+        XCTAssertEqual(fx(down(.tab, 30, .option)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.tab, 40)), [.monitorCursor(3)])
+        XCTAssertEqual(m.deadline, 40 + 3000)
+    }
+
+    func testMonitorShiftTabReverses() {
+        ctx.currentMonitor = 2
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, [.option, .shift])), [.monitorCursor(1)])
+        XCTAssertEqual(fx(down(.tab, 20, [.option, .shift])), [.monitorCursor(3)])
+        XCTAssertEqual(fx(down(.tab, 30, .shift)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.tab, 40)), [.monitorCursor(3)])
+    }
+
+    func testFirstTabJumpsToEmptyMonitor() {
+        ctx.currentMonitor = 1
+        ctx.wildcardMonitor = 3
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.monitorCursor(3)])
+        XCTAssertEqual(fx(down(.tab, 20, .option)), [.monitorCursor(1)], "later tabs cycle by number")
+        XCTAssertEqual(fx(down(.tab, 30, .option)), [.monitorCursor(2)])
+    }
+
+    func testFirstTabWithoutEmptyGoesNext() {
+        ctx.currentMonitor = 1
+        ctx.wildcardMonitor = nil
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.monitorCursor(2)], "no empty monitor: next number, no reject")
+        XCTAssertEqual(m.stage, .observing)
+    }
+
+    func testWildcardOffFirstTabGoesNext() {
+        m = InputMachine(configuration: wildcardOff())
+        ctx.currentMonitor = 1
+        ctx.wildcardMonitor = 3
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.tab, 20, .option)), [.monitorCursor(3)])
+    }
+
+    func testGraveStartsFavorites() {
+        for config in [ZonepadConfiguration.defaults, wildcardOff()] {
+            m = InputMachine(configuration: config)
+            ctx.favorites = [fav1, fav2]
+            send(down(.tab, 0, .option))
+            XCTAssertEqual(fx(down(.tab, 10, [.option, .shift])), [.monitorCursor(3)], "shift+tab is the cursor, not favourites")
+            XCTAssertEqual(fx(down(.grave, 20, .option)), [.previewFavorite(index: 0, fav1)])
+            XCTAssertEqual(m.stage, .cyclingFavorites(index: 0))
+            XCTAssertEqual(fx(.modifiers([], at: 30)), [.place(fav1), .endSession(.placed)])
+        }
+    }
+
+    func testAltReleaseConfirmsTabCursor() {
+        ctx.currentMonitor = 1
+        ctx.wildcardMonitor = 3
+        send(down(.tab, 0, .option))
+        send(up(.tab, 5))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.monitorCursor(3)])
+        send(up(.tab, 15))
+        XCTAssertEqual(send(.modifiers([.option, .shift], at: 18)), InputResult(swallow: false, effects: []),
+                       "alt still held: no confirm")
+        let r = send(.modifiers([], at: 20))
+        XCTAssertFalse(r.swallow)
+        XCTAssertEqual(r.effects, [.showPresets(.index(3))])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(3)))
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        // the preset stage then runs as usual; a later release does nothing
+        XCTAssertEqual(fx(.modifiers([], at: 30)), [])
+        XCTAssertEqual(fx(down(.digit3, 40)), [.showZones(.index(3), .three)])
+    }
+
+    func testAltReleaseWithoutCursorStays() {
+        ctx.currentMonitor = 1
+        send(down(.tab, 0, .option))
+        let r = send(.modifiers([], at: 10))
+        XCTAssertFalse(r.swallow)
+        XCTAssertEqual(r.effects, [])
+        XCTAssertEqual(m.stage, .observing)
+        // a cursor moved after alt was let go is confirmed by return only (shift for shift+tab must not confirm)
+        XCTAssertEqual(fx(down(.tab, 20)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(.modifiers([.shift], at: 30)), [])
+        XCTAssertEqual(fx(.modifiers([], at: 40)), [])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(fx(down(.returnKey, 50)), [.showPresets(.index(2))])
+    }
+
+    // MARK: - arrows (spec §16.13 ZP-43)
+
+    func testMonitorArrowMovesSpatially() {
+        ctx.monitorFrames = sideBySide()
+        ctx.currentMonitor = 2
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.left, 10)), [.monitorCursor(1)])
+        XCTAssertEqual(m.deadline, 10 + 3000)
+        XCTAssertEqual(fx(down(.right, 20)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.right, 30)), [.monitorCursor(3)])
+        XCTAssertEqual(m.stage, .observing)
+        // stacked: 1 above 2, 3 to the right of 2, a little higher (1 lies beyond ±45° up from 3)
+        ctx.monitorFrames = [Rect(x: 0, y: 0, width: 1000, height: 800), Rect(x: 0, y: 800, width: 1000, height: 800),
+                             Rect(x: 1000, y: 600, width: 1000, height: 800)]
+        send(down(.escape, 40))
+        ctx.currentMonitor = 1
+        send(down(.tab, 100, .option))
+        XCTAssertEqual(fx(down(.down, 110)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.right, 120)), [.monitorCursor(3)])
+        XCTAssertEqual(fx(down(.up, 130)), [.reject(.noMonitorInDirection)], "1 is beyond 45° from 3")
+        XCTAssertEqual(fx(down(.left, 140)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.up, 150)), [.monitorCursor(1)])
+    }
+
+    func testMonitorArrowNoNeighbourRejects() {
+        ctx.monitorFrames = sideBySide()
+        ctx.currentMonitor = 3
+        send(down(.tab, 0, .option))
+        for key in [PhysicalKey.right, .up, .down] {
+            let r = send(down(key, 10))
+            XCTAssertTrue(r.swallow, key.name)
+            XCTAssertEqual(r.effects, [.reject(.noMonitorInDirection)], key.name)
+        }
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(m.deadline, 3000, "a reject does not renew the deadline")
+        XCTAssertEqual(fx(down(.left, 20)), [.monitorCursor(2)])
+        XCTAssertEqual(fx(down(.left, 30)), [.monitorCursor(1)])
+        XCTAssertEqual(fx(down(.left, 40)), [.reject(.noMonitorInDirection)], "no wrap for arrows")
+    }
+
+    func testMonitorReturnConfirmsCursor() {
+        ctx.monitorFrames = sideBySide()
+        ctx.currentMonitor = 2
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.returnKey, 5)), [.reject(.unexpectedKey)], "no cursor yet: return means nothing")
+        send(down(.right, 10))
+        XCTAssertEqual(fx(down(.returnKey, 20)), [.showPresets(.index(3))])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(3)))
+    }
+
+    func testObservationArrowsNoLongerFocus() {
+        ctx.monitorFrames = sideBySide()
+        ctx.currentMonitor = 2
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.left, 10)), [.monitorCursor(1)])
+        XCTAssertEqual(fx(down(.up, 20)), [.reject(.noMonitorInDirection)])
+        for (key, dir) in [(PhysicalKey.h, Direction.west), (.j, .south), (.k, .north), (.l, .east)] {
+            XCTAssertEqual(fx(down(key, 30)), [.focus(dir)], key.name)
+        }
+    }
+
+    func testPresetArrowStartsOnRecent() {
+        ctx.lastPreset = .q
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        let r = send(down(.down, 20))
+        XCTAssertTrue(r.swallow)
+        XCTAssertEqual(r.effects, [.presetCursor(.index(2), .q)], "the first arrow only shows the cursor")
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        XCTAssertEqual(fx(down(.right, 30)), [.presetCursor(.index(2), .w)])
+    }
+
+    func testPresetArrowStartsOnOneWithoutRecent() {
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        XCTAssertEqual(fx(down(.right, 20)), [.presetCursor(.index(2), .one)])
+        XCTAssertEqual(fx(down(.right, 30)), [.presetCursor(.index(2), .two)])
+        XCTAssertEqual(fx(down(.down, 40)), [.presetCursor(.index(2), .w)])
+        XCTAssertEqual(fx(down(.down, 50)), [.presetCursor(.index(2), .s)])
+        XCTAssertEqual(fx(down(.left, 60)), [.presetCursor(.index(2), .a)])
+    }
+
+    func testPresetArrowEdgeRejects() {
+        var c = ZonepadConfiguration.defaults
+        c.presets[.two] = nil
+        c.presets[.w] = nil
+        c.presets[.s] = nil
+        m = InputMachine(configuration: c)
+        send(down(.tab, 0, .option))
+        send(down(.digit1, 10))
+        XCTAssertEqual(fx(down(.left, 20)), [.presetCursor(.index(1), .one)])
+        XCTAssertEqual(fx(down(.left, 30)), [.reject(.cursorAtEdge)])
+        XCTAssertEqual(fx(down(.up, 40)), [.reject(.cursorAtEdge)])
+        XCTAssertEqual(m.deadline, 20 + 3000)
+        XCTAssertEqual(fx(down(.right, 50)), [.presetCursor(.index(1), .three)], "absent 2 is skipped")
+        XCTAssertEqual(fx(down(.left, 60)), [.presetCursor(.index(1), .one)])
+        // the middle column below 2 is absent all the way down
+        send(down(.right, 70))  // 3
+        XCTAssertEqual(fx(down(.down, 80)), [.presetCursor(.index(1), .e)])
+        XCTAssertEqual(fx(down(.left, 90)), [.presetCursor(.index(1), .q)], "absent w is skipped")
+        XCTAssertEqual(fx(down(.right, 100)), [.presetCursor(.index(1), .e)])
+        XCTAssertEqual(fx(down(.right, 110)), [.reject(.cursorAtEdge)])
+    }
+
+    func testPresetReturnWithoutCursorKeepsFocusBehaviour() {
+        ctx.lastPreset = .q
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        XCTAssertEqual(fx(down(.returnKey, 20)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)])
+        XCTAssertEqual(m.stage, .idle)
+    }
+
+    func testPresetReturnWithCursorPicksPreset() {
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        send(down(.right, 20))  // 1
+        send(down(.right, 30))  // 2
+        XCTAssertEqual(fx(down(.returnKey, 40)), [.showZones(.index(2), .two)])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .two))
+        XCTAssertEqual(fx(down(.digit1, 50)), pv([1], preset: .two))
+        XCTAssertEqual(fx(up(.digit1, 60)), placed([1], preset: .two))
+    }
+
+    func testZoneArrowMovesSpatiallySkippingLocked() {
+        ctx.locked = [2]
+        enterZones()  // quad 1 2 / 3 4
+        XCTAssertEqual(fx(down(.right, 10)), pv([1]), "the first arrow shows the cursor on the first free zone")
+        XCTAssertEqual(m.deadline, 10 + 3000)
+        XCTAssertEqual(fx(down(.right, 20)), pv([4]), "locked 2 is skipped; 4 lies within 45°")
+        XCTAssertEqual(fx(down(.left, 30)), pv([3]))
+        XCTAssertEqual(fx(down(.up, 40)), pv([1]))
+        XCTAssertEqual(fx(down(.up, 50)), [.reject(.cursorAtEdge)])
+        XCTAssertEqual(fx(down(.down, 60)), pv([3]))
+        // tab continues from the same cursor
+        XCTAssertEqual(fx(down(.tab, 70)), pv([4]))
+        XCTAssertEqual(fx(down(.up, 80)), pv([1]), "north of 4: locked 2 skipped, 1 is on the 45° edge")
+        XCTAssertEqual(fx(down(.returnKey, 90)), placed([1]))
+    }
+
+    func testBackResetsCursor() {
+        ctx.currentMonitor = 2
+        send(down(.tab, 0, .option))
+        XCTAssertEqual(fx(down(.tab, 10, .option)), [.monitorCursor(3)])
+        XCTAssertEqual(fx(down(.returnKey, 20)), [.showPresets(.index(3))])
+        XCTAssertEqual(fx(down(.right, 30)), [.presetCursor(.index(3), .one)])
+        XCTAssertEqual(fx(down(.right, 35)), [.presetCursor(.index(3), .two)])
+        XCTAssertEqual(fx(down(.escape, 40)), [.showObservation])
+        // the monitor cursor is gone: return means nothing, releasing alt confirms nothing, tab starts over
+        XCTAssertEqual(fx(down(.returnKey, 50)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(.modifiers([], at: 55)), [])
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(fx(down(.tab, 60, .option)), [.monitorCursor(3)])
+        XCTAssertEqual(fx(down(.digit2, 70)), [.showPresets(.index(2))])
+        XCTAssertEqual(fx(down(.right, 80)), [.presetCursor(.index(2), .one)], "the preset cursor starts over")
+        // zone cursor: back to the presets and in again drops it
+        send(down(.digit3, 90))
+        XCTAssertEqual(fx(down(.tab, 100)), pv([1]))
+        XCTAssertEqual(fx(down(.escape, 110)), [.showPresets(.index(2))])
+        XCTAssertEqual(fx(down(.returnKey, 120)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)],
+                       "the preset cursor was reset too")
+    }
+
+    // MARK: - wildcard preset tab fallback (spec §16.12, §16.16)
+
+    func testPresetTabOrientationDefaultOnlyWithoutHistory() {
+        ctx.orientations = [1: .landscape, 2: .portrait, 3: .landscape]
+        send(down(.tab, 0, .option))
+        send(down(.digit2, 10))
+        XCTAssertEqual(fx(down(.tab, 20)), [.showZones(.index(2), .s)], "portrait, no history → rows-2")
+        send(down(.escape, 30)); send(down(.escape, 35)); send(down(.digit1, 40))
+        XCTAssertEqual(fx(down(.tab, 50)), [.showZones(.index(1), .two)], "landscape, no history → halves")
+        // any history wins, whatever the orientation
+        ctx.lastPreset = .q
+        send(down(.escape, 60)); send(down(.escape, 70))
+        send(down(.digit2, 80))
+        XCTAssertEqual(fx(down(.tab, 90)), [.showZones(.index(2), .q)])
+        // `0` uses the current monitor's orientation
+        ctx.lastPreset = nil
+        ctx.currentMonitor = 2
+        XCTAssertEqual(ctx.recentPreset(for: .current, configuration: .defaults), .s)
+        ctx.currentMonitor = nil
+        XCTAssertNil(ctx.recentPreset(for: .current, configuration: .defaults), "orientation unknown: no fallback")
+        // wildcard off: the last preset only
+        XCTAssertNil(ctx.recentPreset(for: .index(2), configuration: wildcardOff()))
+        // fallback preset missing from the configuration: nothing
+        var c = ZonepadConfiguration.defaults
+        c.presets[.s] = nil
+        XCTAssertNil(ctx.recentPreset(for: .index(2), configuration: c))
+        XCTAssertEqual(ctx.recentPreset(for: .index(1), configuration: c), .two)
+        // history exists but is missing from the configuration: no orientation fallback either
+        ctx.lastPreset = .s
+        XCTAssertNil(ctx.recentPreset(for: .index(1), configuration: c))
     }
 }

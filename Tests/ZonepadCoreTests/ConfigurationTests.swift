@@ -216,4 +216,15 @@ final class ConfigurationTests: XCTestCase {
             XCTAssertTrue(e?.message.contains("focus_control.labels") == true, bad)
         }
     }
+
+    // MARK: - [wildcard] enabled (spec §16.12)
+
+    func testConfigWildcardEnabled() throws {
+        XCTAssertTrue(ZonepadConfiguration.defaults.wildcardEnabled)
+        XCTAssertTrue(try ConfigurationLoader.parse("").0.wildcardEnabled)
+        XCTAssertFalse(try ConfigurationLoader.parse("[wildcard]\nenabled = false\n").0.wildcardEnabled)
+        XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[wildcard]\nenabled = \"no\"\n")) {
+            XCTAssertEqual(($0 as? ConfigError)?.line, 3)
+        }
+    }
 }

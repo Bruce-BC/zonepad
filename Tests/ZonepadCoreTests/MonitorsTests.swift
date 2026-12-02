@@ -73,4 +73,10 @@ final class MonitorsTests: XCTestCase {
         }
         XCTAssertEqual(try frame("1.3.14"), try frame("1.3.1234"))
     }
+
+    func testOrientationOf() {  // §16.12: width ≥ height → landscape
+        XCTAssertEqual(Orientation.of(width: 1920, height: 1080), .landscape)
+        XCTAssertEqual(Orientation.of(width: 1080, height: 1920), .portrait)
+        XCTAssertEqual(Orientation.of(width: 1000, height: 1000), .landscape)
+    }
 }

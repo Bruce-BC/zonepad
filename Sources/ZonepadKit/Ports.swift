@@ -77,9 +77,12 @@ public struct HintMark: Equatable {
 /// What the overlay shows (AX coordinates). `lit` empty = the whole selected display is lit (§5.5 table).
 /// Zones: `locked` = zones covered by a pinned window (§16.6, drawn dimmer with a lock instead of the number);
 /// `caption` = the favourite name plate at the top of the display (§16.3, e.g. `★1 1.3.12`).
+/// Observation: `wildcard` = the monitor the first tab jumps to (§16.12, `⇥ tab` keycap under its number while no
+/// cursor is shown); `cursor` = the monitor cursor (§16.14, ring + lock-on). Presets: `cursor` = the arrow cursor
+/// (§16.13). The zone cursor is the lit zone of a `.zones` preview.
 public enum OverlayScene: Equatable {
-    case observation(displays: [DisplayInfo])
-    case presets(display: DisplayInfo, presets: [PresetKey: PresetGrid], recent: PresetKey?)
+    case observation(displays: [DisplayInfo], wildcard: Int? = nil, cursor: Int? = nil)
+    case presets(display: DisplayInfo, presets: [PresetKey: PresetGrid], recent: PresetKey?, cursor: PresetKey? = nil)
     case zones(display: DisplayInfo, grid: PresetGrid, frames: [Int: Rect], lit: Set<Int>, pending: Set<Int>, rejected: Set<Int>,
                locked: Set<Int> = [], caption: String? = nil)
     /// Window hint labels over every display (§16.4).

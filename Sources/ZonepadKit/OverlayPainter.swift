@@ -51,6 +51,38 @@ enum RecentTileStyle {
     }
 }
 
+/// Monitor cursor look on the monitor numbers (§16.14 커서 표시, lock-on §5.5): a rounded ring around the cursor
+/// monitor's number, that monitor brighter and the others darker; the wildcard `⇥ tab` keycap (§16.12) straddles
+/// the bottom of the same box while no cursor is shown.
+enum MonitorCursorStyle {
+    /// Label opacity of the monitors the cursor is not on.
+    static let otherLabelAlpha = 0.5
+    /// Rounded square of 1.25 × the number's font size, centred on the number.
+    static func ringRect(center c: CGPoint, fontSize: Double) -> CGRect {
+        let side = fontSize * 1.25
+        return CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
+    }
+    static func keycapRect(center c: CGPoint, fontSize: Double) -> CGRect {
+        let box = ringRect(center: c, fontSize: fontSize)
+        return RecentTileStyle.keycapRect(under: box, tile: box.height)
+    }
+    /// Dim of one display: `cursor` nil = no cursor shown (unchanged), true = the cursor monitor (half), false = the
+    /// others (+0.2, at most 0.85).
+    static func dim(base: Double, cursor: Bool?) -> Double {
+        switch cursor {
+        case nil: base
+        case true?: base * 0.5
+        case false?: min(0.85, base + 0.2)
+        }
+    }
+    /// Whether `displayID` is the cursor monitor of an observation scene with a cursor; nil otherwise.
+    static func cursorFlag(scene: OverlayScene, displayID: String) -> Bool? {
+        guard case .observation(let displays, _, let cursor?) = scene,
+              let i = displays.firstIndex(where: { $0.id == displayID }) else { return nil }
+        return i + 1 == cursor
+    }
+}
+
 /// Locked zone look (§16.6): heavier dim than the overlay's, and a lock glyph sized to the zone.
 enum LockedZoneStyle {
     static func dim(base: Double) -> Double { min(0.85, base + 0.3) }
@@ -96,13 +128,18 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     private func drawScene() {
         guard let scene else { return }
         switch scene {
-        case .observation(let displays):
-            if let i = displays.firstIndex(where: { $0.id == displayID }) {
-                label("\(i + 1)", in: bounds, size: min(bounds.width, bounds.height) * 0.25)
-            }
-        case .presets(let display, let presets, let recent):
+        case .observation(let displays, let wildcard, let cursor):
+            guard let i = displays.firstIndex(where: { $0.id == displayID }) else { return }
+            let n = i + 1, size = min(bounds.width, bounds.height) * 0.25
+            let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+            if cursor == n { drawCursorRing(MonitorCursorStyle.ringRect(center: centre, fontSize: size)) }
+            let dimmed = cursor != nil && cursor != n
+            label("\(n)", in: bounds, size: size, alpha: dimmed ? MonitorCursorStyle.otherLabelAlpha : 1)
+            // §16.12: where the first tab goes; once the cursor shows, tab means "next" and the keycap goes
+            if cursor == nil, wildcard == n { drawKeycap(MonitorCursorStyle.keycapRect(center: centre, fontSize: size)) }
+        case .presets(let display, let presets, let recent, let cursor):
             guard display.id == displayID else { return }
-            drawPresetCard(presets, recent: recent)
+            drawPresetCard(presets, recent: recent, cursor: cursor)
         case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption):
             guard display.id == displayID else { return }
             for zone in grid.zones {
@@ -223,7 +260,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     /// 3×3 miniature of the presets in key order `1 2 3 / q w e / a s d`, centred on the display. The `recent`
     /// tile (§16.9: what tab picks) gets a soft rounded highlight and a `⇥ tab` keycap on its bottom edge
     /// centred in the gap just under it, inside the card.
-    private func drawPresetCard(_ presets: [PresetKey: PresetGrid], recent: PresetKey?) {
+    private func drawPresetCard(_ presets: [PresetKey: PresetGrid], recent: PresetKey?, cursor: PresetKey?) {
         let side = min(bounds.width, bounds.height) * 0.45
         let pad = side * 0.04, tile = (side - pad * 4) / 3
         // one extra pad at the bottom keeps a bottom-row keycap inside the card
@@ -234,15 +271,11 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             let t = CGRect(x: card.minX + pad + Double(i % 3) * (tile + pad),
                            y: card.minY + pad + Double(i / 3) * (tile + pad), width: tile, height: tile)
             let mini = t.insetBy(dx: tile * 0.08, dy: tile * 0.14)
-            if key == recent, presets[key] != nil {
+            if key == cursor, presets[key] != nil {
+                drawCursorRing(t)  // §16.13: the arrow cursor, same family as the recent tile, heavier border
+            } else if key == recent, presets[key] != nil {
                 // soft highlight: rounded tile, faint fill, thin translucent border (no hard white square)
-                let r = tile * RecentTileStyle.cornerRatio
-                NSColor(white: 1, alpha: 0.10).setFill()
-                NSBezierPath(roundedRect: t, xRadius: r, yRadius: r).fill()
-                let border = NSBezierPath(roundedRect: t.insetBy(dx: 0.75, dy: 0.75), xRadius: r, yRadius: r)
-                border.lineWidth = 1.5 * style.borderScale
-                NSColor(white: style.labelWhite, alpha: 0.55 * style.labelAlpha).setStroke()
-                border.stroke()
+                drawHighlight(t, fillAlpha: 0.10, borderWidth: 1.5, borderAlpha: 0.55)
             }
             if let grid = presets[key] {
                 let usable = Rect(x: mini.minX, y: mini.minY, width: mini.width, height: mini.height)
@@ -256,13 +289,30 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             } else {
                 label(key.rawValue, in: t, size: tile * 0.32, alpha: 0.3)
             }
-            if key == recent, presets[key] != nil { drawTabKeycap(under: t, tile: tile) }
+            if key == recent, presets[key] != nil { drawKeycap(RecentTileStyle.keycapRect(under: t, tile: tile)) }
         }
     }
 
-    /// §16.9 ZP-38: a small macOS-style keycap `⇥ tab` straddling the bottom edge of the recent tile.
-    private func drawTabKeycap(under t: CGRect, tile: Double) {
-        let cap = RecentTileStyle.keycapRect(under: t, tile: tile)
+    /// Rounded highlight shared by the recent tile (§16.9) and the cursors (§16.13 / §16.14): corner
+    /// `RecentTileStyle.cornerRatio` of the box, a faint white fill and a label-white border.
+    private func drawHighlight(_ r: CGRect, fillAlpha: Double, borderWidth: Double, borderAlpha: Double) {
+        let radius = min(r.width, r.height) * RecentTileStyle.cornerRatio
+        NSColor(white: 1, alpha: fillAlpha).setFill()
+        NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
+        let w = borderWidth * style.borderScale
+        let border = NSBezierPath(roundedRect: r.insetBy(dx: w / 2, dy: w / 2), xRadius: radius, yRadius: radius)
+        border.lineWidth = w
+        NSColor(white: style.labelWhite, alpha: borderAlpha * style.labelAlpha).setStroke()
+        border.stroke()
+    }
+
+    /// The cursor ring (§16.13 「더 진한 테두리」): the recent highlight with a stronger fill and border.
+    private func drawCursorRing(_ r: CGRect) {
+        drawHighlight(r, fillAlpha: 0.16, borderWidth: 3, borderAlpha: 0.95)
+    }
+
+    /// §16.9 ZP-38 / §16.12: a small macOS-style keycap `⇥ tab` in `cap` (straddling the bottom of its box).
+    private func drawKeycap(_ cap: CGRect) {
         let pill = NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2)
         NSColor(white: 0.10, alpha: 0.92 * style.labelAlpha).setFill()
         pill.fill()

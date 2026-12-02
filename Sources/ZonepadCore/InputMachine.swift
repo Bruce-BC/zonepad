@@ -40,10 +40,18 @@ public struct InputContext: Equatable, Sendable {
     public var recentPresets: [Int: PresetKey]
     /// §16.9: preset of the latest placement on any monitor.
     public var lastPreset: PresetKey?
+    /// §16.12: 1-based index of the monitor the first tab on the monitor numbers jumps to; nil = no empty monitor.
+    public var wildcardMonitor: Int?
+    /// §16.12: orientation of each monitor, by 1-based index.
+    public var orientations: [Int: Orientation]
+    /// §16.13: frames of the monitors in order (index 0 = monitor 1), for arrow moves of the monitor cursor.
+    public var monitorFrames: [Rect]
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
-                recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil) {
+                recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
+                orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = []) {
         self.monitorCount = monitorCount; self.favorites = favorites; self.locked = locked; self.currentMonitor = currentMonitor
         self.recentPresets = recentPresets; self.lastPreset = lastPreset
+        self.wildcardMonitor = wildcardMonitor; self.orientations = orientations; self.monitorFrames = monitorFrames
     }
 
     /// §16.9 (changed 2026-12-02, user bug): the preset tab picks on any preset screen (also the tile marked
@@ -52,6 +60,22 @@ public struct InputContext: Equatable, Sendable {
     public func recentPreset(for choice: MonitorChoice, presets: [PresetKey: PresetGrid]) -> PresetKey? {
         guard let preset = lastPreset, presets[preset] != nil else { return nil }
         return preset
+    }
+
+    /// What the preset tab picks (and the tile marked `⇥ tab`), §16.12 / §16.16: the latest split on any monitor;
+    /// with the wildcard on and nothing placed yet, the orientation default of the chosen monitor (landscape `2`,
+    /// portrait `s`) when its orientation is known and that preset is configured.
+    public func recentPreset(for choice: MonitorChoice, configuration: ZonepadConfiguration) -> PresetKey? {
+        guard configuration.wildcardEnabled, lastPreset == nil else {
+            return recentPreset(for: choice, presets: configuration.presets)
+        }
+        let index: Int? = switch choice {
+        case .index(let i): i
+        case .current: currentMonitor
+        }
+        guard let orientation = index.flatMap({ orientations[$0] }) else { return nil }
+        let fallback: PresetKey = orientation == .portrait ? .s : .two
+        return configuration.presets[fallback] == nil ? nil : fallback
     }
 }
 
@@ -78,6 +102,10 @@ public enum RejectReason: Equatable, Sendable {
     case noFreeZone
     /// §16.9: tab on the preset screen with no recent preset for that monitor.
     case noRecentPreset
+    /// §16.13: an arrow on the monitor numbers with no monitor in that direction.
+    case noMonitorInDirection
+    /// §16.13: an arrow on the preset or zone screen at the edge of the layout.
+    case cursorAtEdge
 }
 
 public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow }
@@ -99,6 +127,10 @@ public enum InputEffect: Equatable, Sendable {
     case previewFavorite(index: Int, ZoneAddress)
     case showHints
     case focusHint(index: Int)
+    /// §16.13 / §16.14: the monitor cursor is on monitor `n` (1-based) of the monitor numbers.
+    case monitorCursor(Int)
+    /// §16.13: the preset cursor is on `preset` of the preset screen for `monitor`.
+    case presetCursor(MonitorChoice, PresetKey)
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -121,8 +153,14 @@ public struct InputMachine: Sendable {
     private var gesture = ZoneGesture()
     /// Set when a favourites cycle starts (grave with the prefix modifiers held): releasing them commits (cmd+tab style).
     private var commitOnRelease = false
-    /// Zone stage: zone the tab cursor is on (§16.5); nil until tab is pressed or after a zone digit.
+    /// Zone stage: zone the tab / arrow cursor is on (§16.5, §16.13); nil until moved or after a zone digit.
     private var zoneCursor: Int?
+    /// Monitor numbers: monitor the tab / arrow cursor is on (§16.13, §16.14); nil until moved in this stage.
+    private var monitorCursor: Int?
+    /// Set when the monitor cursor last moved with the prefix modifiers held: releasing them confirms it (§16.14).
+    private var cursorCommitOnRelease = false
+    /// Preset screen: preset the arrow cursor is on (§16.13); nil until the first arrow.
+    private var presetCursor: PresetKey?
 
     public init(configuration: ZonepadConfiguration) { self.configuration = configuration }
 
@@ -144,7 +182,7 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         commitOnRelease = false
-        zoneCursor = nil
+        clearCursors()
         deadline = nil
         pendingConfiguration = nil
         configuration = new
@@ -162,11 +200,15 @@ public struct InputMachine: Sendable {
     public mutating func handle(_ event: InputEvent, context: InputContext) -> InputResult {
         switch event {
         case .modifiers(let mods, let t):
-            guard case .cyclingFavorites(let index) = stage, commitOnRelease,
-                  !mods.isSuperset(of: configuration.prefix.modifiers) else {
-                return InputResult(swallow: false, effects: [])
+            guard !mods.isSuperset(of: configuration.prefix.modifiers) else { return InputResult(swallow: false, effects: []) }
+            if case .cyclingFavorites(let index) = stage, commitOnRelease {
+                return InputResult(swallow: false, effects: commitFavorite(index, at: t, context: context))
             }
-            return InputResult(swallow: false, effects: commitFavorite(index, at: t, context: context))
+            // §16.14: releasing the prefix modifiers confirms a monitor cursor moved while they were held
+            if stage == .observing, cursorCommitOnRelease, let n = monitorCursor {
+                return InputResult(swallow: false, effects: chooseMonitor(.index(n), at: t))
+            }
+            return InputResult(swallow: false, effects: [])
         case .tick(let t):
             if stage != .idle, let d = deadline, t >= d {
                 return InputResult(swallow: false, effects: end(.timedOut))
@@ -232,8 +274,11 @@ public struct InputMachine: Sendable {
             }
             return monitorKey(key, at: t, context: context)
         case .observing:
-            // §16.14: grave starts the favourites cycle; tab stays free for the monitor cursor (plan Task 3c)
+            // §16.14: grave starts the favourites cycle; tab and the arrows move the monitor cursor
             if key == .grave { return startCycle(stroke, backwards: backwards, at: t, context: context) }
+            if key == .tab { return monitorCursorTab(stroke, backwards: backwards, at: t, context: context) }
+            if let dir = SpatialCursor.direction(of: key) { return monitorCursorArrow(stroke, dir, at: t, context: context) }
+            if key == .returnKey, let n = monitorCursor { return chooseMonitor(.index(n), at: t) }
             if key == configuration.prefix.key { return [] }
             if let dir = observationDirection(for: key) {
                 enter(.observing, at: t)  // the session stays; the next placement targets the new focus
@@ -257,7 +302,13 @@ public struct InputMachine: Sendable {
             return monitorKey(key, at: t, context: context)  // a digit drops the cycle for the 4-step flow
         case .choosingPreset(let monitor):
             if key == .tab { return recentPresetTab(monitor, backwards: backwards, at: t, context: context) }
+            if let dir = SpatialCursor.direction(of: key) { return presetCursorArrow(dir, monitor: monitor, at: t, context: context) }
             if key == .returnKey {
+                // §16.13: a shown cursor picks its preset; never moved → the v1 focus-the-monitor behaviour
+                if let preset = presetCursor {
+                    enter(.choosingZones(monitor, preset), at: t)
+                    return [.showZones(monitor, preset)]
+                }
                 return [.focusMonitor(monitor)] + end(.focusedMonitor)
             }
             guard let preset = PresetKey(physicalKey: key) else { return [.reject(.unexpectedKey)] }
@@ -266,6 +317,9 @@ public struct InputMachine: Sendable {
             return [.showZones(monitor, preset)]
         case .choosingZones(let monitor, let preset):
             if key == .tab { return moveZoneCursor(backwards: backwards, at: t, monitor: monitor, preset: preset, context: context) }
+            if let dir = SpatialCursor.direction(of: key) {
+                return zoneCursorArrow(dir, at: t, monitor: monitor, preset: preset, context: context)
+            }
             if key == .returnKey {
                 guard gesture.held.isEmpty, let zone = zoneCursor else { return [.reject(.unexpectedKey)] }
                 guard !context.locked.contains(zone) else { return [.reject(.zoneLocked(zone))] }
@@ -293,18 +347,120 @@ public struct InputMachine: Sendable {
         } else {
             return [.reject(.monitorOutOfRange(n))]
         }
+        return chooseMonitor(choice, at: t)
+    }
+
+    private mutating func chooseMonitor(_ choice: MonitorChoice, at t: Millis) -> [InputEffect] {
         enter(.choosingPreset(choice), at: t)
         return [.showPresets(choice)]
     }
 
+    /// §16.13: in-session direction focus is `h j k l` only; the arrows move the monitor cursor.
     private func observationDirection(for key: PhysicalKey) -> Direction? {
         switch key {
-        case .h, .left: .west
-        case .j, .down: .south
-        case .k, .up: .north
-        case .l, .right: .east
+        case .h: .west
+        case .j: .south
+        case .k: .north
+        case .l: .east
         default: nil
         }
+    }
+
+    // MARK: - monitor cursor (§16.13, §16.14)
+
+    /// tab = next monitor, shift+tab = previous, wrapping. The first tab of the stage starts from the current monitor
+    /// and, with the wildcard on, jumps to the empty monitor when there is one (§16.12).
+    private mutating func monitorCursorTab(_ stroke: KeyStroke, backwards: Bool, at t: Millis,
+                                           context: InputContext) -> [InputEffect] {
+        let n = context.monitorCount
+        guard n > 0 else { return [.reject(.unexpectedKey)] }
+        let next: Int
+        if monitorCursor == nil, !backwards, configuration.wildcardEnabled,
+           let w = context.wildcardMonitor, (1...n).contains(w) {
+            next = w
+        } else if let base = monitorCursor ?? context.currentMonitor.flatMap({ (1...n).contains($0) ? $0 : nil }) {
+            next = backwards ? (base - 2 + n) % n + 1 : base % n + 1
+        } else {
+            next = backwards ? n : 1
+        }
+        return moveMonitorCursor(to: next, stroke, at: t)
+    }
+
+    /// Arrow = the nearest monitor whose centre lies within ±45° of that direction; no wrap. Without a cursor or a
+    /// known current monitor the first arrow only shows the cursor on monitor 1.
+    private mutating func monitorCursorArrow(_ stroke: KeyStroke, _ direction: Direction, at t: Millis,
+                                             context: InputContext) -> [InputEffect] {
+        let n = min(context.monitorCount, context.monitorFrames.count)
+        guard n > 0 else { return [.reject(.noMonitorInDirection)] }
+        guard let base = monitorCursor ?? context.currentMonitor, (1...n).contains(base) else {
+            return moveMonitorCursor(to: 1, stroke, at: t)
+        }
+        let frames = context.monitorFrames
+        let from = frames[base - 1]
+        let candidates = (1...n).filter { $0 != base }.map { (id: $0, x: frames[$0 - 1].midX, y: frames[$0 - 1].midY) }
+        guard let next = SpatialCursor.nearest(from: (from.midX, from.midY), direction: direction, candidates: candidates) else {
+            return [.reject(.noMonitorInDirection)]
+        }
+        return moveMonitorCursor(to: next, stroke, at: t)
+    }
+
+    private mutating func moveMonitorCursor(to n: Int, _ stroke: KeyStroke, at t: Millis) -> [InputEffect] {
+        monitorCursor = n
+        let prefixMods = configuration.prefix.modifiers
+        cursorCommitOnRelease = !prefixMods.isEmpty && stroke.modifiers.isSuperset(of: prefixMods)
+        deadline = t + configuration.modalTimeoutMs
+        return [.monitorCursor(n)]
+    }
+
+    // MARK: - preset and zone arrows (§16.13)
+
+    /// The first arrow shows the cursor on the tab preset (or the first configured key from `1`); later arrows step
+    /// on the 3×3 layout over configured presets, stopping at the edge.
+    private mutating func presetCursorArrow(_ direction: Direction, monitor: MonitorChoice, at t: Millis,
+                                            context: InputContext) -> [InputEffect] {
+        let available = Set(configuration.presets.keys)
+        let next: PresetKey
+        if let c = presetCursor {
+            guard let p = SpatialCursor.preset(from: c, direction: direction, available: available) else {
+                return [.reject(.cursorAtEdge)]
+            }
+            next = p
+        } else if let recent = context.recentPreset(for: monitor, configuration: configuration) {
+            next = recent
+        } else if let first = SpatialCursor.presetLayout.joined().first(where: available.contains) {
+            next = first
+        } else {
+            return [.reject(.presetUnavailable)]
+        }
+        presetCursor = next
+        deadline = t + configuration.modalTimeoutMs
+        return [.presetCursor(monitor, next)]
+    }
+
+    /// The zone cursor (shared with tab) moves to the nearest free zone in that direction by cell centres; the first
+    /// arrow shows it on the first free zone, like tab.
+    private mutating func zoneCursorArrow(_ direction: Direction, at t: Millis, monitor: MonitorChoice, preset: PresetKey,
+                                          context: InputContext) -> [InputEffect] {
+        guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
+        let free = grid.zones.filter { !context.locked.contains($0) }
+        guard let first = free.first else { return [.reject(.noFreeZone)] }
+        func centre(_ z: Int) -> (x: Double, y: Double) {
+            let c = grid.cells(of: z)!
+            return (Double(c.col) + Double(c.width) / 2, Double(c.row) + Double(c.height) / 2)
+        }
+        let next: Int
+        if let c = zoneCursor, grid.cells(of: c) != nil {
+            let candidates = free.filter { $0 != c }.map { z in (id: z, x: centre(z).x, y: centre(z).y) }
+            guard let z = SpatialCursor.nearest(from: centre(c), direction: direction, candidates: candidates) else {
+                return [.reject(.cursorAtEdge)]
+            }
+            next = z
+        } else {
+            next = first
+        }
+        zoneCursor = next
+        deadline = t + configuration.modalTimeoutMs
+        return [.preview(monitor, preset, zones: [next], pending: [])]
     }
 
     // MARK: - favourites cycle (§16.3)
@@ -338,7 +494,7 @@ public struct InputMachine: Sendable {
     private mutating func recentPresetTab(_ monitor: MonitorChoice, backwards: Bool, at t: Millis,
                                           context: InputContext) -> [InputEffect] {
         guard !backwards else { return [.reject(.unexpectedKey)] }
-        guard let preset = context.recentPreset(for: monitor, presets: configuration.presets) else {
+        guard let preset = context.recentPreset(for: monitor, configuration: configuration) else {
             return [.reject(.noRecentPreset)]
         }
         enter(.choosingZones(monitor, preset), at: t)
@@ -379,7 +535,7 @@ public struct InputMachine: Sendable {
     private mutating func enter(_ next: InputStage, at t: Millis) {
         stage = next
         gesture = ZoneGesture()
-        zoneCursor = nil
+        clearCursors()  // §16.13: every stage change (esc back included) starts without a cursor
         // §16.10: no timeout while a cycle waits for the prefix modifiers' release (they are held: releasing commits)
         if case .cyclingFavorites = next, commitOnRelease {
             deadline = nil
@@ -392,13 +548,20 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         commitOnRelease = false
-        zoneCursor = nil
+        clearCursors()
         deadline = nil
         if let next = pendingConfiguration {
             configuration = next
             pendingConfiguration = nil
         }
         return [.endSession(reason)]
+    }
+
+    private mutating func clearCursors() {
+        zoneCursor = nil
+        monitorCursor = nil
+        cursorCommitOnRelease = false
+        presetCursor = nil
     }
 
     // MARK: - zone gesture (§5.4)

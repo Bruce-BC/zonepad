@@ -32,4 +32,22 @@ final class LabelOutlineTests: XCTestCase {
         XCTAssertLessThan(cap.width, tile.width)
         XCTAssertEqual(RecentTileStyle.keycapText, "⇥ tab")
     }
+
+    func testCursorRingSurroundsNumber() {  // §16.14 커서 표시: a rounded ring around the cursor monitor's number
+        let centre = CGPoint(x: 500, y: 300)
+        let ring = MonitorCursorStyle.ringRect(center: centre, fontSize: 200)
+        XCTAssertEqual(ring.midX, centre.x, accuracy: 1e-9)
+        XCTAssertEqual(ring.midY, centre.y, accuracy: 1e-9)
+        XCTAssertGreaterThan(ring.height, 200, "clear of the glyphs")
+        XCTAssertGreaterThanOrEqual(ring.width, ring.height)
+        // the wildcard keycap straddles the same box's bottom edge (§16.12 미리 보여 주기)
+        let cap = MonitorCursorStyle.keycapRect(center: centre, fontSize: 200)
+        XCTAssertEqual(cap.midX, centre.x, accuracy: 1e-9)
+        XCTAssertEqual(cap.midY, ring.maxY, accuracy: 1e-9)
+        // lock-on: the cursor monitor brighter, the others darker, no change without a cursor
+        XCTAssertLessThan(MonitorCursorStyle.dim(base: 0.25, cursor: true), 0.25)
+        XCTAssertGreaterThan(MonitorCursorStyle.dim(base: 0.25, cursor: false), 0.25)
+        XCTAssertEqual(MonitorCursorStyle.dim(base: 0.25, cursor: nil), 0.25)
+        XCTAssertLessThanOrEqual(MonitorCursorStyle.dim(base: 0.8, cursor: false), 0.85)
+    }
 }

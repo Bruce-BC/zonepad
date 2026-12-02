@@ -59,6 +59,30 @@ public final class PlacementService {
         MonitorOrdering.ordered(displays.displays(), order: configuration.monitorOrder)
     }
 
+    /// §16.12: the monitor the wildcard tab picks for `target` (the window that would move), from the visible
+    /// windows and the pinned zones; nil when every monitor is occupied. Reads the window list once (AX side).
+    public func emptyMonitorIndex(target: WindowPort?) -> Int? {
+        let i = occupancyInputs(target: target)
+        return MonitorOccupancy.emptyMonitor(displays: i.displays, windows: i.windows, pinned: i.pinned, target: i.target,
+                                             currentIndex: target.flatMap { currentMonitorIndex(of: $0) })
+    }
+
+    /// Every empty monitor (1-based) for `target`, for `zonepad list monitors`.
+    func emptyMonitorIndices(target: WindowPort?) -> Set<Int> {
+        let i = occupancyInputs(target: target)
+        return Set(MonitorOccupancy.emptyMonitors(displays: i.displays, windows: i.windows, pinned: i.pinned, target: i.target))
+    }
+
+    private func occupancyInputs(target: WindowPort?)
+        -> (displays: [DisplayInfo], windows: [WindowSnapshot], pinned: [Rect], target: WindowSnapshot?) {
+        let t = target.flatMap { w in w.frame.map { WindowSnapshot(id: -1, pid: w.pid, app: "", title: "", frame: $0) } }
+        let moving = mover.isMoving  // before the list, as in `pinnedFrames`
+        let windows = accessibility.visibleWindows()
+        let pinned = pins.isEnabled(configuration)
+            ? pins.pinnedFrames(windows: windows, excludingPid: t?.pid, excludingFrame: t?.frame, isMoving: moving) : []
+        return (orderedDisplays(), windows, pinned, t)
+    }
+
     public func currentMonitorIndex(of window: WindowPort) -> Int? {
         guard let f = window.frame else { return nil }
         return MonitorOrdering.index(containing: (f.midX, f.midY), in: orderedDisplays())
@@ -198,8 +222,12 @@ public final class PlacementService {
         var lines = [kind.rawValue]
         switch kind {
         case .monitors:
+            // §16.12: orientation and whether the monitor is empty for the window `place` would move
+            mover.settleAll()
+            let empty = emptyMonitorIndices(target: accessibility.focusedWindow())
             for (i, d) in orderedDisplays().enumerated() {
-                lines.append("\(i + 1)  \(at(d.frame))  usable \(at(d.visibleFrame))")
+                let o = Orientation.of(width: d.visibleFrame.width, height: d.visibleFrame.height).rawValue
+                lines.append("\(i + 1)  \(at(d.frame))  usable \(at(d.visibleFrame))  \(o)" + (empty.contains(i + 1) ? "  empty" : ""))
             }
         case .presets:
             for k in PresetKey.allCases {
@@ -223,9 +251,15 @@ public final class PlacementService {
         let data: Data
         switch kind {
         case .monitors:
-            struct Item: Encodable { let index: Int, id: String, frame: Rect, visibleFrame: Rect }
-            let items = orderedDisplays().enumerated().map {
-                Item(index: $0.offset + 1, id: $0.element.id, frame: $0.element.frame, visibleFrame: $0.element.visibleFrame)
+            struct Item: Encodable {
+                let index: Int, id: String, frame: Rect, visibleFrame: Rect, orientation: String, empty: Bool
+            }
+            mover.settleAll()
+            let empty = emptyMonitorIndices(target: accessibility.focusedWindow())
+            let items = orderedDisplays().enumerated().map { i, d in
+                Item(index: i + 1, id: d.id, frame: d.frame, visibleFrame: d.visibleFrame,
+                     orientation: Orientation.of(width: d.visibleFrame.width, height: d.visibleFrame.height).rawValue,
+                     empty: empty.contains(i + 1))
             }
             data = try encoder.encode(items)
         case .presets:
