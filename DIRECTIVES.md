@@ -55,3 +55,5 @@ _지우지 말 것. 지우면 다시 들어온다._
 ---
 
 ## 7. 작업 절차
+
+- v1 작업 키 `zonepad-v1`은 `docs/superpowers/plans/2026-12-02-zonepad-v1.md`의 계획 작성·자체 점검·commit 뒤에만 구현을 시작하고, `v1` branch에서 작업 단위별 commit 및 상태표 갱신을 수행하며, 보고서는 `.agent/fleet-reports/zonepad-20261202T111607.md` 단일 경로만 사용 — _2026-12-02 사용자 지시 · fleet 배정_
