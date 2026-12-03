@@ -444,8 +444,6 @@ public final class SessionController {
                 }
                 refreshRecentPresets()
                 refreshFavorites(configuration)
-            case .focusMonitor(let choice):
-                _ = service.focusMonitor(choice, from: target)
             case .focus(let direction):
                 // §16.4: inside a session the focus moves from the target, and the new window becomes the target.
                 // The machine re-entered the numbers stage, which dropped its monitor cursor: drop the ring too.

@@ -180,14 +180,18 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(o.lastScene, .presets(display: FakeDisplays.left, presets: ZonepadConfiguration.defaults.presets, recent: nil))
     }
 
-    func testSessionMonitorEnterFocusesMonitor() {
-        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+    func testSessionPresetReturnWithoutRecentKeepsTheSession() {
+        // §16.25 ZP-104: return = tab on the preset screen — no recent split (and no §16.12 orientation default):
+        // a beep, the session goes on, no focus
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o, config: wildcardOff)
         let source = win(100, 100); r.ax.focused = source
         let onBuiltin = FakeWindow(frame: Rect(x: 2000, y: 100, width: 400, height: 300))
         r.ax.add(id: 7, onBuiltin)
         prefix(s); tap(s, .digit3); tap(s, .returnKey)
-        XCTAssertEqual(onBuiltin.focusCalls, 1)
-        XCTAssertEqual(o.events.last, .hide)
+        XCTAssertEqual(onBuiltin.focusCalls, 0)
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertFalse(s.isIdle)
+        XCTAssertNotEqual(o.events.last, .hide)
         XCTAssertFalse(source.touched)
     }
 

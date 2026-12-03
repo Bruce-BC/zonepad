@@ -28,6 +28,17 @@ public enum InputEvent: Equatable, Sendable {
         case .keyDown(_, let t), .keyUp(_, let t), .tick(let t), .modifiers(_, let t): t
         }
     }
+
+    /// §16.25 ZP-104: keypad Enter (76) read as return (36) — its keyDown and its keyUp alike, so a swallowed keyDown's
+    /// keyUp is still found. The app still receives the original event when it is not swallowed.
+    var keypadEnterAsReturn: InputEvent {
+        switch self {
+        case .keyDown(let s, let t) where s.key == .keypadEnter:
+            return .keyDown(KeyStroke(key: .returnKey, modifiers: s.modifiers, isRepeat: s.isRepeat), at: t)
+        case .keyUp(.keypadEnter, let t): return .keyUp(.returnKey, at: t)
+        default: return self
+        }
+    }
 }
 
 /// What the effect side knows at the moment of an event (spec §16). The machine reads it per event and
@@ -172,7 +183,7 @@ public enum RejectReason: Equatable, Sendable {
 }
 
 /// `edited`: an editor opened from the menu or the CLI saved (§16.17 / §16.18).
-public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow, edited, answeredNotice, unlocked }
+public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedWindow, edited, answeredNotice, unlocked }
 
 public enum InputEffect: Equatable, Sendable {
     case beginSession
@@ -185,7 +196,6 @@ public enum InputEffect: Equatable, Sendable {
     case preview(MonitorChoice, PresetKey, zones: Set<Int>, pending: Set<Int>)
     case reject(RejectReason)
     case place(ZoneAddress)
-    case focusMonitor(MonitorChoice)
     case focus(Direction)
     case endSession(EndReason)
     case previewFavorite(index: Int, ZoneAddress)
@@ -321,7 +331,7 @@ public struct InputMachine: Sendable {
     }
 
     public mutating func handle(_ event: InputEvent, context: InputContext) -> InputResult {
-        switch event {
+        switch event.keypadEnterAsReturn {
         case .modifiers(let mods, let t):
             guard !mods.isSuperset(of: configuration.prefix.modifiers) else { return InputResult(swallow: false, effects: []) }
             if case .cyclingFavorites(let index) = stage, commitOnRelease {
@@ -488,13 +498,11 @@ public struct InputMachine: Sendable {
             if confirm { return commitFavorite(index, at: t, context: context) }
             return monitorKey(key, at: t, context: context)  // a digit drops the cycle for the 4-step flow
         case .choosingPreset(let monitor):
-            if key == .tab { return recentPresetTab(monitor, backwards: backwards, at: t, context: context) }
-            if let dir = SpatialCursor.direction(of: key) { return presetCursorArrow(dir, monitor: monitor, at: t, context: context) }
-            if confirm {
-                // §16.13: a shown cursor picks its preset; never moved → the v1 focus-the-monitor behaviour
-                if let preset = presetCursor { return enterZones(monitor, preset, at: t) }
-                return [.focusMonitor(monitor)] + end(.focusedMonitor)
+            // §16.25 ZP-104: tab, return, `[keys] confirm` and keypad Enter are one branch (never the end of the session)
+            if key == .tab || confirm {
+                return presetAdvance(monitor, backwards: key == .tab && backwards, at: t, context: context)
             }
+            if let dir = SpatialCursor.direction(of: key) { return presetCursorArrow(dir, monitor: monitor, at: t, context: context) }
             if keys.isSplitEditor(key) {  // §16.17: which slot first
                 guard batch.isEmpty else { return [.reject(.unexpectedKey)] }
                 enter(.choosingSplitSlot(monitor), at: t)
@@ -693,10 +701,12 @@ public struct InputMachine: Sendable {
 
     // MARK: - tab in the preset and zone stages (§16.5)
 
-    /// §16.9: tab picks the monitor's most recent preset; shift+tab has no meaning here.
-    private mutating func recentPresetTab(_ monitor: MonitorChoice, backwards: Bool, at t: Millis,
-                                          context: InputContext) -> [InputEffect] {
+    /// §16.25 ZP-104 (tab · return · confirm · keypad Enter): the arrow cursor's preset when shown, else (§16.9) the
+    /// most recent preset; none → refused, the session goes on. shift+tab has no meaning here.
+    private mutating func presetAdvance(_ monitor: MonitorChoice, backwards: Bool, at t: Millis,
+                                        context: InputContext) -> [InputEffect] {
         guard !backwards else { return [.reject(.unexpectedKey)] }
+        if let preset = presetCursor { return enterZones(monitor, preset, at: t) }
         guard let preset = context.recentPreset(for: monitor, configuration: configuration) else {
             return [.reject(.noRecentPreset)]
         }
@@ -1060,6 +1070,7 @@ public struct InputMachine: Sendable {
     private mutating func zoneKeyDown(_ zone: Int, grid: PresetGrid, monitor: MonitorChoice, preset: PresetKey) -> [InputEffect] {
         guard !gesture.held.contains(zone) else { return [] }
         gesture.held.insert(zone)
+        gesture.pressOrder.append(zone)
         deadline = nil
         guard gesture.decision == nil else { return [] }  // anchor already released: extra keys are ignored
         if gesture.anchor == nil {
@@ -1075,8 +1086,16 @@ public struct InputMachine: Sendable {
         guard let grid = configuration.presets[preset], let zone = grid.zone(forKey: key), gesture.held.contains(zone),
               let anchor = gesture.anchor else { return [] }
         gesture.held.remove(zone)
+        gesture.pressOrder.removeAll { $0 == zone }
         if gesture.decision == nil {
-            if zone == anchor {
+            if zone == anchor, let next = gesture.pressOrder.first {
+                // §16.26 ZP-105: keys still down — the earliest of them is the anchor now; the released one leaves the
+                // selection (it still counts within the grace). The preview changes with the next key event only.
+                gesture.anchor = next
+                gesture.releasedAt[zone] = t
+                return []
+            } else if zone == anchor {
+                // the anchor went up alone: the decision — it plus the keys released within the grace (earlier anchors too)
                 let grace = configuration.mergeReleaseGraceMs
                 let nearlySimultaneous = gesture.releasedAt.filter { t - $0.value <= grace }.keys
                 gesture.decision = gesture.held.union([anchor]).union(nearlySimultaneous)
@@ -1118,13 +1137,16 @@ private struct Preview: Equatable, Sendable {
 }
 
 private struct ZoneGesture: Sendable {
-    /// First zone key pressed; always part of the selection while held.
+    /// First zone key pressed; always part of the selection while held. §16.26 ZP-105: released while other zone keys
+    /// are down, it passes to the earliest of them.
     var anchor: Int?
     /// Valid zone keys currently down (including the anchor).
     var held: Set<Int> = []
-    /// Non-anchor keys released while the anchor was still down, for the release grace window.
+    /// `held` in the order they were pressed (the next anchor is the first).
+    var pressOrder: [Int] = []
+    /// Keys released while the gesture went on (earlier anchors included), for the release grace window.
     var releasedAt: [Int: Millis] = [:]
-    /// Selection fixed at the anchor's keyUp; placement waits until every key is up.
+    /// Selection fixed when the anchor went up alone (placed at once).
     var decision: Set<Int>?
     var preview: Preview?
 }

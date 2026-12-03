@@ -9,7 +9,7 @@ public struct PhysicalKey: Hashable, Codable, Sendable {
         ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46),
         ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("5", 23), ("6", 22), ("7", 26), ("8", 28), ("9", 25), ("0", 29),
         ("tab", 48), ("space", 49), ("escape", 53), ("return", 36), ("delete", 51), (";", 41), ("`", 50), ("=", 24),
-        ("[", 33), ("]", 30),
+        ("[", 33), ("]", 30), ("keypadenter", 76),
         ("left", 123), ("right", 124), ("down", 125), ("up", 126),
     ]
     private static let byName: [String: UInt16] = {
@@ -31,6 +31,8 @@ public struct PhysicalKey: Hashable, Codable, Sendable {
     public static let escape = PhysicalKey(code: 53)
     public static let delete = PhysicalKey(code: 51)
     public static let returnKey = PhysicalKey(code: 36)
+    /// Keypad Enter (kVK_ANSI_KeypadEnter; fn+return on a laptop): return everywhere in a session (§16.25 ZP-104).
+    public static let keypadEnter = PhysicalKey(code: 76)
     public static let space = PhysicalKey(code: 49)
     public static let semicolon = PhysicalKey(code: 41)
     /// The `` ` `` key left of 1 (kVK_ANSI_Grave): starts the favourites cycle on the monitor numbers (§16.14).

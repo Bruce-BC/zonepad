@@ -131,7 +131,8 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(up(.digit1, 210)), placed([1]))  // 100 ms > 80 ms
     }
 
-    func testAnchorReleasedFirstDecidesThenWaitsForRest() {
+    func testAnchorReleasedFirstHandsOverToTheKeyStillHeld() {
+        // §16.26 ZP-105 replaces 「the anchor's keyUp decides」: 2 is the anchor now; 1 left more than the grace before
         enterZones()
         send(down(.digit1, 10))
         send(down(.digit2, 20))
@@ -141,18 +142,19 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
         XCTAssertNil(m.deadline)
         let last = fx(up(.digit2, 500))
-        XCTAssertEqual(last, placed([1, 2]))
+        XCTAssertEqual(last, placed([2]))
         XCTAssertEqual(m.stage, .idle)
     }
 
-    func testKeysPressedAfterDecisionAreIgnored() {
+    func testKeysPressedAfterAHandOffJoinTheSelection() {
+        // §16.26 ZP-105 replaces 「keys pressed after the anchor's release are ignored」
         enterZones()
         send(down(.digit1, 10))
         send(down(.digit2, 20))
         XCTAssertEqual(fx(up(.digit1, 30)), [])
-        XCTAssertEqual(fx(down(.q, 40)), [])
-        XCTAssertEqual(fx(up(.digit2, 50)), [])  // 3 is still held
-        XCTAssertEqual(fx(up(.q, 60)), placed([1, 2]))
+        XCTAssertEqual(fx(down(.q, 40)), pv([1, 2, 4, 5]), "2-q encloses the whole quad")
+        XCTAssertEqual(fx(up(.digit2, 50)), [], "→ q")
+        XCTAssertEqual(fx(up(.q, 60)), placed([1, 2, 4, 5]), "1 and 2 left within the grace")
     }
 
     func testSixthsBigCell() {
@@ -384,11 +386,12 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.deadline, 10 + 3000)
     }
 
-    func testReturnOnPresetStageFocusesMonitor() {
+    func testReturnOnPresetStageWithoutRecentIsRefused() {
+        // §16.25 ZP-104: return = tab — no cursor, no recent split: refused, the session goes on (no monitor focus)
         send(down(.tab, 0, .option))
         send(down(.digit2, 10))
-        XCTAssertEqual(fx(down(.returnKey, 20)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)])
-        XCTAssertEqual(m.stage, .idle)
+        XCTAssertEqual(fx(down(.returnKey, 20)), [.reject(.noRecentPreset)])
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
     }
 
     // MARK: - configuration updates
@@ -1292,12 +1295,13 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.right, 110)), [.reject(.cursorAtEdge)])
     }
 
-    func testPresetReturnWithoutCursorKeepsFocusBehaviour() {
+    func testPresetReturnWithoutCursorTakesTheRecentSplit() {
+        // §16.25 ZP-104: replaces the v1 「return = focus the monitor」 on the preset screen
         ctx.lastPreset = .q
         send(down(.tab, 0, .option))
         send(down(.digit2, 10))
-        XCTAssertEqual(fx(down(.returnKey, 20)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)])
-        XCTAssertEqual(m.stage, .idle)
+        XCTAssertEqual(fx(down(.returnKey, 20)), [.showZones(.index(2), .q)])
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .q))
     }
 
     func testPresetReturnWithCursorPicksPreset() {
@@ -1346,8 +1350,8 @@ final class InputMachineTests: XCTestCase {
         send(down(.digit3, 90))
         XCTAssertEqual(fx(down(.tab, 100)), pv([1]))
         XCTAssertEqual(fx(down(.escape, 110)), [.showPresets(.index(2))])
-        XCTAssertEqual(fx(down(.returnKey, 120)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)],
-                       "the preset cursor was reset too")
+        XCTAssertEqual(fx(down(.returnKey, 120)), [.reject(.noRecentPreset)],
+                       "the preset cursor was reset too (no recent split: refused, §16.25)")
     }
 
     // MARK: - wildcard preset tab fallback (spec §16.12, §16.16)

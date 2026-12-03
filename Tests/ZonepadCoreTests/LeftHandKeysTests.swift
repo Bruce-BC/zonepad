@@ -197,11 +197,11 @@ extension InputMachineTests {
         send(down(.digit2, 10))
         XCTAssertEqual(fx(down(.down, 20)), [.presetCursor(.index(2), .q)])
         XCTAssertEqual(fx(down(.space, 30)), [.showZones(.index(2), .q)])
-        // no cursor: space is return's v1 meaning (focus the monitor)
+        // no cursor: space is return, which is tab here (§16.25 ZP-104) — the recent split
         m = InputMachine(configuration: .defaults)
         openNumbers()
         send(down(.digit2, 10))
-        XCTAssertEqual(fx(down(.space, 20)), [.focusMonitor(.index(2)), .endSession(.focusedMonitor)])
+        XCTAssertEqual(fx(down(.space, 20)), [.showZones(.index(2), .q)])
     }
 
     func testAliasPresetConfirm() {
