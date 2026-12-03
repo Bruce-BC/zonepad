@@ -182,7 +182,7 @@ public enum SettingsRegistry {
         SettingEntry("keys", "split_editor", .key(optional: false), .keys, "Split editor key",
                      "On the preset screen: open the split editor.") { .text($0.keys.splitEditor.name) },
         SettingEntry("keys", "session_focus", .keyList(count: 4), .keys, "Session focus keys",
-                     "On the monitor numbers: focus west, south, north, east (a s w d always work too).") { .list($0.keys.sessionFocus.map(\.name)) },
+                     "On the monitor numbers: focus west, south, north, east (a s w d also work unless a key you set takes one).") { .list($0.keys.sessionFocus.map(\.name)) },
         SettingEntry("keys", "notice", .key(optional: true), .keys, "Notice answer key",
                      "On the monitor numbers: select a pending notice.") { .text($0.keys.notice?.name ?? "") },
         SettingEntry("keys", "unlock", .key(optional: true), .keys, "Unlock key",

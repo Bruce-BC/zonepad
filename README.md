@@ -2,8 +2,9 @@
 
 - macOS 전용, 키보드만으로 focus된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 경량 수동 tiling manager
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
+- 로컬 설치본 build `8db7d31` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
-- 무료 · 후원은 선택 (spec §26, Task 6c · 설치 전) — menu 「후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 (`docs/MANUAL.md` 21절)
+- 무료 · 후원은 선택 (spec §26) — menu 「후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 (`docs/MANUAL.md` 21절)
 
 ## 1. 빌드
 
@@ -70,7 +71,7 @@
 - `zonepad reload` · `zonepad doctor` · `zonepad quit`
 - `doctor` 첫 줄: `build: <commit>` (실행 중인 bundle 의 Info.plist `ZonepadBuildCommit` · 없으면 `build: unknown`, 예: `swift run`) — app 응답 · app 미실행 때 local 출력 모두 (§16.6b) · 대안: `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
 - `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off`
-- 오류 코드 · 보고서 (spec §21, Task 9 · 설치 전): CLI 실패 stderr `zonepad: ZE7xx …` (종료 코드 0/1/2/64 그대로) · `doctor` 의 `last_exit:` 줄 · `zonepad report [--since 24h|7d] [--out <dir>]` = log · doctor · 설정 (가림 처리) zip, 전송 없음 · 버그 보고 순서 `docs/BUG_REPORTING.md` · 양식 `.github/ISSUE_TEMPLATE/` · CI 실패 = `[CI] build-dmg failed on <branch>` issue (`docs/MANUAL.md` 22절)
+- 오류 코드 · 보고서 (spec §21): CLI 실패 stderr `zonepad: ZE7xx …` (종료 코드 0/1/2/64 그대로) · `doctor` 의 `last_exit:` 줄 · `zonepad report [--since 24h|7d] [--out <dir>]` = log · doctor · 설정 (가림 처리) zip, 전송 없음 · 버그 보고 순서 `docs/BUG_REPORTING.md` · 양식 `.github/ISSUE_TEMPLATE/` · CI 실패 = `[CI] build-dmg failed on <branch>` issue (`docs/MANUAL.md` 22절)
 
 ## 8. 키 흐름
 
@@ -87,17 +88,17 @@
   - `g` = 다중 매핑 (§17.8 ZP-55, `[multi] key`) — 아래 「다중 매핑」
 - 프리셋 화면: `1 2 3 q w e a s d` · `tab` = 모니터와 무관하게 가장 최근 쓴 분할 (기록이 없고 와일드카드 켜짐이면 가로형 `2` · 세로형 `s`) · 화살표 + `return` = 커서 프리셋 · 커서 없이 `return` = 그 모니터 맨 앞 창 focus
 - 구역 화면: 구역 키 (누른 채 병합 · 두 구역 = 감싸는 직사각형) · `tab` · `shift+tab` · 화살표 = 커서 (고정 구역: `block` 은 건너뜀 · `swap` · `overlap` 은 `tab` · `shift+tab` 만 빈 구역 뒤에, 화살표는 방향대로 고정 구역에 바로 감) · `return` = 커서 구역에 배치
-- 구역 키 = 그 프리셋 격자에 적힌 글자 (4분할 `3` 은 `1 2` / `q w` — 예정 · Task 3j · 설치본은 `1 2 / 3 4` · 6분할 `q` 는 `1 2 3` / `q w e`, `1+w` · `q+2` = 왼쪽 2/3 · `w+3` · `2+e` = 오른쪽 2/3) · 주소 · 격자 설정에서는 숫자 `4`–`9` = `q w e a s d` 와 같은 칸
+- 구역 키 = 그 프리셋 격자에 적힌 글자 (4분할 `3` 은 `1 2` / `q w` — v1.1 · 이전 `1 2 / 3 4` · 6분할 `q` 는 `1 2 3` / `q w e`, `1+w` · `q+2` = 왼쪽 2/3 · `w+3` · `2+e` = 오른쪽 2/3) · 주소 · 격자 설정에서는 숫자 `4`–`9` = `q w e a s d` 와 같은 칸
 - `esc` · `delete` = 한 단계 뒤로 (구역 → 프리셋 → 모니터 번호 → 종료 · 즐겨찾기 순환 · 창 hint → 모니터 번호)
 - 배치 구역 고정 (`[pinning] enabled`, 기본 켜짐 · menu · `zonepad pin`): zonepad 로 놓은 창이 그 자리에 있는 동안 그 구역을 고정 · 기록은 앱 실행 중 메모리만
-  - 고정 구역에 다시 배치 = `[pinning] on_occupied` (§16.23 ZP-69, Task 3i · 설치본 `28c094d` · 기기 미확인) · `zonepad pin mode swap|overlap|block|status`
+  - 고정 구역에 다시 배치 = `[pinning] on_occupied` (§16.23 ZP-69 · 기기 미확인) · `zonepad pin mode swap|overlap|block|status`
   - `"swap"` (기본): 구역에 번호 + ⇄ · 옮기는 창이 그 구역 · 고정 창은 옮기는 창이 있던 자리 · 고정 창 2개 이상 또는 이전 자리가 대상과 겹치면 그 배치만 겹쳐 배치
   - `"overlap"`: 번호 + 겹침 표시 · 고정 창 위에 겹쳐 배치 · 두 고정 유지
   - `"block"`: 이전 기본 동작 — 잠금 표시 · 그 구역 키 = 경고음 · 병합 거부
   - `swap` · `overlap` 의 `tab` · 즐겨찾기 순환 = 빈 구역 먼저 · 고정 구역은 뒤
 - 전체 화면 창: 전체 화면을 끝낸 뒤 배치
 - 즐겨찾기 = 설정 `[favorites] list` 만 (자동 목록 없음) · 최근 분할 기록은 앱 실행 중 메모리만 · 사용 기록 파일(`usage.json` 등) 없음
-- 평소 방향 focus: 설치본 `a10b67b` 기본 = `alt+a/s/w/d` · `alt+h/j/k/l` 기본은 예정 (§20.3 ZP-100 · Task 11d)
+- 평소 방향 focus: `alt+h/j/k/l` (§20.3 ZP-100 · 이전 판 기본 `alt+a/s/w/d`)
 - 창 선택 화면 (focus-control, §17 ZP-40): 대기 중 ``alt+` `` (`[focus_control] prefix`) → 모든 모니터에 그 모니터의 창 카드 격자 (열 = ceil(sqrt(n)) · 앱 아이콘 + 창 제목 · label `[focus_control] labels`, 21번째부터 label 없음 · 흐리게) → label 키 = 그 창 raise + focus → 그 창을 대상으로 모니터 번호 화면 (tab 커서 · 빈 모니터 · 화살표 · `alt` 놓기 그대로) · 창 선택 화면 `esc` · `delete` = 종료 · 그 외 키 = 경고음
   - 창 미리보기: `CGPreflightScreenCaptureAccess()` 가 참일 때만 ScreenCaptureKit 으로 150 ms 안에 받은 것 (권한 요청 API 는 호출 안 함) · 세션 안 `` ` `` = 즐겨찾기 순환 (대기 중 ``alt+` `` 와 구분)
 - 다중 매핑 (§17.8 ZP-55): 모니터 번호 화면 `g` → 같은 창 카드 화면 (다중 선택) → label 키 = 고르기 · 다시 누르면 풀기 (카드 오른쪽 위 선택 순서 `1 2 3`, 고른 카드 밝은 테두리) → `return` (0개 = 경고음 · 1개 = 일반 단일 배치) → 모니터 번호 → 프리셋 → 구역 화면 오른쪽에 고른 창 카드 묶음 (맨 위 = 지금 놓을 창, 최대 `visible_cards` 장 + `+N`) → 구역 키 (병합 · 커서 + `return` 포함) 마다 맨 위 창 배치 · 카드는 구역으로 날아감 · 다음 카드가 맨 위
@@ -107,34 +108,34 @@
   - 와일드카드 빈 모니터 판정 = 아직 놓지 않은 묶음 창 전부와 그 고정 기록 제외
 
 
-### 8.0 다음 판 — Chromium 배치 수정 (§16.21 ZP-58, Task 3g · 설치 전)
+### 8.0 Chromium 배치 수정 (§16.21 ZP-58)
 
 - ego lite · Brave 등 Chromium 계열 창이 구역에 정확히 놓이도록: `AXEnhancedUserInterface` 임시 끄기 · 다른 모니터는 위치 먼저 · 0.15 / 0.4 / 0.8 초 확인 후 최대 3회 보정 · 대상 창 포착 AXFocusedWindow → AXMainWindow → 맨 앞 표준 창
 - 진단: `zonepad debug window` (focus 된 창의 AX 상태 · 창 제목 없음) · `[debug] placement_trace = true` → `~/Library/Logs/Zonepad/placement.log` 에 `capture` · `enhancedUI` · `step` · `correct` · `settled` / `gave-up` 줄
 
-### 8.1 다음 판 — 왼손 키 (§20.1 ZP-56, Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음)
+### 8.1 왼손 키 (§20.1 ZP-56)
 
 - 원칙: 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키 (`return` · 화살표 · `delete` · `o` · `=`) 는 같은 동작의 별칭으로 남음
-- 예외 — focus 키 `h j k l` (§20.3 ZP-100 · 예정 · Task 11d · 설치본 `a10b67b` = 세션 `a s w d` (별칭 `h j k l`) · 전역 `alt+a s w d`): 사용자 지시로 방향 focus 만 오른손 `h j k l` 이 기본 · `a s w d` 는 세션 안 별칭 — 아래 focus 줄 · 표의 `h j k l` 기본은 모두 이 예정 범위
+- 예외 — focus 키 `h j k l` (§20.3 ZP-100 · 이전 판 기본 = 세션 `a s w d` · 전역 `alt+a s w d`): 사용자 지시로 방향 focus 만 오른손 `h j k l` 이 기본 · `a s w d` 는 세션 안 별칭
 - `space` = 세션 안 확정 (`return` 과 같음: 모니터 · 프리셋 · 구역 커서 · 즐겨찾기 순환 · 다중 선택 끝) · 세션 밖 `space` 는 삼키지 않음 · 전역 단축키 · prefix 에는 안 씀
-- 세션 안 방향 focus (예정 · Task 11d): 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · 별칭 `a s w d` (§20.3) · 설치본 `a10b67b` 도 `h j k l` 은 별칭으로 동작
-  - 별칭 비켜섬 (예정 · Task 11d fix round 1): 사용자가 모니터 번호 화면에 적은 키 (`session_focus` · `multi` · `order` · `notice` · `unlock` · `confirm` · prefix 키) 와 겹치는 별칭은 그 방향만 꺼짐 + 경고 · 적은 값이 이김 · prefix 글자 (`prefix = "alt+a"`) 면 그 키 = prefix 반복
-- 평소 방향 focus 기본값 (예정 · Task 11d — 설치본 `a10b67b` = `alt+a` `alt+s` `alt+w` `alt+d`): `alt+h` `alt+j` `alt+k` `alt+l` · 별칭 없음 (설정 파일에 `[focus]` 표를 직접 적었으면 그 값 유지 · 예전 `alt+a s w d` 도 그대로)
+- 세션 안 방향 focus: 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · 별칭 `a s w d` (§20.3)
+  - 별칭 비켜섬: 사용자가 모니터 번호 화면에 적은 키 (`session_focus` · `multi` · `order` · `notice` · `unlock` · `confirm` · prefix 키) 와 겹치는 별칭은 그 방향만 꺼짐 + 경고 · 적은 값이 이김 · prefix 글자 (`prefix = "alt+a"`) 면 그 키 = prefix 반복
+- 평소 방향 focus 기본값: `alt+h` `alt+j` `alt+k` `alt+l` · 별칭 없음 (설정 파일에 `[focus]` 표를 직접 적었으면 그 값 유지 · 예전 `alt+a s w d` 도 그대로)
 - 특수 문자 주의: `alt+h` (˙) · `alt+j` (∆) · `alt+k` (˚) · `alt+l` (¬) 등 `alt`+글자 chord 는 macOS 특수 문자 입력 자리 → 켜 두면 그 문자 입력 불가 (`å ß ∑ ∂` 는 다시 입력됨) · 설정 창 Keys 탭에서 그 칸 `x` 로 끄거나 `[focus]` 표에서 `ctrl+alt+…` 로 바꿈 · `zonepad doctor` 충돌 목록 아래 `warning: alt+letter chords …` 한 줄
-- 모니터 순서 편집 `r` (별칭 `o`) · 분할 편집기 `t` (별칭 `=`) — 키만 예약, 편집기 구현 전이라 경고음
+- 모니터 순서 편집 `r` (별칭 `o`) · 분할 편집기 `t` (별칭 `=`) — 두 편집기 (spec §16.17 · §16.18, `docs/MANUAL.md` 20절)
 
 | 화면 | 동작 | 왼손 키 (기본) | 별칭 |
 |---|---|---|---|
 | 평소 | prefix · 창 선택 화면 | `alt+tab` · ``alt+` `` | — |
-| 평소 | 방향 focus | `alt+h j k l` (§20.3 · 예정, 설치본 `alt+a s w d`) | `[focus]` 설정 |
+| 평소 | 방향 focus | `alt+h j k l` (§20.3) | `[focus]` 설정 |
 | 모니터 번호 | 확정 | 숫자 · `alt` 놓기 · `space` | `return` |
 | 모니터 번호 | 커서 | `tab` · `shift+tab` | 화살표 |
-| 모니터 번호 | 세션 안 방향 focus | `h j k l` (§20.3 · 예정, 설치본 `a s w d`) | `a s w d` (설치본 `h j k l`) |
+| 모니터 번호 | 세션 안 방향 focus | `h j k l` (§20.3) | `a s w d` |
 | 모니터 번호 | 즐겨찾기 · 창 hint · 다중 매핑 | `` ` `` · `f` · `g` | — |
-| 모니터 번호 | 모니터 순서 편집 (구현 전) | `r` | `o` |
+| 모니터 번호 | 모니터 순서 편집 | `r` | `o` |
 | 프리셋 | 프리셋 · 최근 분할 | `1 2 3 q w e a s d` · `tab` | — |
 | 프리셋 | 커서 확정 | `space` | `return` |
-| 프리셋 | 분할 편집기 (구현 전) | `t` | `=` |
+| 프리셋 | 분할 편집기 | `t` | `=` |
 | 구역 | 구역 · 다중 건너뛰기 | 격자 글자 · `x` | — |
 | 구역 | 커서 · 커서 자리 배치 | `tab` · `shift+tab` · `space` | 화살표 · `return` |
 | 창 선택 | 창 고르기 · 다중 선택 끝 | label · `space` | — · `return` |
@@ -146,14 +147,14 @@
 [keys]
 confirm = "space"                       # 세션 안 확정
 multi = "g"                             # 모니터 번호 화면 다중 매핑 (옛 이름 [multi] key 도 읽음 · 둘 다 적으면 [keys] 우선 + 경고)
-order = "r"                             # 모니터 번호 화면 순서 편집 (구현 전)
-split_editor = "t"                      # 프리셋 화면 분할 편집기 (구현 전)
+order = "r"                             # 모니터 번호 화면 순서 편집
+split_editor = "t"                      # 프리셋 화면 분할 편집기
 session_focus = ["h", "j", "k", "l"]    # 서 · 남 · 북 · 동 (§20.3 · 별칭 a s w d)
-notice = "b"                            # 모니터 번호 화면에서 떠 있는 알림 (ZE901) 에 답 → return = 보고서 · x = 닫기 · esc = 뒤로 (설치 전)
+notice = "b"                            # 모니터 번호 화면에서 떠 있는 알림 (ZE901) 에 답 → return = 보고서 · x = 닫기 · esc = 뒤로
 ```
 
 - 검증: 같은 화면 (모니터 번호 · 프리셋 · 구역 · 창 선택) 안에서 한 키가 두 동작 = 설정 오류 (줄 번호) · 별칭 · 고정 키 (숫자 · `tab` · 화살표 · `` ` `` · `f` · 구역 글자 · label · `[multi] skip_key` · prefix 키) 포함 · 같은 동작끼리 (예: `confirm = "return"`) 는 허용
-- 분할 편집기 · 순서 편집기 안의 키 (`w a s d` · `q e` · `x` · `z` · `c`) 는 편집기 구현 (Task 8) 때 추가
+- 분할 편집기 · 순서 편집기 안의 키 (`w a s d` · `q e` · `x` · `z` · `c`) 는 `docs/MANUAL.md` 20절
 
 ## 9. 설정 `~/.config/zonepad/config.toml`
 
@@ -198,7 +199,7 @@ list = []                    # 예: ["1.3.12", "2.q.12"] · 중복 제거 · 최
 
 [pinning]
 enabled = true
-on_occupied = "swap"         # swap · overlap · block (§16.23, 설치 전)
+on_occupied = "swap"         # swap · overlap · block (§16.23)
 
 [focus_control]
 labels = "12345qwertasdfgzxcvb"   # 1–20개 · 중복 없음
@@ -209,7 +210,7 @@ enabled = true
 
 [multi]
 enabled = true
-key = "g"                    # 모니터 번호 화면에서 다중 선택 · 숫자 · tab · 화살표 · ` · f · o · return · esc · delete · prefix 키와 겹치면 설정 오류 · 세션 focus 키 h j k l · 별칭 a s w d 와 겹치면 그 방향만 비켜섬 + 경고 (예정 · Task 11d)
+key = "g"                    # 모니터 번호 화면에서 다중 선택 · 숫자 · tab · 화살표 · ` · f · o · return · esc · delete · prefix 키 · 직접 적은 [keys] session_focus 키와 겹치면 설정 오류 · session_focus 를 안 적었을 때의 기본 h j k l · 별칭 a s w d 와 겹치면 그 방향만 비켜섬 + 경고
 skip_key = "x"               # 구역 화면에서 맨 위 창 건너뛰기 · 구역 글자 1 2 3 q w e a s d 4–9 · tab · 화살표 · return · esc · delete 와 겹치면 설정 오류
 allow_same_zone = false
 visible_cards = 5            # 오른쪽 묶음에 보이는 카드 수 1–8
@@ -271,7 +272,7 @@ grid = ["1 1 2",
 
 - [ ] 1. 배치: prefix → 모니터 번호 → 프리셋 → 구역으로 focus된 창이 3개 모니터의 지정 구역에 놓임
   - [ ] 4분할 1+2 허용
-  - [ ] 4분할 1+q 허용 (§16.24 `1 2 / q w`, 예정 · 이전 1+3)
+  - [ ] 4분할 1+q 허용 (§16.24 `1 2 / q w` · 이전 1+3)
   - [ ] 4분할 1+w = 전체 (감싸는 직사각형, 이전 1+4) · q+w = 아래 절반
   - [ ] 6분할 `1+w` = 왼쪽 2/3 · `w+3` = 오른쪽 2/3
 - [ ] 2. 관찰: prefix 1회로 3개 모니터에 번호 표시 (`show_on_prefix = false` 이면 2회)

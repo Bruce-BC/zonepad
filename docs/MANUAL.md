@@ -1,9 +1,9 @@
 # zonepad 사용 매뉴얼 — v1.1
 
-- 대상 판: branch `v1` · 로컬 설치본 build `9d8baa7` (Release 미배포 · GitHub Release 는 `v0.1.0-prototype` 뿐)
+- 대상 판: branch `v1` · 로컬 설치본 build `8db7d31` (Release 미배포 · GitHub Release 는 `v0.1.0-prototype` 뿐)
 - 목적: 마우스 없이 키보드만으로 focus 된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 macOS 수동 tiling 도구
 - 환경: macOS 14 이상 · Apple Silicon / Intel · 모니터 여러 대 지원
-- 범위: 설치본 `9d8baa7` 에 들어 있는 동작만 현재형 · 그 뒤 commit 에 들어갔거나 아직 구현 전인 기능은 「20. 다음 버전」
+- 범위: 설치본 `8db7d31` 에 들어 있는 동작은 현재형 · 그 뒤 commit 에 들어갔거나 아직 구현 전인 동작은 「예정」 표시 · 20–23절 = v1.1 에서 더해진 기능 (설치본에 있음)
 - 설치본 build commit 확인: 1.2절
 
 ---
@@ -82,7 +82,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | 화면 | 키 | 동작 |
 |---|---|---|
 | 평소 | `alt+tab` | 세션 시작, 모니터 번호 표시 |
-| 평소 | `alt+h` `alt+j` `alt+k` `alt+l` | 서 · 남 · 북 · 동 방향 창으로 focus (기본값, 예정 · Task 11d — 설치본 `a10b67b` 기본 = `alt+a s w d`) |
+| 평소 | `alt+h` `alt+j` `alt+k` `alt+l` | 서 · 남 · 북 · 동 방향 창으로 focus (기본값 · 이전 판 기본 = `alt+a s w d`) |
 | 평소 | ``alt+` `` | 창 선택 화면 (11.1절) |
 | 모니터 번호 | `1`–`9` · `0` | 모니터 선택 (`0` = 현재 모니터) |
 | 모니터 번호 | `tab` · `shift+tab` | 모니터 커서 다음 · 이전 번호 (끝에서 처음으로 순환) · 첫 `tab` = 빈 모니터 (9절) |
@@ -125,11 +125,11 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 
 | 프리셋 | 배열 | 예 |
 |---|---|---|
-| `3` 4분할 | `1 2 / q w` (예정, 설치본에 없음 — 구현 Task 3j · 설치 전 · 설치본은 `1 2 / 3 4`) | `1+2` = 위 절반 · `q+w` = 아래 절반 · `1+q` = 왼쪽 절반 · `2+w` = 오른쪽 절반 · `1+w` · `2+q` = 전체 |
+| `3` 4분할 | `1 2 / q w` (v1.1 · 이전 `1 2 / 3 4`) | `1+2` = 위 절반 · `q+w` = 아래 절반 · `1+q` = 왼쪽 절반 · `2+w` = 오른쪽 절반 · `1+w` · `2+q` = 전체 |
 | `q` 6분할 | `1 2 3 / q w e` | `1+w` · `q+2` = 왼쪽 2/3 · `w+3` · `2+e` = 오른쪽 2/3 · `1+e` · `q+3` = 전체 · `1+3` = 위 줄 · `q+e` = 아래 줄 · `1+q` = 왼쪽 1/3 |
 
 - 6분할에서 숫자 `4`–`6` 은 구역 키 아님 (격자에 적힌 글자만)
-- 4분할 `1 2 / q w` (예정 · Task 3j): 구역 화면에서 `3` · `4` = 경고음 (없는 구역) · 6분할과 같은 손 모양 (위 줄 숫자 · 아래 줄 `q w`)
+- 4분할 `1 2 / q w`: 구역 화면에서 `3` · `4` = 경고음 (없는 구역) · 6분할과 같은 손 모양 (위 줄 숫자 · 아래 줄 `q w`)
   - 예전 주소 (`2.3.24` 처럼 4분할에 숫자 `3` · `4`) 는 새 글자로 (`2.3.2w`) — `3` → `q` · `4` → `w`
   - 즐겨찾기에 예전 주소가 있으면 설정을 읽을 때 경고 한 줄 (`favorites: preset 3 zones follow 12/qw since v1.1 — 3 → q, 4 → w`) · 자동 변환 없음
   - 설정 창에서 즐겨찾기를 추가 · 이동 · 삭제해도 손대지 않은 항목은 파일에 적힌 그대로 다시 씀 (예전 숫자 · 6분할 예전 주소 포함) · 고친 항목만 새 표기
@@ -231,7 +231,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - 켜고 끄기: 설정 `[pinning] enabled` · CLI `zonepad pin on|off` · menu bar 「배치 구역 고정」
 - menu · CLI 로 바꾼 값은 설정보다 우선 · 앱을 다시 켜면 설정값으로 복귀
 - 기록은 앱 실행 중 메모리만 · `zonepad pin clear` = 기록 전부 삭제
-- 다음 버전: 고정 구역에 다시 배치 = 두 창 맞바꿈 (기본) · 겹쳐 배치 · 지금처럼 막기 중 선택 (20절 「고정 구역에 재할당」) — 이 절의 「잠금 표시 · 경고음 · 병합 거부」는 그때 `block` 값의 동작
+- 고정 구역에 다시 배치 = 두 창 맞바꿈 (기본) · 겹쳐 배치 · 막기 중 선택 (20절 「고정 구역에 재할당」) — 이 절의 「잠금 표시 · 경고음 · 병합 거부」는 `block` 값의 동작
 
 ## 13. 전체 화면 창
 
@@ -239,11 +239,11 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - `0` (현재 모니터) = 전체 화면을 끝내기 전에 창이 있던 모니터
 - 전체 화면이 끝나지 않으면 경고음 · 창은 그대로
 - 전체 화면을 끝낸 직후 배치가 구역에 정확히 맞지 않는 경우가 있음 (16절 · 20절)
-- 주의 — 설치본: 다른 모니터에 전체 화면 앱이 떠 있을 때 그 모니터로 매핑하면 창이 전체 화면 뒤 (그 모니터의 데스크톱) 로 넘어가 안 보임 · 지금은 그 모니터의 전체 화면을 먼저 끝낸 뒤 매핑 · 다음 버전에서 전체 화면 앱이 튕겨져 나와 이런 일이 생기지 않음 (20절)
+- 다른 모니터에 전체 화면 앱이 떠 있을 때 그 모니터로 매핑하면 전체 화면 앱이 튕겨져 나오고 창은 그 구역에 보이게 놓임 — 창이 전체 화면 뒤로 넘어가지 않음 (20절 · `[placement] target_fullscreen`)
 
 ## 14. 설정
 
-### 14.1 설정 창 — 주 경로 (설치본 `a10b67b` 에 있음 · 「예정」 표시 줄만 아직 없음)
+### 14.1 설정 창 — 주 경로
 
 - 열기: 메뉴 막대 「설정…」 (`cmd+,`) · CLI `zonepad settings`
 - 원칙: 모든 option 을 파일을 열지 않고 키보드만으로 변경 · 파일 (`config.toml` · `layouts.toml`) 은 저장 형식 · 아래 14.3 은 고급 사용자용
@@ -270,12 +270,11 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - Advanced 탭: 배치 구역 고정 · placement trace · log 수준 · issue 저장소 · 보고서 만들기 · 설정 파일 Finder 에서 보기
 - Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
 - `zonepad doctor` 에 `settings: prefix … · animation … · window mode … · on_occupied …` 한 줄
-- 빠진 key = 기본값: `config.toml` 이 있어도 적지 않은 key 는 기본값 · 설치본 `a10b67b` 은 `[focus]` 없는 config 에서 `alt+a/s/w/d` 전역 focus 단축키가 켜짐 (`å ß ∑ ∂` 입력 불가 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
-  - Task 11d 설치 뒤 (예정, §20.3 ZP-100): 그 기본이 `alt+h/j/k/l` (`˙ ∆ ˚ ¬` 입력 불가 · 대신 `å ß ∑ ∂` 입력은 돌아옴)
-- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: 설치본 `a10b67b` 에서 `[focus_control] prefix = "alt+s"` → south 꺼짐 · Task 11d 뒤 `"alt+j"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
-- 세션 안 focus 키도 비켜섬 (예정 · Task 11d · fix round 1, §20.3) — 오류 아님 · 경고 한 줄씩
+- 빠진 key = 기본값: `config.toml` 이 있어도 적지 않은 key 는 기본값 · `[focus]` 없는 config 에서 `alt+h/j/k/l` 전역 focus 단축키가 켜짐 (§20.3 ZP-100 · `˙ ∆ ˚ ¬` 입력 불가 · 이전 판 기본 `alt+a/s/w/d` 의 `å ß ∑ ∂` 입력은 돌아옴 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
+- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+j"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
+- 세션 안 focus 키도 비켜섬 (§20.3) — 오류 아님 · 경고 한 줄씩
   - 기본 `h j k l`: `[keys] session_focus` 를 적지 않았는데 모니터 번호 화면에서 사용자가 쓴 키 (prefix 키 · `multi` · `order` …) 와 같으면 그 방향은 별칭 (`a s w d`) 만
-  - 별칭 `a s w d`: 사용자가 적은 키 (`session_focus` 의 다른 방향 · `multi` · `order` · `notice` · `unlock` · `confirm` · prefix 키) 와 같으면 그 방향의 별칭만 꺼짐 · 적은 값이 이김 · prefix 글자 (`prefix = "alt+a"`) 면 모니터 번호 화면의 `a` = prefix 반복 (focus 아님)
+  - 별칭 `a s w d` (어느 경우에나): 사용자가 적은 키 (`session_focus` 의 다른 방향 · `multi` · `order` · `notice` · `unlock` · `confirm` · prefix 키) 와 같으면 그 방향의 별칭만 꺼짐 · 적은 값이 이김 · prefix 글자 (`prefix = "alt+a"`) 면 모니터 번호 화면의 `a` = prefix 반복 (focus 아님)
 
 ### 14.2 설정 표 (설정 등록부에서 생성 — 손으로 고치지 않음)
 
@@ -303,7 +302,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `keys.multi` | keys | g | one key | On the monitor numbers: open the multi picker. |
 | `keys.order` | keys | r | one key | On the monitor numbers: open the monitor order editor. |
 | `keys.split_editor` | keys | t | one key | On the preset screen: open the split editor. |
-| `keys.session_focus` | keys | h, j, k, l | 4 keys | On the monitor numbers: focus west, south, north, east (a s w d always work too). |
+| `keys.session_focus` | keys | h, j, k, l | 4 keys | On the monitor numbers: focus west, south, north, east (a s w d also work unless a key you set takes one). |
 | `keys.notice` | keys | b | one key · "" = off | On the monitor numbers: select a pending notice. |
 | `keys.unlock` | keys | (off) | one key · "" = off | On the monitor numbers: release the window from the locked mode. |
 | `multi.skip_key` | keys | x | one key | On the zone screen: drop the deck's top window. |
@@ -360,7 +359,7 @@ list = ["1.3.12", "2.q.12"]     # 즐겨찾기 순환 (10절)
 
 [pinning]
 enabled = true             # 배치 구역 고정 (12절)
-on_occupied = "swap"       # 고정 구역에 재할당: swap · overlap · block (20절, 설치본 28c094d)
+on_occupied = "swap"       # 고정 구역에 재할당: swap · overlap · block (20절)
 
 [focus_control]
 labels = "12345qwertasdfgzxcvb"   # 창 hint 키 (11절) · 1–20개 · 중복 없음 · 잘못된 값 = 설정 오류
@@ -402,7 +401,7 @@ grid = ["123",
 | `zonepad pin on\|off\|status\|clear` | 배치 구역 고정 켜기 · 끄기 · 상태 (켜짐 여부 · 값 출처 · 고정 개수) · 기록 지우기 |
 | `zonepad doctor` | 권한 · 설정 · 단축키 충돌 · `prefix → overlay: N ms` · `wildcard: on\|off` |
 | `zonepad reload` · `zonepad quit` | 설정 다시 읽기 · 앱 종료 |
-| `zonepad settings` | 설정 창 열기 (예정, 설치본에 없음 — 14.1) |
+| `zonepad settings` | 설정 창 열기 (14.1) |
 
 - Mission Control 진단 (§20.2 spike): `zonepad debug mc-dump [--overlay] [--out <path>]` → Mission Control 을 잠시 열어 Dock AX tree · overlay 층을 기록하고 닫음 · 결과 `~/Library/Logs/Zonepad/mc-dump-*.json` · 같은 이름 `.txt` 요약 · 창 제목은 `--titles` 때만
 - 배치 진단 기록: `[debug] placement_trace = true` → 배치마다 시작 · 전체 화면 해제 확인 읽기 · 적용 frame · 0.2 · 0.5 · 1.0 초 뒤 frame · Space 전환 시각을 `~/Library/Logs/Zonepad/placement.log` 에 한 줄씩 · 창 제목은 기록 안 함 · 끄면 파일 안 만듦
@@ -411,7 +410,7 @@ grid = ["123",
 
 - 상태 표시: 정상 · 권한 없음 · Secure Input · 설정 오류 (줄 번호)
 - 항목: 설정 다시 읽기 · 설정 열기 · 로그인 시 시작 · 종료
-- 「설정…」 (`cmd+,`) — 설정 창 (예정, 설치본에 없음 — 14.1)
+- 「설정…」 (`cmd+,`) — 설정 창 (14.1)
 - 「배치 구역 고정」 항목: check 표시 = 지금 켜짐 여부 · 누르면 켜기 / 끄기
 
 ## 18. 문제 해결
@@ -426,20 +425,19 @@ grid = ["123",
 | 설정이 안 먹힘 | menu bar 의 오류 줄 번호 · `zonepad doctor` |
 | 구역 키가 경고음 | 고정 구역 (12절) — `zonepad pin status` · 필요하면 `zonepad pin clear` |
 | 전체 화면에서 옮긴 창이 구역에 안 맞음 | `[debug] placement_trace = true` 로 재현 1회 → `placement.log` 전달 |
-| 예기치 못한 종료 · 오동작 (다음 버전, 22절) | 보고서 zip (`zonepad report` · menu 「버그 보고…」) → `docs/BUG_REPORTING.md` 순서로 issue |
-| 매핑한 창이 사라짐 (다른 모니터에 전체 화면 앱) | 창은 그 모니터의 데스크톱 Space 에 있음 → 그 전체 화면 앱을 끝내거나 `ctrl+←` 로 데스크톱으로 가면 보임 · 다음 버전에서 고침 (20절) |
+| 예기치 못한 종료 · 오동작 (22절) | 보고서 zip (`zonepad report` · menu 「버그 보고…」) → `docs/BUG_REPORTING.md` 순서로 issue |
+| 매핑한 창이 사라짐 (다른 모니터에 전체 화면 앱) | 설치본은 전체 화면 앱을 먼저 튕겨 냄 (20절) · `target_fullscreen = "refuse"` 면 배치 거절 · 이전 판에서 넘어간 창은 그 모니터의 데스크톱 Space 에 있음 → `ctrl+←` 로 데스크톱으로 가면 보임 |
 
 ## 19. 알려진 한계
 
 - 모니터 이동 직후 약 0.6초 동안 `zonepad list windows` 에서 그 창이 빠질 수 있음 (배치 결과는 정상)
 - 최근 분할 · 고정 기록은 앱 재시작 시 사라짐
-- 전체 화면을 끝낸 직후의 배치가 구역에서 어긋날 수 있음 (원인 진단 중 · 수정은 20절)
-- 전체 화면 앱이 떠 있는 모니터로 매핑한 창은 그 뒤로 넘어가 안 보임 (수정은 20절)
-- (다음 버전, 20절) zonepad 가 배치 도중 비정상 종료되면 Chromium 계열 앱의 `AXEnhancedUserInterface` 가 꺼진 채 남을 수 있음 → 그 앱을 다시 시작하면 원래대로
+- 전체 화면을 끝낸 직후의 배치가 구역에서 어긋날 수 있음 (원인 진단 중 · 수정 예정, 20절 끝)
+- zonepad 가 배치 도중 비정상 종료되면 Chromium 계열 앱의 `AXEnhancedUserInterface` 가 꺼진 채 남을 수 있음 → 그 앱을 다시 시작하면 원래대로
 
-## 20. 다음 버전 (예정, 설치본에 없음)
+## 20. v1.1 에서 더해진 기능 (설치본 `8db7d31` 에 있음)
 
-- 고정 구역에 재할당 — 맞바꿈 · 겹침 · 막기 (§16.23 ZP-69, 구현 Task 3i · 설치본 `28c094d` · 기기 미확인) — 12절의 「막기」가 기본이 아니게 됨
+- 고정 구역에 재할당 — 맞바꿈 · 겹침 · 막기 (§16.23 ZP-69 · 기기 미확인) — 12절의 「막기」가 기본이 아니게 됨
   - 설정 `[pinning] on_occupied = "swap"` (기본) · `"overlap"` · `"block"` · 그 밖의 값 = 설정 오류 (줄 번호) · `[pinning] enabled = false` 면 고정 기록이 없어 세 값 모두 같음
   - `swap`: 고정 구역에 번호 + `⇄` 표시 (잠금 대신) · 그 구역 키 · 커서 `return` = 배치 → 옮기는 창은 그 구역 · 그 구역의 고정 창은 옮기는 창이 있던 자리 (다른 모니터면 그 모니터) · 두 창 고정 기록 갱신 · 경고음 없음
     - 옮기는 창이 다른 고정 구역에 있던 창이면 두 구역을 그대로 맞바꿈
@@ -456,9 +454,9 @@ grid = ["123",
   - `swap` · `overlap` 에서 구역 `tab` · 즐겨찾기 순환 = 빈 구역 먼저 · 고정 구역은 그 뒤 (12절의 「제외」 대신) · 구역 키 · 화살표는 고정 구역에 바로 감
   - 다중 매핑: 묶음의 각 창도 같은 규칙 · 묶음 안에서 방금 놓은 창과는 맞바꾸지 않음 (「이미 채운 구역」)
   - CLI `zonepad pin mode swap|overlap|block|status` — 응답 `on_occupied: <값> (config|cli)` · 앱 재시작 시 설정값 복귀 · 고정 꺼짐이면 「효과 없음」 한 줄 추가
-  - 설정 창 (§24) 항목은 설정 창 구현 (Task 11) 때 추가
+  - 설정 창 Window modes 탭 「Placing onto a pinned zone」
 
-- 전체 화면 앱이 떠 있는 모니터로 매핑 (§16.22 ZP-59, 구현 Task 3h · 설치 전 · 기기 미확인) — 창이 전체 화면 뒤로 넘어가지 않음
+- 전체 화면 앱이 떠 있는 모니터로 매핑 (§16.22 ZP-59 · 기기 미확인) — 창이 전체 화면 뒤로 넘어가지 않음
   - 대상 모니터에 전체 화면 앱이 떠 있으면 그 앱이 전체 화면에서 튕겨져 나옴 → 매핑한 창이 그 모니터 구역에 보이게 배치되고 focus 받음 · 튕겨 나온 앱은 macOS 가 놓는 자리 그대로
   - 3초 안에 전체 화면이 안 끝나거나 전체 화면인지 확실하지 않으면 창을 옮기지 않음 · 경고음 (안 보이는 곳으로 보내지 않음)
   - 와일드카드 (9절): 전체 화면 앱이 떠 있는 모니터는 빈 모니터로 고르지 않음
@@ -470,7 +468,7 @@ grid = ["123",
   - `refuse`: 창은 제자리 · 대상 모니터 쪽으로 최대 24 pt 밀렸다 돌아오는 짧은 animation (`[animation] mode = "none"` · 「동작 줄이기」면 생략) + 경고음 · 전체 화면 앱은 그대로 · 다중 매핑에서는 그 창이 덱 맨 위에 남아 다른 모니터로 다시 고름 (덱의 마지막 창은 예외 — 세션이 이미 끝나 창만 제자리) · CLI 응답 `target monitor N is showing a full-screen app (target_fullscreen = refuse)` (exit code 1)
   - 진단 (`placement_trace`): `target-fullscreen` 줄 — 모니터 번호 · display id · 전체 화면 앱 pid · 결과 (`exited` · `timeout` · `ambiguous` · `none` · `refused`) · 해제 실패 · 판정 애매 = `code=ZE307` · 창 제목 없음
 
-- Chromium 계열 (ego lite · Brave · Chrome) 배치 수정 (§16.21 ZP-58, 구현 Task 3g · 설치 전) — 모든 앱 같은 경로
+- Chromium 계열 (ego lite · Brave · Chrome) 배치 수정 (§16.21 ZP-58) — 모든 앱 같은 경로
   - `AXEnhancedUserInterface` 가 켜진 앱 = 배치 · 확인 동안만 끄고 끝나면 (실패 · 종료 포함) 다시 켬 · 꺼져 있거나 없는 앱은 안 건드림
   - 다른 모니터로 가는 배치 = 위치 → 크기 → 위치 순서 · 같은 모니터 = 크기 → 위치 → 크기 (지금 그대로)
   - 배치 0.15 · 0.4 · 0.8 초 뒤 frame 확인 → 2 px 넘게 어긋나면 다시 적용 · 최대 3회 · 끝까지 어긋나면 그대로 둠 (경고음 없음) · ghost · live animation 끝의 적용도 같은 경로
@@ -479,7 +477,7 @@ grid = ["123",
   - 배치 진단 기록 (`placement_trace`) 의 0.2 · 0.5 · 1.0 초 읽기 → 위 확인 읽기로 대체 · `capture` / `capture-failed` (포착 결과 · 실패 이유) · `enhancedUI` · 요청 단계마다 읽은 frame (`step`) · `correct` · `settled` / `gave-up` 줄 추가
   - `zonepad debug window` = focus 된 창의 앱 이름 · pid · AXFocusedWindow / AXMainWindow 유무 · 표준 창 수 · 크기 · 위치 settable · `AXEnhancedUserInterface` · frame · 포착 경로 출력 · 창 제목 없음
 
-- 실제 Mission Control 위의 창 선택 (§20.2 ZP-57 단계 A, 구현 Task 5c · 설치 전 · 기기 미확인) — 창 선택 화면 (11.1절) · 다중 매핑 창 화면 (11.2절) 이 zonepad 카드 격자 대신 macOS Mission Control 을 그대로 열고 label 만 얹음
+- 실제 Mission Control 위의 창 선택 (§20.2 ZP-57 단계 A · 기기 미확인) — 창 선택 화면 (11.1절) · 다중 매핑 창 화면 (11.2절) 이 zonepad 카드 격자 대신 macOS Mission Control 을 그대로 열고 label 만 얹음
   - ``alt+` `` · 모니터 번호 화면 `g` → Mission Control 열림 → 썸네일이 자리 잡으면 (최대 0.6초) 썸네일 가운데에 label (`12345qwertasdfgzxcvb`, 모니터 → 위 → 아래 → 왼쪽 → 오른쪽 순서) · 배경은 어둡게 하지 않음
   - label 키 = 그 썸네일 누르기 (macOS 가 그 창을 앞으로 가져오고 Mission Control 을 닫음) → 그 창을 대상으로 모니터 번호 화면 · 누르기가 거절되면 zonepad 가 Mission Control 을 닫고 그 창을 앞으로
   - 다중: label 키 = 고르기 (썸네일 테두리 + 오른쪽 위 순서 번호) · `space` (별칭 `return`) = 선택 끝 → Mission Control 닫고 모니터 번호 화면 · 창 목록과 짝을 못 찾은 썸네일 = 흐린 label · 누르면 경고음 (제목이 없고 같은 모니터에 같은 비율 창이 여럿이면 좌우 · 상하 위치 순위가 둘 다 맞을 때만 짝)
@@ -490,7 +488,7 @@ grid = ["123",
   - 권한: 손쉬운 사용만 (화면 기록 불필요)
   - 진단: `zonepad debug mc-dump` 요약에 `bridge thumbnails (mc.windows): N` 과 썸네일마다 크기 · 제목 길이 · 짝 찾은 규칙 (`title` · `order-aspect` · `none`) 한 줄 · 창 제목 글자는 기록 안 함
 
-- 커스텀 분할 편집기 (§16.17 ZP-46, 구현 Task 8 · 설치 전 · 기기 화면 미확인) — 설정 파일을 열지 않고 키보드만으로 분할을 만들어 칸에 저장
+- 커스텀 분할 편집기 (§16.17 ZP-46 · 기기 화면 미확인) — 설정 파일을 열지 않고 키보드만으로 분할을 만들어 칸에 저장
   - 여는 길: 프리셋 화면 `t` (별칭 `=`) · menu 「분할 편집…」 · CLI `zonepad preset edit <키>`
   - 라이선스 검사 없음 (무료 빌드, 21절) — 체험 종료 차단 없음
   - menu · CLI = focus 된 창의 모니터 (창 없으면 모니터 1) 위에 열림 · zonepad 세션이 화면에 떠 있으면 열리지 않음
@@ -504,7 +502,7 @@ grid = ["123",
   - `config.toml` 의 `[presets.<키>]` 가 같은 칸을 정하면 `config.toml` 우선 → 그 칸 편집 거절 (세션 = 경고음 · CLI = 오류 문구) · 앱 시작 · 다시 읽기 때 `layouts.toml` 의 가려진 칸은 경고
   - `layouts.toml` 이 깨져 있으면 무시하고 `config.toml` 만으로 동작 (경고 한 줄) · 두 파일 모두 바뀌면 자동으로 다시 읽음
   - 다중 매핑 도중에는 열리지 않음 (경고음) · 무입력 60초 = 종료
-- 모니터 순서 편집기 (§16.18 ZP-47, 구현 Task 8 · 설치 전 · 기기 화면 미확인) — 모니터 번호를 원하는 순서로
+- 모니터 순서 편집기 (§16.18 ZP-47 · 기기 화면 미확인) — 모니터 번호를 원하는 순서로
   - 여는 길: 모니터 번호 화면 `r` (별칭 `o`) · menu 「모니터 순서…」 · CLI `zonepad monitors order <번호…>` · `zonepad monitors order reset`
   - 편집 화면: 모든 모니터에 지금 번호 · 새 1번이 될 모니터의 지금 번호부터 차례로 누르기 → 누른 모니터에 새 번호 원 · 마지막 모니터까지 누르면 자동 저장
   - `space` (별칭 `return`) = 일부만 눌러도 저장 (누른 모니터가 앞 · 나머지는 이전 순서로 뒤, 하나도 안 눌렀으면 경고음) · `z` (별칭 `delete`) = 마지막 누름 되돌리기 · `c` = 기본 순서로 복귀 (저장) · `esc` = 저장 안 하고 모니터 번호 화면으로 (menu 로 열었으면 종료)
@@ -517,13 +515,13 @@ grid = ["123",
     - 거절 문구 (CLI): `[monitors] order is set in config.toml, which wins over the editor; remove it (or set order = "custom") to use monitors order` · 세션 = 경고음 · menu = 아무 화면도 안 열림
   - `zonepad list monitors`: 첫 줄 `monitors  order: <left-to-right · custom (layouts.toml) · left-to-right (config.toml) · top-to-bottom (config.toml) · uuids (config.toml)>` · 줄마다 `번호  이름  UUID  …` · JSON 에 `name`
   - 다중 매핑 도중에는 열리지 않음 (경고음) · 무입력 60초 = 종료
-- 왼손 키 (§20.1 ZP-56, 구현 Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음
+- 왼손 키 (§20.1 ZP-56) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음
   - `space` = 세션 안 확정 (`return` 과 같음) — 모니터 커서 · 프리셋 커서 · 구역 커서 · 즐겨찾기 순환 · 다중 선택 끝 · 세션 밖 `space` 는 그대로 입력
-  - focus 키 `h j k l` (§20.3 ZP-100 · 예정 · Task 11d — 설치본 `a10b67b` 은 세션 `a s w d` (별칭 `h j k l`) · 전역 `alt+a s w d` 기본) — 왼손 원칙의 예외 (사용자 지시)
-  - 세션 안 방향 focus: 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · `a s w d` 는 별칭
+  - focus 키 `h j k l` (§20.3 ZP-100 · 이전 판 기본 = 세션 `a s w d` · 전역 `alt+a s w d`) — 왼손 원칙의 예외 (사용자 지시)
+  - 세션 안 방향 focus: 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · `a s w d` 는 별칭 (사용자가 적은 키와 겹치면 그 방향 별칭만 꺼짐, 14.1)
   - 평소 방향 focus 기본값: `alt+h` `alt+j` `alt+k` `alt+l` · 별칭 없음 (설정 파일 `[focus]` 표를 직접 적었으면 그 값 유지 · 예전 `alt+a s w d` 도 그대로)
   - 주의: `alt+h` · `alt+j` · `alt+k` · `alt+l` 은 macOS 특수 문자 (˙ · ∆ · ˚ · ¬) 자리 → 켜 두면 그 문자 입력 불가 (`å ß ∑ ∂` 는 다시 입력됨) · 설정 창 Keys 탭에서 그 칸 `x` 로 끄거나 `[focus]` 표에서 바꿈 · `zonepad doctor` 충돌 목록 아래 경고 한 줄
-  - 다중 매핑 `g` 그대로 · 모니터 순서 편집 `r` (별칭 `o`) · 분할 편집기 `t` (별칭 `=`) — 두 편집기는 Task 8 에서 구현 (위 항목, 설치 전)
+  - 다중 매핑 `g` 그대로 · 모니터 순서 편집 `r` (별칭 `o`) · 분할 편집기 `t` (별칭 `=`) — 두 편집기는 위 항목
   - 키 표 요약
 
     | 화면 | 동작 | 왼손 키 (기본) | 별칭 |
@@ -543,14 +541,14 @@ grid = ["123",
     | 모든 화면 | 한 단계 뒤로 | `esc` | `delete` |
 
   - 설정 `[keys]`: `confirm = "space"` · `multi = "g"` · `order = "r"` · `split_editor = "t"` · `session_focus = ["h", "j", "k", "l"]` (§20.3) · `notice = "b"` (모니터 번호 화면에서 떠 있는 알림에 답하기, 22절 · 적지 않았는데 다른 설정이 이미 `b` 를 쓰면 알림 키만 꺼지고 경고) · 같은 화면 안 두 동작에 같은 키 = 설정 오류 (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음 (둘 다 적으면 `[keys]` 우선 + 경고)
-- 무료 · 라이선스 없음 (§26 ZP-66, 구현 Task 6c · 설치 전 · 기기 미확인) — 결제 중단 (2026-12-03) · 자세히 21절
+- 무료 · 라이선스 없음 (§26 ZP-66 · 기기 미확인) — 결제 중단 (2026-12-03) · 자세히 21절
   - 체험 · 라이선스 키 · 기기 수 제한 · 체험 종료 차단 없음 · 모든 기능 제한 없음
   - menu 「라이선스…」 · 「이 Mac 해제」 · 「기기 관리…」 · 라이선스 상태 줄 없음
   - `zonepad doctor` 마지막 줄 `license: not required (free build)` · `zonepad license …` 도 같은 줄 · 종료 코드 0
   - `~/Library/Application Support/Zonepad/license.json` 을 읽지도 쓰지도 않음 · 이전 개발판이 만든 파일은 그대로 남음 (지워도 됨)
-- 전체 화면 해제 뒤 배치 보정: Space 전환 대기 · 배치 뒤 다시 읽어 보정 (최대 2회) · 앱 최소 크기 대응 (배치 진단 기록 결과로 확정)
+- 전체 화면 해제 뒤 배치 보정 (예정 · §16.19 ZP-48 — 설치본에는 진단 기록만): Space 전환 대기 · 배치 뒤 다시 읽어 보정 (최대 2회) · 앱 최소 크기 대응 (배치 진단 기록 결과로 확정)
 
-## 21. 무료 · 후원 (예정, 설치본에 없음 — 구현 Task 6c · 설치 전)
+## 21. 무료 · 후원
 
 - zonepad 는 무료 · 모든 기능 제한 없음 · 라이선스 키 · 체험 기간 없음
 - 후원은 선택 — 마우스로 손을 뻗을 일을 덜어 줬다면 커피 한 잔 정도
@@ -561,7 +559,7 @@ grid = ["123",
 - 현재 후원 주소 미정 (계정 개설 대기) — 그동안 menu 「후원…」 숨김 · `zonepad support` 응답 `support link not set` (종료 코드 1)
 - 앱 안 팝업 · 실행 횟수 기반 안내 없음
 
-## 22. 문제가 생겼을 때 — 오류 코드 · 보고서 (예정, 설치본에 없음 — 구현 Task 9 · 설치 전)
+## 22. 문제가 생겼을 때 — 오류 코드 · 보고서
 
 - 오류 코드 `ZE` + 3자리 (spec §21.1) — 첫 자리 = 영역: 1 권한 · 2 입력 · 3 배치 · 4 설정 · 5 overlay · 모니터 · 6 라이선스 · 7 CLI · 9 비정상 종료 · 내부
   - CLI 실패는 코드가 있든 없든 전부 stderr — 첫 줄 `zonepad: ZE701 app is not running (socket …)` 또는 `zonepad: <내용>` · 성공만 stdout (이전 판은 실패 문구도 stdout) · 종료 코드는 그대로 (0 성공 · 1 실패 · 2 앱 실행 중 아님 · 3 · 64 사용법)
@@ -584,7 +582,7 @@ grid = ["123",
 - issue 올리기: `docs/BUG_REPORTING.md` (검색 → 보고서 → 내용 확인 → 「버그 보고」 양식 · 제목 `[ZE301] …` / `[no-code] …`)
   - issue 를 받을 공개 저장소는 미정 (spec §21.6) — 그동안 menu 「버그 보고…」 는 zip 과 이 가이드만 엶 · `[report] issues_repo = "owner/name"` 를 넣으면 양식 화면을 build · macOS · 오류 코드가 채워진 채 엶
 
-## 23. 창 모드 — 일반 · 마그넷 · 고정 (예정, 설치본에 없음 — 구현 Task 10 · 10b · 설치 전)
+## 23. 창 모드 — 일반 · 마그넷 · 고정
 
 - 대상: zonepad 로 배치한 창만 · 배치한 적 없는 창은 어느 모드에서도 마우스로 자유
 - 모드는 앱 전체에 하나 · 모든 모니터가 같은 모드 · 기본 `normal` (모니터별 모드는 v1.1 에서 없앰 — spec §23.6)
@@ -600,11 +598,11 @@ grid = ["123",
   - 모니터 위치 · 해상도를 바꾸면 기억한 자리도 그 모니터를 따라 이동 · 분리한 모니터의 기억은 삭제
   - 재시작 몇 초 뒤 이미 닫힌 창의 기억만 정리
   - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
-  - 놓은 뒤 창의 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (예정 · Task 10c, §23.7 ZP-101 · 설치본 `a10b67b` = 놓는 순간 확인)
-  - 앱이 스스로 바꾼 frame 도 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (예정 · Task 10c · 설치본 `a10b67b` = 1 초 안에 되돌림) · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305` (예정: 한 묶음 = 1번)
-  - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101, 예정 · Task 10c · 설치본 `a10b67b` 은 타일 도중 여러 번 되돌리며 버벅임): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
-  - 마그넷 모드도 같음: 놓은 뒤 창이 자리를 잡으면 구역에 한 번 붙임 (예정 · Task 10c)
-  - 진단 (예정 · Task 10c): 설정 창 Advanced 「Log level」 = debug → 문제를 다시 재현 → menu 「버그 보고…」 → 보고서의 `zonepad.log` 에 `trace=lock event=change|echo|burst-end|restore|ze305|reconfigure-hold|reconfigure-end` 줄 (pid · 앱 이름 · frame 숫자 · 창 제목 없음)
+  - 놓은 뒤 창의 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (§23.7 ZP-101 · 이전 판 = 놓는 순간 확인)
+  - 앱이 스스로 바꾼 frame 도 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (이전 판 = 1 초 안에 되돌림) · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305` (한 묶음 = 1번)
+  - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101 · 이전 판은 타일 도중 여러 번 되돌리며 버벅임 · 기기 미확인): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
+  - 마그넷 모드도 같음: 놓은 뒤 창이 자리를 잡으면 구역에 한 번 붙임
+  - 진단: 설정 창 Advanced 「Log level」 = debug → 문제를 다시 재현 → menu 「버그 보고…」 → 보고서의 `zonepad.log` 에 `trace=lock event=change|echo|burst-end|restore|ze305|reconfigure-hold|reconfigure-end` 줄 (pid · 앱 이름 · frame 숫자 · 창 제목 없음)
     - 끝나면 「Log level」 을 info 로 되돌림 (debug 는 log 가 많음)
     - 부록 — 설정 파일로 켜기: `config.toml` 의 `[debug] log_level = "debug"`
   - 키보드로 다시 배치 · 맞바꿈 (12절 `swap`) = 새 자리를 기억

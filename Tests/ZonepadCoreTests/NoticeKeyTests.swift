@@ -76,6 +76,8 @@ final class NoticeKeyConfigTests: XCTestCase {
         for (text, clash) in [("[keys]\nnotice = \"g\"\n", "multi-mapping"),
                               ("[keys]\nnotice = \"f\"\n", "window hints"),
                               ("[keys]\nnotice = \"1\"\n", "monitor numbers"),
+                              // a written session_focus key is not an alias: it never steps aside (Task 11d re-review R2)
+                              ("[keys]\nnotice = \"h\"\nsession_focus = [\"h\", \"j\", \"k\", \"l\"]\n", "focus west"),
                               ("[keys]\nnotice = \"b\"\norder = \"b\"\n", "the order editor")] {
             do {
                 _ = try ConfigurationLoader.parse(text)
