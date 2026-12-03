@@ -5,62 +5,78 @@ import ZonepadCore
 public struct Notice: Equatable {
     public var title: String
     public var message: String
-    /// return; `onChoice(true)`.
+    /// `onChoice(true)`.
     public var primary: String
-    /// esc (or closing the panel); `onChoice(false)`.
+    /// `onChoice(false)`; closing the panel counts as this one.
     public var secondary: String
     public init(title: String, message: String, primary: String, secondary: String) {
         self.title = title; self.message = message; self.primary = primary; self.secondary = secondary
     }
 }
 
+/// One notice on screen, as `show` returned it.
+public struct NoticeID: Hashable, Sendable {
+    let raw: Int
+}
+
 /// Shows a notice and returns at once; the choice arrives later on main. Never a modal run loop: while a notice is
 /// on screen, the CLI socket, `zonepad doctor`, the event tap and key sessions keep working (DIRECTIVES §2 — the
 /// app never waits on a click). Task 9 fix round 1: the ZE901 `NSAlert.runModal` blocked main until clicked.
 public protocol NoticePresenting: AnyObject {
-    func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void)
-    /// Takes every open notice off screen (its pending choice arrives as `false`).
-    func dismissAll()
+    @discardableResult func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) -> NoticeID
+    /// Takes that notice off screen (its pending choice arrives as `false`); nothing if it was answered already.
+    func dismiss(_ id: NoticeID)
 }
 
-/// The app's presenter: a floating, non-activating panel (the frontmost app stays active) that still takes the
-/// keyboard — return = primary, esc = secondary, no mouse needed.
+/// The app's presenter: a floating, non-activating panel that never takes the keyboard (spec §27.2, Task 9 fix
+/// round 3 / review M7: a Return typed into another app must not answer it). Answered with the mouse, from the menu,
+/// or from a key session (`[keys] notice` on the monitor numbers → return / esc, `AbnormalExitNotice.answer`).
 public final class PanelNoticePresenter: NoticePresenting {
     /// Panels on screen (kept alive until answered).
-    private var open: [NSPanel] = []
+    private(set) var open: [NoticeID: NSPanel] = [:]
+    private var nextID = 0
+    /// Tests leave the panels off screen.
+    var ordersFront = true
 
     public init() {}
 
-    public func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) {
+    @discardableResult
+    public func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) -> NoticeID {
+        nextID += 1
+        let id = NoticeID(raw: nextID)
         var panelRef: NSPanel?
         let panel = Self.makePanel(notice) { [weak self] choice in
             guard let p = panelRef else { return }
             panelRef = nil  // answered once; closing after the answer reports nothing more
-            self?.open.removeAll { $0 === p }
             p.orderOut(nil)
+            self?.open[id] = nil
+            // review M2: this runs inside the panel's own button action / windowWillClose — the panel and its button
+            // target live one more main-queue turn instead of being released under their own call
+            DispatchQueue.main.async { withExtendedLifetime(p) {} }
             onChoice(choice)
         }
         panelRef = panel
-        open.append(panel)
-        panel.center()
-        panel.orderFrontRegardless()
-        panel.makeKey()
+        open[id] = panel
+        if ordersFront {
+            panel.center()
+            panel.orderFrontRegardless()  // shown, never made key (no makeKey; see NoticePanel)
+        }
+        return id
     }
 
-    public func dismissAll() {
-        for p in open { p.close() }  // windowWillClose → secondary → removed by the choice handler
-        open.removeAll()
+    public func dismiss(_ id: NoticeID) {
+        open[id]?.close()  // windowWillClose → secondary → removed by the choice handler (release deferred, M2)
     }
 
-    /// The panel with its two buttons wired to `onChoice` (tests read its style and key equivalents).
+    /// The panel with its two buttons wired to `onChoice` (tests read its style and buttons).
     static func makePanel(_ notice: Notice, onChoice: @escaping (Bool) -> Void) -> NSPanel {
-        let panel = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 150),
-                                 styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: true)
+        let panel = NoticePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 150),
+                                styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.title = "zonepad"
         panel.level = .floating
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = false
+        panel.becomesKeyOnlyIfNeeded = true  // a click on a button answers without taking the keyboard
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let target = ChoiceTarget(onChoice)
         panel.choiceTarget = target
@@ -69,10 +85,9 @@ public final class PanelNoticePresenter: NoticePresenting {
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         let message = NSTextField(wrappingLabelWithString: notice.message)
         message.preferredMaxLayoutWidth = 400
+        // no key equivalents: the panel is never key, and a default button must not look like it takes return
         let primary = NSButton(title: notice.primary, target: target, action: #selector(ChoiceTarget.primary))
-        primary.keyEquivalent = "\r"
         let secondary = NSButton(title: notice.secondary, target: target, action: #selector(ChoiceTarget.secondary))
-        secondary.keyEquivalent = "\u{1b}"
         let buttons = NSStackView(views: [secondary, primary])
         buttons.orientation = .horizontal
         let stack = NSStackView(views: [title, message, buttons])
@@ -96,15 +111,15 @@ public final class PanelNoticePresenter: NoticePresenting {
     }
 }
 
-/// A non-activating panel that can still become key (the keyboard reaches its buttons).
-private final class KeyablePanel: NSPanel {
+/// A non-activating panel that never becomes key or main: the frontmost app keeps its keyboard (spec §27.2).
+final class NoticePanel: NSPanel {
     var choiceTarget: ChoiceTarget?
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
 /// Button actions → one answer (the first wins).
-private final class ChoiceTarget: NSObject, NSWindowDelegate {
+final class ChoiceTarget: NSObject, NSWindowDelegate {
     private var onChoice: ((Bool) -> Void)?
     init(_ onChoice: @escaping (Bool) -> Void) { self.onChoice = onChoice }
     private func answer(_ choice: Bool) {
@@ -117,40 +132,55 @@ private final class ChoiceTarget: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { answer(false) }
 }
 
-/// Spec §21.3 ZP-72: after a launch that found the previous run ended abnormally — one notice (non-modal) and, until it
-/// is answered, the menu item 「지난번 비정상 종료 — 보고서 만들기…」. 「보고서 만들기」 (return) or the menu item = the
-/// same report as 「버그 보고…」 / `zonepad report`; 「닫기」 (esc) = not asked again this run. Main thread.
+/// Spec §21.3 ZP-72: after a launch that found the previous run ended abnormally — one notice (non-modal, never key)
+/// and, until it is answered, the menu item 「지난번 비정상 종료 — 보고서 만들기…」. 「보고서 만들기」 (button, the menu
+/// item, or `[keys] notice` then return) = the same report as 「버그 보고…」 / `zonepad report`; 「닫기」 (button, title-bar
+/// close, or `[keys] notice` then esc) = not asked again this run. Main thread.
 public final class AbnormalExitNotice {
     private let presenter: NoticePresenting
     private let makeReport: () -> Void
-    /// Shown and not answered yet (the menu item is listed while true).
-    public private(set) var pending = false
+    /// Name of `[keys] notice`, for the notice's text; nil = the key is off (menu and mouse only).
+    private let keyName: String?
+    private var shown: NoticeID?
+    /// Shown and not answered yet (the menu item is listed and `[keys] notice` answers while true).
+    public private(set) var pending = false {
+        didSet { if pending != oldValue { onPendingChange?(pending) } }
+    }
+    /// Main thread: `pending` changed (the app copies it to the key session's context).
+    public var onPendingChange: ((Bool) -> Void)?
 
-    public init(presenter: NoticePresenting, makeReport: @escaping () -> Void) {
-        self.presenter = presenter; self.makeReport = makeReport
+    public init(presenter: NoticePresenting, keyName: String? = "b", makeReport: @escaping () -> Void) {
+        self.presenter = presenter; self.keyName = keyName; self.makeReport = makeReport
     }
 
-    public static func notice(for previous: PreviousRun) -> Notice {
-        Notice(title: "지난번 zonepad 가 비정상 종료됐습니다 (\(ErrorCode.ze901.rawValue))",
-               message: previous.doctorLine + "\n보고서 (zip) 는 이 Mac 에만 만들어지고 자동으로 보내지지 않음 · return = 보고서 만들기 · esc = 닫기",
-               primary: "보고서 만들기", secondary: "닫기")
+    public static func notice(for previous: PreviousRun, keyName: String? = "b") -> Notice {
+        let keyboard = keyName.map { "\n키보드: prefix → 모니터 번호 화면에서 \($0) → return = 보고서 만들기 · esc = 닫기 (메뉴 막대에도 항목)" }
+            ?? "\n메뉴 막대 「지난번 비정상 종료 — 보고서 만들기…」 로도 답할 수 있음"
+        return Notice(title: "지난번 zonepad 가 비정상 종료됐습니다 (\(ErrorCode.ze901.rawValue))",
+                      message: previous.doctorLine + "\n보고서 (zip) 는 이 Mac 에만 만들어지고 자동으로 보내지지 않음" + keyboard,
+                      primary: "보고서 만들기", secondary: "닫기")
     }
 
     /// Returns at once; nothing for a clean exit.
     public func present(_ previous: PreviousRun) {
         guard case .abnormal = previous else { return }
         pending = true
-        presenter.show(Self.notice(for: previous)) { [weak self] wantsReport in
-            guard let self, self.pending else { return }  // already handled (menu item)
-            self.pending = false
-            if wantsReport { self.makeReport() }
+        shown = presenter.show(Self.notice(for: previous, keyName: keyName)) { [weak self] wantsReport in
+            self?.handle(wantsReport, dismiss: false)
         }
     }
 
     /// The menu item: the report, and the notice counts as answered.
-    public func reportFromMenu() {
+    public func reportFromMenu() { answer(true) }
+
+    /// A key session's answer (`[keys] notice`, then return = true / esc = false); the panel goes away.
+    public func answer(_ wantsReport: Bool) { handle(wantsReport, dismiss: true) }
+
+    private func handle(_ wantsReport: Bool, dismiss: Bool) {
+        guard pending else { return }  // already handled (the panel, the menu or a key session)
         pending = false
-        presenter.dismissAll()
-        makeReport()
+        if dismiss, let id = shown { presenter.dismiss(id) }  // its late `false` finds nothing pending
+        shown = nil
+        if wantsReport { makeReport() }
     }
 }

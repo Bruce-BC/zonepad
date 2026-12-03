@@ -10,9 +10,12 @@ final class AbnormalExitNoticeTests: XCTestCase {
     final class HeldPresenter: NoticePresenting {
         var shown: [Notice] = []
         var choices: [(Bool) -> Void] = []
-        var dismissed = 0
-        func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) { shown.append(notice); choices.append(onChoice) }
-        func dismissAll() { dismissed += 1 }
+        var dismissed: [NoticeID] = []
+        func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) -> NoticeID {
+            shown.append(notice); choices.append(onChoice)
+            return NoticeID(raw: shown.count)
+        }
+        func dismiss(_ id: NoticeID) { dismissed.append(id) }
     }
 
     let abnormal = PreviousRun.abnormal(startedAt: Date(timeIntervalSince1970: 1_800_000_000), build: "aaa", crashReports: [])
@@ -63,7 +66,7 @@ final class AbnormalExitNoticeTests: XCTestCase {
         XCTAssertTrue(other.pending)
         other.reportFromMenu()
         XCTAssertEqual(reports, 1)
-        XCTAssertEqual(presenter.dismissed, 1, "the panel goes away when the menu handled it")
+        XCTAssertEqual(presenter.dismissed, [NoticeID(raw: 2)], "that panel goes away when the menu handled it")
         XCTAssertFalse(other.pending)
         presenter.choices[1](true)  // the panel's late answer after the menu handled it: no second report
         XCTAssertEqual(reports, 1)
@@ -80,15 +83,93 @@ final class AbnormalExitNoticeTests: XCTestCase {
         XCTAssertEqual(titles(true).first, MenuBarController.abnormalExitMenuTitle)
     }
 
-    /// The app's presenter is a non-modal, non-activating panel: return = the primary choice, esc = the secondary.
-    func testPanelPresenterIsNonModalWithKeyboardChoices() {
+    /// Fix round 3 (review M7, spec §27.2): the panel is non-modal, non-activating and never takes the keyboard — no
+    /// key window, no default button — so a Return typed into another app cannot answer it.
+    func testPanelPresenterNeverTakesTheKeyboard() {
         let notice = Notice(title: "t", message: "m", primary: "보고서 만들기", secondary: "닫기")
         let panel = PanelNoticePresenter.makePanel(notice, onChoice: { _ in })
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-        XCTAssertTrue(panel.canBecomeKey, "keyboard reachable without the mouse")
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+        XCTAssertTrue(panel.becomesKeyOnlyIfNeeded)
         let buttons = panel.contentView.map(allButtons) ?? []
-        XCTAssertEqual(buttons.first { $0.title == "보고서 만들기" }?.keyEquivalent, "\r")
-        XCTAssertEqual(buttons.first { $0.title == "닫기" }?.keyEquivalent, "\u{1b}")
+        XCTAssertEqual(buttons.map(\.title).sorted(), ["닫기", "보고서 만들기"])
+        XCTAssertTrue(buttons.allSatisfy { $0.keyEquivalent.isEmpty }, "no default-button key grab")
+        // shown on screen: still not key
+        let presenter = PanelNoticePresenter()
+        let id = presenter.show(notice) { _ in }
+        let shown = try? XCTUnwrap(presenter.open[id])
+        XCTAssertEqual(shown?.isVisible, true)
+        XCTAssertEqual(shown?.isKeyWindow, false)
+        presenter.dismiss(id)
+        XCTAssertNil(presenter.open[id])
+    }
+
+    /// Fix round 3 (M7): the keyboard answer from a key session (`[keys] notice` then return / esc) and the menu
+    /// handle the notice once; the pending flag the key session reads follows it.
+    func testKeySessionAnswerAndPendingChanges() {
+        let presenter = HeldPresenter()
+        var reports = 0, changes: [Bool] = []
+        let notice = AbnormalExitNotice(presenter: presenter, keyName: "z", makeReport: { reports += 1 })
+        notice.onPendingChange = { changes.append($0) }
+        notice.present(abnormal)
+        XCTAssertTrue(presenter.shown[0].message.contains("모니터 번호 화면에서 z"), presenter.shown[0].message)
+        XCTAssertFalse(presenter.shown[0].message.contains("return = 보고서 만들기 · esc = 닫기\n"), "no claim the panel takes return")
+        notice.answer(true)
+        XCTAssertEqual(reports, 1)
+        XCTAssertEqual(presenter.dismissed, [NoticeID(raw: 1)])
+        XCTAssertEqual(changes, [true, false])
+        presenter.choices[0](false)  // the dismissed panel's late close
+        notice.answer(true)
+        XCTAssertEqual(reports, 1)
+
+        let closed = AbnormalExitNotice(presenter: presenter, keyName: nil, makeReport: { reports += 1 })
+        closed.present(abnormal)
+        XCTAssertFalse(presenter.shown[1].message.contains("모니터 번호 화면에서"), "key off: menu only")
+        XCTAssertTrue(presenter.shown[1].message.contains("메뉴 막대"))
+        closed.answer(false)  // esc = 닫기
+        XCTAssertFalse(closed.pending)
+        XCTAssertEqual(reports, 1)
+    }
+
+    /// Fix round 3 (review M2): the panel and its button target are released one main-queue turn after the answer,
+    /// never inside their own action — for return (primary), esc (secondary), title-bar close and the menu / key
+    /// session (dismiss).
+    func testAnsweringReleasesThePanelAfterTheActionNotInsideIt() {
+        enum Path: String, CaseIterable { case primary, secondary, close, dismiss }
+        for path in Path.allCases {
+            let presenter = PanelNoticePresenter()
+            presenter.ordersFront = false
+            weak var weakPanel: NSPanel?
+            weak var weakTarget: ChoiceTarget?
+            var answered: Bool?
+            var aliveInCallback = false
+            autoreleasepool {
+                let id = presenter.show(Notice(title: "t", message: "m", primary: "p", secondary: "s")) { choice in
+                    answered = choice
+                    aliveInCallback = weakPanel != nil && weakTarget != nil
+                }
+                let panel = presenter.open[id] as? NoticePanel
+                weakPanel = panel
+                weakTarget = panel?.choiceTarget
+                let buttons = panel?.contentView.map(allButtons) ?? []
+                switch path {
+                case .primary: buttons.first { $0.title == "p" }?.performClick(nil)
+                case .secondary: buttons.first { $0.title == "s" }?.performClick(nil)
+                case .close: panel?.close()
+                case .dismiss: presenter.dismiss(id)
+                }
+            }
+            XCTAssertEqual(answered, path == .primary, path.rawValue)
+            XCTAssertTrue(aliveInCallback, path.rawValue)
+            XCTAssertNotNil(weakTarget, "\(path): the target outlives its own action")
+            XCTAssertNotNil(weakPanel, "\(path): the panel outlives its own action")
+            let turn = expectation(description: "one main-queue turn")
+            DispatchQueue.main.async { turn.fulfill() }
+            wait(for: [turn], timeout: 2)
+            XCTAssertNil(weakTarget, "\(path): released after the turn")
+            XCTAssertNil(weakPanel, "\(path): released after the turn")
+        }
     }
 
     /// Fix round 2 (review I1 remainder): a license result arrives later from the provider — shown through the
@@ -108,5 +189,43 @@ final class AbnormalExitNoticeTests: XCTestCase {
 
     private func allButtons(_ v: NSView) -> [NSButton] {
         ((v as? NSButton).map { [$0] } ?? []) + v.subviews.flatMap(allButtons)
+    }
+}
+
+/// Fix round 3 (M7): the key session's notice key reaches the app's notice through `SessionController.answerNotice`,
+/// only while the context says a notice is pending; nothing is placed.
+final class NoticeKeySessionTests: XCTestCase {
+    func testNoticeKeyInASessionAnswersThroughTheController() {
+        let r = Rig(); let o = FakeOverlay()
+        var now: Millis = 1_000
+        let s = SessionController(service: r.service, overlay: o, feedback: r.fb, clock: { now }, configuration: .defaults)
+        r.ax.focused = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        var answers: [Bool] = []
+        s.answerNotice = { answers.append($0) }
+        func tap(_ key: PhysicalKey, _ mods: Modifiers = []) {
+            now += 10; s.handle(.keyDown(KeyStroke(key: key, modifiers: mods), at: now))
+            now += 10; s.handle(.keyUp(key, at: now))
+        }
+        // no notice pending: b beeps, the session stays on the numbers
+        tap(.tab, .option); now += 10; s.handle(.modifiers([], at: now))
+        let beeps = r.fb.beeps
+        tap(.b)
+        XCTAssertEqual(r.fb.beeps, beeps + 1)
+        XCTAssertEqual(answers, [])
+        tap(.escape)
+        XCTAssertTrue(s.isIdle)
+
+        s.context.update { $0.noticePending = true }
+        tap(.tab, .option); now += 10; s.handle(.modifiers([], at: now))
+        tap(.b)
+        XCTAssertEqual(o.events.last, .hide, "the numbers go away; the notice panel stays")
+        tap(.returnKey)
+        XCTAssertEqual(answers, [true])
+        XCTAssertTrue(s.isIdle)
+
+        tap(.tab, .option); now += 10; s.handle(.modifiers([], at: now))
+        tap(.b); tap(.escape)
+        XCTAssertEqual(answers, [true, false])
+        XCTAssertTrue(s.isIdle)
     }
 }

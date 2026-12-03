@@ -15,7 +15,7 @@ DEST="$HOME/Applications/Zonepad.app"
 LINK="$HOME/.local/bin/zonepad"
 echo "copy:    $SRC -> $DEST"
 echo "symlink: $LINK -> $DEST/Contents/MacOS/zonepad"
-echo "quit:    a running zonepad first (zonepad quit, then SIGTERM for one in $DEST); exit 1 if it keeps running"
+echo "quit:    a running zonepad first (zonepad quit, then SIGTERM, then SIGKILL for one in $DEST); exit 1 if it keeps running"
 # never replace a real file (another zonepad build, a user script) with the symlink
 if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
   echo "refusing: $LINK exists and is not a symlink; move it away first" >&2; exit 1
@@ -23,7 +23,7 @@ fi
 if [ "$DRY_RUN" = 1 ]; then echo "dry-run: nothing written"; exit 0; fi
 [ -d "$SRC" ] || { echo "missing $SRC; run scripts/build-app.sh first" >&2; exit 1; }
 # a running zonepad is quit the normal way first (spec §21.3: its run marker goes away, no false ZE901 at the next
-# launch); SIGTERM only for one running from $DEST; anything still running = nothing installed, exit 1 (never silent)
+# launch); SIGTERM, then SIGKILL (hung), only for one running from $DEST; anything still running = nothing installed, exit 1 (never silent)
 WAS_RUNNING=0
 if pgrep -x zonepad >/dev/null 2>&1; then
   WAS_RUNNING=1
@@ -36,6 +36,17 @@ if pgrep -x zonepad >/dev/null 2>&1; then
     # shellcheck disable=SC2086
     [ -z "$PIDS" ] || kill -TERM $PIDS 2>/dev/null || true
     for _ in $(seq 1 50); do pgrep -x zonepad >/dev/null 2>&1 || break; sleep 0.1; done
+  fi
+  if pgrep -x zonepad >/dev/null 2>&1; then
+    # review M1: a hung app answers neither quit nor SIGTERM — SIGKILL, only to pids whose executable is inside
+    # $DEST (its run marker stays: the next launch reports ZE901, a real hang)
+    PIDS="$(ps -axo pid=,comm= | awk -v pre="$DEST/Contents/MacOS/" '{ pid=$1; sub(/^[ \t]*[0-9]+[ \t]+/, ""); if (index($0, pre) == 1) print pid }')"
+    if [ -n "$PIDS" ]; then
+      echo "zonepad did not answer quit or SIGTERM; sending SIGKILL to pid(s) $(echo $PIDS) (inside $DEST only)"
+      # shellcheck disable=SC2086
+      kill -KILL $PIDS 2>/dev/null || true
+      for _ in $(seq 1 50); do pgrep -x zonepad >/dev/null 2>&1 || break; sleep 0.1; done
+    fi
   fi
   if pgrep -x zonepad >/dev/null 2>&1; then
     echo "zonepad is still running (pids: $(pgrep -x zonepad | tr '\n' ' ')); nothing was installed" >&2; exit 1

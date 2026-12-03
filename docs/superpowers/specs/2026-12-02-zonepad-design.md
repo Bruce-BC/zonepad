@@ -1710,6 +1710,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 | 모니터 번호 화면 | 창 hint | `f` | `f` | — |
 | 모니터 번호 화면 | 다중 매핑 (§17.8) | `m` | **`g`** | — |
 | 모니터 번호 화면 | 모니터 순서 편집 (§16.18) | `o` | **`r`** | `o` |
+| 모니터 번호 화면 | 떠 있는 알림에 답 (§21.3 · Task 9 검토 M7) | — | **`b`** (`[keys] notice`) | — |
 | 프리셋 화면 | 프리셋 | `1 2 3 q w e a s d` · `z x c` | 그대로 | — |
 | 프리셋 화면 | 최근 분할 | tab | tab | — |
 | 프리셋 화면 | 커서 확정 | return | **`space`** | return |
@@ -1818,9 +1819,10 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 실행 표시 파일 `~/Library/Application Support/Zonepad/running.json` (pid · build commit · 시작 시각) — 시작 때 씀 · 정상 종료 (메뉴 종료 · `zonepad quit` · 로그아웃) 때 지움
 - 다음 시작 때 파일이 남아 있음 = 지난 실행 비정상 종료 → ZE901 기록 · `~/Library/Logs/DiagnosticReports/` 에서 그 시작 시각 뒤의 `zonepad*.ips` · `Zonepad*.ips` 를 찾아 경로만 기록
 - 알림 1회: 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901) — 보고서 만들기」 · 버튼 = §21.4 보고서 · 무시하면 다시 묻지 않음 (다음 비정상 종료 때 다시)
+- 알림은 키보드를 가져가지 않음 (key 창 안 됨 · 기본 버튼 없음 · §27.2) · 키보드로 답하기 = prefix → 모니터 번호 화면에서 `[keys] notice` (기본 `b` — §27.2 제안 `n` 은 §20.1 오른손 키라 왼손 `b`) → `return` · `space` = 보고서 만들기 · `esc` = 닫기 · 답할 알림이 없으면 경고음 · `[keys] notice` 를 직접 적어 같은 화면 키와 겹치면 ConfigError (ZE403) · 적지 않았는데 기본 `b` 가 기존 설정 (prefix 키 · `[keys]` 등) 과 겹치면 알림 키만 꺼짐 + 경고 (기존 설정은 그대로 읽힘) · menu 항목도 그대로 [Task 9 검토 M7]
 - `zonepad doctor` 줄: `last_exit: abnormal 2026-12-02T23:01 (ZE901, crash report: found)` 또는 `last_exit: clean`
 - 앱 안 crash handler (signal 가로채기) 는 넣지 않음 [판정 — signal 안에서 안전하게 할 수 있는 일이 거의 없음 · macOS crash report (.ips) 가 이미 stack 을 남김]
-- SIGTERM 은 정상 종료 경로로 받음 (crash handler 아님): `DispatchSource` signal source → `NSApp.terminate` → 메뉴 종료와 같이 실행 표시 파일을 지움 · 설치 script (`install.sh` · `install-local.sh`) 는 먼저 `zonepad quit` 로 끄고 SIGTERM 은 대비책으로만 — 업데이트 뒤 거짓 ZE901 방지 [Task 9 검토 I2]
+- SIGTERM 은 정상 종료 경로로 받음 (crash handler 아님): `DispatchSource` signal source → `NSApp.terminate` → 메뉴 종료와 같이 실행 표시 파일을 지움 · 설치 script (`install.sh` · `install-local.sh`) 는 먼저 `zonepad quit` 로 끄고 SIGTERM 은 대비책으로만 — 업데이트 뒤 거짓 ZE901 방지 [Task 9 검토 I2] · 둘 다 5초 안에 안 끝나면 (멈춘 앱) 그 app bundle 안 실행 파일의 pid 에만 SIGKILL · 출력에 pid 표시 · 이때는 다음 실행에서 ZE901 (실제 멈춤) [Task 9 검토 M1]
 - 멈춤 감지: event tap thread 가 1 초마다 main thread 응답 확인 · 2 초 넘게 응답 없으면 ZE902 를 tap thread 에서 기록 (main 을 기다리지 않음) · 응답이 돌아오면 멈춘 시간 기록
 - 오동작 (종료 아님 · 예: 배치 어긋남) 은 해당 영역 코드로 log 에 남고, 사용자가 이상하다고 느끼면 §21.4 보고서로 묶음
 

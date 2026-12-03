@@ -180,9 +180,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.onMonitorOrder = { [weak self] in self?.session.openMonitorOrder() }  // §16.18
         menu.donationURL = ZonepadSupportConfig.donationURL  // §26.1 ZP-67: nil = 「후원…」 hidden
         menu.onBugReport = { [weak self] in self?.bugReport(code: nil) }  // §21.4 「버그 보고…」
-        // §21.3: the ZE901 notice is a non-modal panel (return = report, esc = close) plus a menu item until answered
-        let exitNotice = AbnormalExitNotice(presenter: notices, makeReport: { [weak self] in self?.bugReport(code: .ze901) })
+        // §21.3: the ZE901 notice is a non-modal panel that never takes the keyboard, plus a menu item until answered;
+        // the keyboard answer is `[keys] notice` on the monitor numbers, then return (report) / esc (close)
+        let exitNotice = AbnormalExitNotice(presenter: notices, keyName: config.keys.notice?.name,
+                                            makeReport: { [weak self] in self?.bugReport(code: .ze901) })
         abnormalExitNotice = exitNotice
+        exitNotice.onPendingChange = { [weak self] pending in self?.session.context.update { $0.noticePending = pending } }
+        session.answerNotice = { [weak exitNotice] wantsReport in exitNotice?.answer(wantsReport) }
         menu.abnormalExitPending = { [weak exitNotice] in exitNotice?.pending ?? false }
         menu.onAbnormalExitReport = { [weak exitNotice] in exitNotice?.reportFromMenu() }
         commands = makeCommandHandler()

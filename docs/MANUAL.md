@@ -443,7 +443,7 @@ grid = ["123",
     | 순서 편집기 | 되돌리기 · 기본 순서 | `z` · `c` | `delete` · — |
     | 모든 화면 | 한 단계 뒤로 | `esc` | `delete` |
 
-  - 설정 `[keys]`: `confirm = "space"` · `multi = "g"` · `order = "r"` · `split_editor = "t"` · `session_focus = ["a", "s", "w", "d"]` · 같은 화면 안 두 동작에 같은 키 = 설정 오류 (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음 (둘 다 적으면 `[keys]` 우선 + 경고)
+  - 설정 `[keys]`: `confirm = "space"` · `multi = "g"` · `order = "r"` · `split_editor = "t"` · `session_focus = ["a", "s", "w", "d"]` · `notice = "b"` (모니터 번호 화면에서 떠 있는 알림에 답하기, 22절 · 적지 않았는데 다른 설정이 이미 `b` 를 쓰면 알림 키만 꺼지고 경고) · 같은 화면 안 두 동작에 같은 키 = 설정 오류 (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음 (둘 다 적으면 `[keys]` 우선 + 경고)
 - 무료 · 라이선스 없음 (§26 ZP-66, 구현 Task 6c · 설치 전 · 기기 미확인) — 결제 중단 (2026-12-03) · 자세히 21절
   - 체험 · 라이선스 키 · 기기 수 제한 · 체험 종료 차단 없음 · 모든 기능 제한 없음
   - menu 「라이선스…」 · 「이 Mac 해제」 · 「기기 관리…」 · 라이선스 상태 줄 없음
@@ -471,7 +471,7 @@ grid = ["123",
   - 창 제목 · 입력한 키 · 라이선스 키 · 이메일은 기록 안 함 · 홈 폴더는 `~`
   - 1 MB 넘으면 `zonepad.log.1` … `.3` 으로 돌림 (`placement.log` 도 같음)
   - 자세한 기록: `[debug] log_level = "debug"`
-- 비정상 종료 감지: 다음 실행 때 알림 창 1회 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901)」 — 앞의 앱을 가리지 않는 떠 있는 창 · `return` = 보고서 만들기 · `esc` = 닫기 · 닫으면 다시 묻지 않음 (다음 비정상 종료 때 다시)
+- 비정상 종료 감지: 다음 실행 때 알림 창 1회 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901)」 — 앞의 앱을 가리지 않는 떠 있는 창 · 키보드를 가져가지 않음 (다른 앱에서 누른 `return` 이 답이 되지 않음) · 마우스로 버튼 또는 키보드로 prefix → 모니터 번호 화면에서 `b` → `return` (또는 `space`) = 보고서 만들기 · `esc` = 닫기 · 닫으면 다시 묻지 않음 (다음 비정상 종료 때 다시)
   - 알림이 떠 있는 동안에도 단축키 · `zonepad doctor` · CLI 그대로 동작 (클릭을 기다리지 않음)
   - 답하기 전까지 menu 맨 위에 「지난번 비정상 종료 — 보고서 만들기…」
   - `zonepad doctor` 줄 `last_exit: clean` 또는 `last_exit: abnormal 2026-12-02T23:01 (ZE901, crash report: found|none)` — 앱이 꺼진 상태 (`kill -9` 등) 의 crash report 는 macOS 가 crash 때만 남김 (`none` 이 정상)

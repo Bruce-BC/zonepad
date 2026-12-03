@@ -106,6 +106,12 @@ int main(int argc, char **argv) {
     signal(SIGUSR1, normal_quit);
     for (;;) pause();
   }
+  if (argc > 1 && strcmp(argv[1], "hang") == 0) {  /* a hung app: neither quit nor SIGTERM ends it */
+    FILE *f = fopen(pidfile, "w"); fprintf(f, "%d\n", getpid()); fclose(f);
+    f = fopen(marker, "w"); fputs("{}", f); fclose(f);
+    signal(SIGUSR1, SIG_IGN); signal(SIGTERM, SIG_IGN);
+    for (;;) pause();
+  }
   return 0;
 }
 C
@@ -119,6 +125,27 @@ if cc -o "$D7B/Zonepad.app/Contents/MacOS/Zonepad" "$WORK/fakeapp.c" 2>"$WORK/cc
   check "running app quit normally: no marker left" '[ ! -f "$FAKE_ZP_DIR/running.json" ] && ! kill -0 $RUNNING 2>/dev/null'
   check "replaced after the normal quit" '[ "$("$D7B/Zonepad.app/Contents/MacOS/Zonepad")" = NEW ]'
   unset FAKE_ZP_DIR
+
+  # 7c. (Task 9 fix round 3, review M1) a hung app answers neither quit nor SIGTERM: after both time out the
+  # installer sends SIGKILL — only to the pid inside the app bundle (a hung look-alike elsewhere stays) — and says so
+  D7C="$WORK/d7c"; mkdir -p "$D7C/Zonepad.app/Contents/MacOS"
+  cp "$WORK/fakeapp.c" "$WORK/fakeapp7c.c"
+  cc -o "$D7C/Zonepad.app/Contents/MacOS/Zonepad" "$WORK/fakeapp7c.c" 2>/dev/null
+  cp "$D7C/Zonepad.app/Contents/MacOS/Zonepad" "$WORK/Zonepad-elsewhere"
+  export FAKE_ZP_DIR="$WORK/fz7c"; mkdir -p "$FAKE_ZP_DIR" "$WORK/fz7c-other"
+  FAKE_ZP_DIR="$WORK/fz7c-other" "$WORK/Zonepad-elsewhere" hang & OTHER=$!
+  "$D7C/Zonepad.app/Contents/MacOS/Zonepad" hang & RUNNING=$!
+  for _ in $(seq 1 30); do [ -f "$FAKE_ZP_DIR/running.json" ] && break; sleep 0.1; done
+  kill -TERM $RUNNING 2>/dev/null; sleep 0.2
+  check "hung fake app ignores SIGTERM" 'kill -0 $RUNNING 2>/dev/null'
+  "$INSTALL" --url "$URL" --dest "$D7C" --no-open >"$WORK/o7c" 2>&1; rc=$?
+  check "replace of a hung app exits 0" '[ $rc -eq 0 ]'
+  check "hung app gone after SIGKILL" '! kill -0 $RUNNING 2>/dev/null'
+  check "output names the SIGKILL and its pid" 'grep -q "sending SIGKILL to pid(s) $RUNNING" "$WORK/o7c"'
+  check "hung look-alike outside the bundle untouched" 'kill -0 $OTHER 2>/dev/null'
+  check "replaced after SIGKILL" '[ "$("$D7C/Zonepad.app/Contents/MacOS/Zonepad")" = NEW ]'
+  kill -KILL $OTHER $RUNNING 2>/dev/null; wait $OTHER $RUNNING 2>/dev/null  # never hang the test run
+  unset FAKE_ZP_DIR
 else
   fail "cc builds the fake app ($(cat "$WORK/cc.err"))"
 fi
@@ -130,6 +157,9 @@ check "failed replace restores old" '[ $rc -ne 0 ] && [ "$("$D8/Zonepad.app/Cont
 
 # 9. forbidden text
 check "install.sh has no xattr/spctl/sudo" '! grep -Eiq "xattr|spctl|sudo" "$INSTALL"'
-check "bash -n" 'bash -n "$INSTALL" && bash -n "$PACKAGE"'
+check "bash -n" 'bash -n "$INSTALL" && bash -n "$PACKAGE" && bash -n "$PWD/scripts/install-local.sh"'
+# install-local.sh is not run here (it replaces the real ~/Applications app): its SIGKILL fallback (review M1) must
+# take the pids whose executable is inside $DEST only, never `pkill zonepad`
+check "install-local SIGKILL only inside DEST" 'grep -q "kill -KILL \$PIDS" scripts/install-local.sh && ! grep -Eq "pkill|killall" scripts/install-local.sh'
 
 echo; [ $FAILS -eq 0 ] && echo "ALL PASS" || { echo "$FAILS FAILED"; exit 1; }

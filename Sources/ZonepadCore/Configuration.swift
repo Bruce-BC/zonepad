@@ -39,11 +39,17 @@ public struct KeyMap: Equatable, Sendable {
     public var splitEditor: PhysicalKey
     /// `session_focus`: in-session direction focus on the monitor numbers, west, south, north, east.
     public var sessionFocus: [PhysicalKey]
+    /// `notice` (§21.3, Task 9 fix round 3): on the monitor numbers, selects the pending notice (ZE901) — then
+    /// return / `confirm` = its primary choice, esc = close. A notice never takes the keyboard itself (§27.2).
+    /// Default `b` (left hand, §20.1; `n` of the §27.2 proposal is a right-hand key). nil = off: the default steps
+    /// aside (with a load warning) when a config written before it binds `b` on the monitor numbers already.
+    public var notice: PhysicalKey?
 
     public init(confirm: PhysicalKey = .space, multi: PhysicalKey = .g, order: PhysicalKey = .r,
-                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.a, .s, .w, .d]) {
+                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.a, .s, .w, .d], notice: PhysicalKey? = .b) {
         self.confirm = confirm; self.multi = multi; self.order = order; self.splitEditor = splitEditor
         self.sessionFocus = sessionFocus
+        self.notice = notice
     }
 
     /// Right-hand alias of `confirm`.
@@ -296,8 +302,9 @@ private struct RawKeys: Decodable {
     var order: String?
     var splitEditor: String?
     var sessionFocus: [String]?
+    var notice: String?
     enum CodingKeys: String, CodingKey {
-        case confirm, multi, order
+        case confirm, multi, order, notice
         case splitEditor = "split_editor"
         case sessionFocus = "session_focus"
     }
@@ -622,6 +629,7 @@ public struct ConfigurationLoader {
             }
             if let s = k.order { c.keys.order = try key(s, "order") }
             if let s = k.splitEditor { c.keys.splitEditor = try key(s, "split_editor") }
+            if let s = k.notice { c.keys.notice = try key(s, "notice") }
             if let list = k.sessionFocus {
                 guard list.count == Direction.allCases.count else {
                     throw err("keys.session_focus needs 4 keys (west, south, north, east), got \(list.count)", "keys", "session_focus")
@@ -629,6 +637,18 @@ public struct ConfigurationLoader {
                 var keys: [PhysicalKey] = []
                 for s in list { keys.append(try key(s, "session_focus")) }
                 c.keys.sessionFocus = keys
+            }
+        }
+        // Task 9 fix round 3: the notice key came after `[keys]` existed — its default never turns a config that
+        // loaded before into an error; it steps aside instead (an explicit keys.notice is checked like the others)
+        if raw.keys?.notice == nil, let n = c.keys.notice {
+            var without = c
+            without.keys.notice = nil
+            let monitor = ScreenKeys.all(without, multiSource: KeySource(name: "keys.multi", table: "keys", key: "multi"))[0]
+            if let taken = monitor.bindings.first(where: { $0.key == n }) {
+                c.keys.notice = nil
+                warnings.append("keys.notice: '\(n.name)' is already used on the monitor numbers for \(taken.action); "
+                                + "the notice key is off (set keys.notice to a free key to answer notices from the keyboard)")
             }
         }
         // §20.1 / §17.8: on each session screen one key has one action (aliases count; the same action twice is fine)
@@ -745,7 +765,8 @@ struct ScreenKeys {
                           isPrefix: true)]
             + confirm + focus
             + [KeyBinding(key: k.multi, action: "multi-mapping", source: multiSource),
-               keyed(k.order, "the order editor", "order")])
+               keyed(k.order, "the order editor", "order")]
+            + (k.notice.map { [keyed($0, "the notice answer", "notice")] } ?? []))
         let preset = ScreenKeys(name: "preset screen", bindings:
             PresetKey.allCases.map { KeyBinding(key: $0.physicalKey, action: "preset \($0.rawValue)") }
             + fixed([.tab], "the recent split (tab)") + fixed(arrows, "the preset cursor") + back

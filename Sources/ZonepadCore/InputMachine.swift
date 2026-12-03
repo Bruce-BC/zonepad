@@ -69,6 +69,9 @@ public struct InputContext: Equatable, Sendable {
     /// §16.23 ZP-69: zones of the shown preset a pinned window holds under `on_occupied = swap | overlap` — they can be
     /// placed into (keys, arrows) and come after the free zones in the tab cycle. Under `block` they are `locked`.
     public var occupied: Set<Int> = []
+    /// §21.3 (Task 9 fix round 3): a notice (ZE901) waits for an answer — `[keys] notice` on the monitor numbers
+    /// selects it; false = that key beeps.
+    public var noticePending = false
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
                 orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil,
@@ -126,6 +129,9 @@ public enum InputStage: Equatable, Sendable {
     case editingSplit(MonitorChoice, PresetKey)
     /// §16.18 ZP-47: the monitor order editor.
     case orderingMonitors
+    /// §21.3 (Task 9 fix round 3): `[keys] notice` selected the pending notice; return / confirm = its primary
+    /// choice, esc / delete = close.
+    case answeringNotice
 
     /// The editor stages wait `InputMachine.editorTimeoutMs`, not the modal timeout.
     var isEditor: Bool {
@@ -166,7 +172,7 @@ public enum RejectReason: Equatable, Sendable {
 }
 
 /// `edited`: an editor opened from the menu or the CLI saved (§16.17 / §16.18).
-public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow, edited }
+public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow, edited, answeredNotice }
 
 public enum InputEffect: Equatable, Sendable {
     case beginSession
@@ -220,6 +226,8 @@ public enum InputEffect: Equatable, Sendable {
     case saveMonitorOrder([String])
     /// §16.18: drop the editor's order from `layouts.toml` (back to the base order).
     case resetMonitorOrder
+    /// §21.3: the pending notice's choice (true = primary, false = close), from `[keys] notice` then return / esc.
+    case answerNotice(Bool)
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -447,7 +455,14 @@ public struct InputMachine: Sendable {
                 return [.showHints]
             }
             if keys.isOrder(key) { return openOrderEditor(at: t, context: context) }  // §16.18
+            if let n = keys.notice, key == n, context.noticePending {  // §21.3: the notice never took the keyboard itself
+                enter(.answeringNotice, at: t)
+                return [.hideOverlay]
+            }
             return monitorKey(key, at: t, context: context)
+        case .answeringNotice:
+            guard confirm else { return [.reject(.unexpectedKey)] }
+            return [.answerNotice(true)] + end(.answeredNotice)
         case .cyclingFavorites(let index):
             if key == .tab {
                 let favs = context.favorites
@@ -716,6 +731,8 @@ public struct InputMachine: Sendable {
             return leaveSplitEditor(monitor, at: t)
         case .orderingMonitors:
             return leaveOrderEditor(.cancelled, at: t)
+        case .answeringNotice:
+            return [.answerNotice(false)] + end(.answeredNotice)  // esc = 「닫기」 (the notice's own esc choice)
         }
     }
 

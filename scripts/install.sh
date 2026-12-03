@@ -40,7 +40,7 @@ APP="$DEST/Zonepad.app"
 echo "Zonepad install plan:"
 echo "  download  $URL"
 echo "  verify    SHA-256 ${SHA:-from $URL.sha256}"
-echo "  quit      a running Zonepad whose executable is inside $APP (its own quit, then SIGTERM)"
+echo "  quit      a running Zonepad whose executable is inside $APP (its own quit, then SIGTERM, then SIGKILL if it hangs)"
 echo "  replace   $APP (the old copy is restored if anything fails)"
 [ $OPEN -eq 1 ] && echo "  open      $APP" || echo "  open      (skipped: --no-open)"
 if [ $DRY -eq 1 ]; then echo "dry run: nothing was changed"; exit 0; fi
@@ -87,7 +87,15 @@ if [ -n "$PIDS" ]; then
   if ! wait_quit; then
     # shellcheck disable=SC2086
     kill -TERM $(running_pids) 2>/dev/null || true
-    wait_quit || die "the running Zonepad did not quit; nothing was changed"
+    if ! wait_quit; then
+      # review M1: a hung app answers neither quit nor SIGTERM (handled on its main thread) — SIGKILL, only to the
+      # pids whose executable is inside $APP; its run marker stays, so its next launch reports ZE901 (a real hang)
+      KILLED="$(running_pids | tr '\n' ' ')"
+      echo "the running Zonepad did not answer quit or SIGTERM; sending SIGKILL to pid(s) $KILLED(inside $APP only)"
+      # shellcheck disable=SC2086
+      kill -KILL $(running_pids) 2>/dev/null || true
+      wait_quit || die "the running Zonepad did not quit even after SIGKILL; nothing was changed"
+    fi
   fi
 fi
 

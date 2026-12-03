@@ -47,6 +47,8 @@ public final class SessionContextCache: @unchecked Sendable {
         public var fullScreenMonitors: Set<Int> = []
         /// §16.18: display UUIDs in the current order, for the order editor.
         public var monitorIDs: [String] = []
+        /// §21.3 (Task 9 fix round 3): a notice waits for an answer (`[keys] notice` on the monitor numbers).
+        public var noticePending = false
         public init() {}
     }
     private let lock = NSLock()
@@ -71,6 +73,7 @@ public final class SessionContextCache: @unchecked Sendable {
         c.fullScreenMonitors = v.fullScreenMonitors
         c.monitorIDs = v.monitorIDs
         c.occupied = v.occupied
+        c.noticePending = v.noticePending
         return c
     }
 }
@@ -119,6 +122,9 @@ public final class SessionController {
     public private(set) var lastMissionControlMatch: [MCMatchRule] = []
     /// §16.17 / §16.18: where the editors keep what they save (`layouts.toml` beside config.toml); nil = not kept.
     public var layoutsURL: URL?
+    /// §21.3 (Task 9 fix round 3): answers the pending notice (true = primary, false = close); nil = no notices
+    /// (tests that do not look at them). Effect side.
+    public var answerNotice: ((Bool) -> Void)?
 
     /// Internal (not private) for the editor glue in `SessionController+Editors.swift`; input thread only.
     var machine: InputMachine
@@ -466,6 +472,8 @@ public final class SessionController {
                 changeMonitorOrder(.uuids(ids), configuration: configuration)
             case .resetMonitorOrder:
                 changeMonitorOrder(nil, configuration: configuration)
+            case .answerNotice(let choice):
+                answerNotice?(choice)
             }
         }
         if pendingCapture {  // nothing shown (silent armed stage)
