@@ -26,6 +26,19 @@ final class CopyrightKitTests: XCTestCase {
         XCTAssertEqual(opened, [file])
     }
 
+    func testCopyrightLinkIsAKeyboardStopOpeningTheAuthorPage() {
+        var env = SettingsEnvironment()
+        var opened: [URL] = []
+        env.openURL = { opened.append($0) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-cl-\(UUID().uuidString.prefix(8))")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let m = SettingsModel(configURL: dir.appendingPathComponent("config.toml"), layoutsURL: dir.appendingPathComponent("layouts.toml"), environment: env)
+        XCTAssertTrue(m.stops(.support).contains(.button(.copyrightLink)))
+        m.press(.copyrightLink)
+        XCTAssertEqual(opened, [URL(string: CopyrightNotice.zonepad.url)!])
+    }
+
     func testAcknowledgementsHiddenWithoutTheFile() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-ack-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

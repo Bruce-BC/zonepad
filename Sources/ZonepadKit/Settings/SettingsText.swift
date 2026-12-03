@@ -47,6 +47,7 @@ enum SettingsText {
         case .sponsors: return L10n.t("settings.button.sponsors.title")
         case .koFi: return L10n.t("settings.button.koFi.title")
         case .acknowledgements: return L10n.t("settings.button.acknowledgements.title")
+        case .copyrightLink: return L10n.t("settings.button.copyrightLink.title")
         case .checkConflicts: return L10n.t("settings.button.checkConflicts.title")
         case .testPrefix: return L10n.t("settings.button.testPrefix.title")
         }
@@ -60,6 +61,7 @@ enum SettingsText {
         case .sponsors: return L10n.t("settings.button.sponsors.label")
         case .koFi: return L10n.t("settings.button.koFi.label")
         case .acknowledgements: return L10n.t("settings.button.acknowledgements.label")
+        case .copyrightLink: return L10n.t("settings.button.copyrightLink.label")
         case .checkConflicts: return L10n.t("settings.button.checkConflicts.label")
         case .testPrefix: return L10n.t("settings.button.testPrefix.label")
         }
@@ -73,6 +75,7 @@ enum SettingsText {
         case .sponsors: return L10n.t("settings.button.sponsors.help")
         case .koFi: return L10n.t("settings.button.koFi.help")
         case .acknowledgements: return L10n.t("settings.button.acknowledgements.help")
+        case .copyrightLink: return L10n.t("settings.button.copyrightLink.help")
         case .checkConflicts: return L10n.t("settings.button.checkConflicts.help")
         case .testPrefix: return L10n.t("settings.button.testPrefix.help")
         }

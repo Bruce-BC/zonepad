@@ -231,7 +231,7 @@ final class SettingsModelTests: XCTestCase {
         }
         XCTAssertEqual(m.stops(.general).prefix(3), [.field("prefix"), .field("overlay.show_on_prefix"), .loginItem])
         XCTAssertEqual(m.stops(.monitors), [.field("monitors.order"), .orderList, .button(.previewNumbers)])
-        XCTAssertEqual(m.stops(.support), [.button(.sponsors), .button(.koFi)])
+        XCTAssertEqual(m.stops(.support), [.button(.sponsors), .button(.koFi), .button(.copyrightLink)])
     }
 
     func testSupportButtonsHiddenWithoutLinks() {
@@ -240,7 +240,7 @@ final class SettingsModelTests: XCTestCase {
         var opened: [URL] = []
         env.openURL = { opened.append($0) }
         let m = SettingsModel(configURL: config, layoutsURL: layouts, environment: env)
-        XCTAssertEqual(m.stops(.support), [.button(.koFi)])
+        XCTAssertEqual(m.stops(.support), [.button(.koFi), .button(.copyrightLink)])
         m.handle(.digit8, .command)
         m.handle(.returnKey)
         XCTAssertEqual(opened, [URL(string: "https://ko-fi.com/x")!])

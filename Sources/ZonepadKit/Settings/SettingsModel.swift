@@ -16,6 +16,8 @@ public enum SettingsButton: String, CaseIterable {
     case previewNumbers, makeReport, revealConfig, sponsors, koFi
     /// §29.3 ZP-107: opens the bundled `ThirdPartyNotices.txt` in the default text editor.
     case acknowledgements
+    /// §29.2 ZP-106: the author's GitHub address on the About line, a stop so it opens without the mouse.
+    case copyrightLink
     /// §25.5 ZP-94 (Advanced): the conflict check and 「prefix 눌러 보기」.
     case checkConflicts, testPrefix
 }
@@ -180,6 +182,7 @@ public final class SettingsModel: ObservableObject {
         case .support:
             if environment.sponsorsURL != nil { out.append(.button(.sponsors)) }
             if environment.koFiURL != nil { out.append(.button(.koFi)) }
+            out.append(.button(.copyrightLink))
             if environment.acknowledgementsURL != nil { out.append(.button(.acknowledgements)) }
         default: break
         }
@@ -719,6 +722,7 @@ public final class SettingsModel: ObservableObject {
         case .revealConfig: environment.revealConfig()
         case .sponsors: if let u = environment.sponsorsURL { environment.openURL(u) }
         case .koFi: if let u = environment.koFiURL { environment.openURL(u) }
+        case .copyrightLink: if let u = SettingsText.copyrightURL { environment.openURL(u) }
         case .acknowledgements: if let u = environment.acknowledgementsURL { environment.openURL(u) }
         case .checkConflicts:
             guard let check = environment.checkConflicts else {
