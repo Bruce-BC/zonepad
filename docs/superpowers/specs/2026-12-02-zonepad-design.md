@@ -2350,6 +2350,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 | Q7 판매 흐름 | Polar sandbox T1–T8 (`docs/ops/polar-setup.md`) · 체험 7일 · 기기 2대 · 오프라인 | 실기 | 전부 통과 |
 | Q8 외부 beta | 테스트 키 (§18.4) 로 외부 시험자 5명 이상 · 7일 · 서로 다른 macOS 판 · 모니터 · 키매핑 도구 | 시험자 | ZE9xx 0건 · 「높음」 결함 0건 · 보고서 zip (§21.4) 회수 |
 | Q9 문서 · 사이트 대조 | MANUAL · FAQ · 사이트 · 약관의 조건 · 단축키 · 지원 macOS 판이 실제 판과 같음 | Claude | 불일치 0 |
+| Q9b copyright · 고지 (§29) | Info.plist · About · `--version` · README · `LICENSE` 의 copyright 줄이 정본과 같음 · `ThirdPartyNotices.txt` 패키지 = Package.resolved · 권리자 표기 (필명) 법률 확인 | Claude + 사용자 | 불일치 0 · 법률 확인 기록 |
 | Q10 서명 · 결정 | 결과표 · 알려진 문제 목록 공개 · 사용자 출시 승인 | 사용자 | 승인 기록 |
 
 - 결과 기록: `docs/qc/<version>/matrix.md` (칸마다 통과 · 실패 · 해당 없음 · 미시험 + 증거 경로) · 실패 → 고침 → 새 RC → 실패 칸 + Q1 + 최소 smoke (§25.7) 재실행
@@ -2630,3 +2631,61 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - Core/Kit: 장면 정의 4개의 키 순서를 실제 입력 기계 (InputMachine) 에 넣어 기대 결과 (구역 · 병합 · focus 대상) 와 일치 · 프레임 수 · 크기 · 반복 설정 · 2 MB 상한
 - 사람 확인: 생성한 GIF 4개를 controller 가 직접 열어 봄 (첫 · 중간 · 끝 프레임) · 글자 · 키캡이 읽히는지 · 실제 상표 · 개인 정보 없음
 
+
+## 29. Copyright 표기 (ZP-106–107, 2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「copyright 넣는 정책 작성. 내 git 주소, 이름으로 (Bruce Kang)」
+- 상태: 정책 기록 · 구현 전 · plan Task 14
+- 근거 사실 [확인]: 소스 전부 비공개 (§4 2026-12-02 결정) · 무료 배포 + 후원 (§26) · 외부 의존성 1개 = `TOMLDecoder` 0.4.5 (MIT, 「Copyright (c) 2019 TOMLDecoder contributors」) — MIT 는 배포본에 저작권 표시 + 허가 문구를 함께 넣을 것을 조건으로 함 · 지금 앱 · README 어디에도 copyright 표기 없음 (`Resources/Info.plist` 에 `NSHumanReadableCopyright` 없음)
+
+### 29.1 ZP-106 표기 문구 — 하나의 정본
+
+| 항목 | 값 |
+|---|---|
+| 권리자 | `Bruce Kang` (사용자 지정 표기 · 이메일 · 법적 본명은 넣지 않음) |
+| 주소 | `https://github.com/Bruce-BC` (사용자 GitHub 계정) |
+| 연도 | 첫 공개 연도 `2026` · 다음 해부터 판을 낼 때 `2026–YYYY` (마지막 판의 연도) |
+| 긴 문구 (영어 UI · README · LICENSE) | `Copyright © 2026 Bruce Kang (https://github.com/Bruce-BC). All rights reserved.` |
+| 짧은 문구 (좁은 자리) | `© 2026 Bruce Kang` |
+
+- 정본 1곳: `support.json` 에 `"copyright": { "holder": "Bruce Kang", "url": "https://github.com/Bruce-BC", "since": 2026 }` 를 더함 → 기존 생성기 `scripts/gen-support.sh` 가 Swift 상수 · README 표기 구역을 같이 씀 (후원 링크와 같은 경로 · 같은 lenient / strict 규칙, §26.6) · 손으로 여러 곳에 적지 않음 [제안]
+- 끝 연도: 생성기가 build 시점 연도를 씀 (`since` 와 같으면 연도 1개) — 손으로 매년 고치지 않음
+- 한국어 UI (§24.5): 문구 번역 안 함 (copyright 줄은 언어와 무관하게 영어 그대로)
+- 사용자 표기 이름이 법적 본명과 다름: 필명 (pseudonym) 표기는 저작권 표시로 유효 · 법적 분쟁 · 등록 때 본명 확인 필요 — 출시 전 법률 확인 권장 (§25 QC 목록에 1줄) [확인 필요 — 법률 조언 아님]
+
+### 29.2 ZP-106 넣는 자리
+
+| 자리 | 문구 | 방법 |
+|---|---|---|
+| 앱 번들 `Info.plist` `NSHumanReadableCopyright` | 긴 문구 (주소 빼고 `Copyright © 2026 Bruce Kang. All rights reserved.`) | `scripts/build-app.sh` 가 PlistBuddy 로 기록 (build commit 기록과 같은 자리) — Finder 「정보 가져오기」 · DMG 안 앱에 보임 |
+| 앱 「About zonepad」 (설정 창 Support 탭, §26.6) | 짧은 문구 + 주소 링크 `github.com/Bruce-BC` · 그 아래 「Acknowledgements」 링크 (ZP-107) | 정본 Swift 상수 |
+| `zonepad --version` · `zonepad doctor` 첫 줄 아님 | `--version` 출력 끝에 짧은 문구 1줄 · doctor 에는 안 넣음 (진단 출력 줄 수 유지) | 정본 Swift 상수 |
+| `README.md` 맨 끝 | 긴 문구 1줄 (`<!-- copyright:begin -->` … `<!-- copyright:end -->` 구역) | `gen-support.sh` |
+| `LICENSE` (저장소 맨 위, 새 파일) | 긴 문구 + 「소스 · 배포본의 복제 · 수정 · 재배포 금지, 개인 사용은 무료」 짧은 사용권 (EULA 대체 아님 — 공개 판 EULA 는 §29.4) | 손 작성 1회 · 연도만 생성기 |
+| 사이트 lane (§22) footer | 짧은 문구 + 주소 링크 | 사이트 lane 이 같은 `support.json` 값 사용 |
+| 공개 issue 저장소 (§21.6, 만들 때) README 끝 | 긴 문구 | 사용자가 저장소를 만들 때 |
+
+- 넣지 않는 자리 [제안]: 소스 파일마다 머리 주석 (비공개 소스라 효과 작음 · 모든 파일 diff 를 만듦) · overlay · 메뉴 막대 menu (작업 화면을 가리지 않음) · 시연 GIF (§28) 프레임 안 · DMG 배경 그림
+- 시연 GIF (§28): 화면 안에 넣지 않음 — README 의 copyright 줄이 함께 보임
+
+### 29.3 ZP-107 외부 구성 요소 고지 (Acknowledgements)
+
+- 대상: 배포본에 들어가는 외부 코드 전부 — 지금 `TOMLDecoder` (MIT) 1개 · Package.resolved 가 바뀌면 같이 바뀜
+- 파일: `Resources/ThirdPartyNotices.txt` (각 패키지 이름 · 판 · 저장소 주소 · license 원문 전체) → 앱 번들 `Contents/Resources/` 에 복사
+- 앱에서 보기: About 의 「Acknowledgements」 → 그 파일을 기본 텍스트 편집기로 열기 (새 창 구현 안 함)
+- 생성: `scripts/gen-notices.sh` 가 `Package.resolved` + `.build/checkouts/*/LICENSE*` 로 생성 · 결과를 git 에 commit · CI 는 생성하지 않고 시험이 일치만 확인
+- 시험: Package.resolved 의 패키지 이름 집합 = 고지 파일의 패키지 이름 집합 (의존성을 더하고 고지를 빠뜨리면 실패) · 번들에 파일 존재 (`scripts/check-bundle.sh`)
+- 아이콘 · 시연 GIF · 문구: 직접 만든 것 (§19 · §28) — 외부 고지 대상 아님 · 외부 글꼴 · 그림을 넣게 되면 이 표에 더함
+
+### 29.4 법률 문서 · 이전 결정과의 관계
+
+- `docs/legal/eula.md` 의 `TODO(user): licensor legal name`: 판매 중단 (§26) 으로 EULA 는 보류 문서 · 공개 판에 쓸 때 권리자 = `Bruce Kang` 로 채우되 법적 본명 병기 여부는 법률 확인 뒤 사용자 결정 [결정 필요]
+- `docs/legal/privacy.md` 등 다른 문서: 문서 끝에 짧은 문구 1줄 (같은 정본)
+- 오픈소스 license 를 붙이지 않음: 소스 비공개 결정 (§4) 과 같음 · `LICENSE` 는 「All rights reserved」 전제
+
+### 29.5 시험 · 완료 기준
+
+- Core/Kit: 정본 상수 = `support.json` 값 · 연도 규칙 (`since` = 올해 → `2026` · 다음 해 → `2026–2027`) · README 구역 1쌍만 · 구역 밖 README 변경 없음 (후원 구역 시험과 같은 방식)
+- 번들: `check-bundle.sh` 가 `NSHumanReadableCopyright` 존재 · `ThirdPartyNotices.txt` 존재 확인 · `zonepad --version` 출력에 짧은 문구
+- 실기 (controller): 설치 뒤 Finder 「정보 가져오기」 copyright 줄 · 설정 창 About 줄 · Acknowledgements 열림 — 화면을 직접 보고 확인
+- 완료 판정: §29.2 표의 앱 · 저장소 자리 4곳 (Info.plist · About · `--version` · README) + `LICENSE` + 고지 파일 + 시험 통과 · 사이트 · 공개 issue 저장소 자리는 그 저장소가 생길 때
