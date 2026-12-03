@@ -4,14 +4,14 @@ import IOKit
 
 /// §18.10 device id: hex SHA-256 of `IOPlatformUUID + salt` — the same seat after a reinstall, and the raw hardware
 /// UUID never leaves the Mac. A light, forgeable binding for honest users. Without a platform UUID, a random UUID
-/// kept in the Keychain stands in for it.
+/// kept in the license file stands in for it.
 public enum DeviceIdentity {
     public static let defaultSalt = "dev.zonepad.device.v1"
-    /// Keychain account of the fallback UUID (service `dev.zonepad.license`).
+    /// Account of the fallback UUID in `license.json`.
     public static let fallbackAccount = "device"
 
     public static func current(salt: String = defaultSalt) -> String {
-        current(salt: salt, platformUUID: platformUUID, store: KeychainStore())
+        current(salt: salt, platformUUID: platformUUID, store: LicenseFileStore())
     }
 
     public static func current(salt: String, platformUUID: () -> String?, store: SecretStore) -> String {

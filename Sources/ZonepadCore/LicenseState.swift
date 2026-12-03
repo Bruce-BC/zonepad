@@ -3,7 +3,7 @@ import Foundation
 /// §18.3 key kinds; the provider's benefit id decides which one a key is.
 public enum LicenseKind: String, Codable, Sendable { case lifetime, subscription, test }
 
-/// One activated key on this Mac, kept in the app's Keychain item (§18.3). `provider` names the payment provider
+/// One activated key on this Mac, kept in the license file (§18.3). `provider` names the payment provider
 /// that issued it (§18.9: keys from two providers can coexist after a provider change).
 public struct LicenseRecord: Codable, Equatable, Sendable {
     public var key: String
@@ -43,7 +43,7 @@ public enum Entitlement: Equatable, Sendable {
     public var allowsTiling: Bool { self != .expired }
 }
 
-/// Pure license rules (§18.3 · §18.8 · §18.9): no clock, Keychain or network here.
+/// Pure license rules (§18.3 · §18.8 · §18.9): no clock, file or network here.
 public enum LicenseState {
     public static let trialDays = 7
     public static let graceDays = 14

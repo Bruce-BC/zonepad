@@ -423,4 +423,9 @@ grid = ["123",
 
   - 설정 `[keys]`: `confirm = "space"` · `multi = "g"` · `order = "r"` · `split_editor = "t"` · `session_focus = ["a", "s", "w", "d"]` · 같은 화면 안 두 동작에 같은 키 = 설정 오류 (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음 (둘 다 적으면 `[keys]` 우선 + 경고)
 - 라이선스: 키 없이 7일 무료 사용 · 1회 구매 키 · 기기 2대
+  - 구현 Task 6b · 설치 전: 라이선스 · 체험 기록을 Keychain 대신 파일에 저장 (ZP-65)
+  - 구현 Task 6b · 설치 전: 경로 `~/Library/Application Support/Zonepad/license.json` · 권한 0600
+  - 구현 Task 6b · 설치 전: 설치 · 업데이트 때 Keychain 허용 창 없음
+  - 구현 Task 6b · 설치 전: 파일 손상 · 읽기 실패 = `라이선스 저장소 읽기 실패` 표시 · 체험 기록을 덮어쓰지 않음 · 타일링은 계속 동작
+  - 구현 Task 6b · 설치 전: 옛 Keychain 항목은 읽지 않음 (개발 체험 기록은 새로 시작)
 - 전체 화면 해제 뒤 배치 보정: Space 전환 대기 · 배치 뒤 다시 읽어 보정 (최대 2회) · 앱 최소 크기 대응 (배치 진단 기록 결과로 확정)

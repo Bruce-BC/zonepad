@@ -169,8 +169,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(s.entitlement, .grace(daysLeft: 12))
     }
 
-    // Keychain read error (denied prompt, auth failure, corrupt item): fail open, never write a new trial over the real one
-    func testKeychainReadErrorFailsOpenAndRecovers() async {
+    // license file read error (I/O error, corrupt file): fail open, never write a new trial over the real one
+    func testStoreReadErrorFailsOpenAndRecovers() async {
         let store = InMemorySecretStore()
         let realTrial = TrialRecord(firstLaunch: now.addingTimeInterval(-30 * 86_400), lastSeen: now.addingTimeInterval(-86_400))
         let saved = try! JSONEncoder().encode(realTrial)

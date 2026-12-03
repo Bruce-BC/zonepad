@@ -12,7 +12,7 @@ public struct LicenseOutcome: Equatable, Sendable {
     }
 }
 
-/// The license and trial records (Keychain) and the rules of `LicenseState` around them (§18.3 · §18.8 · §18.10).
+/// The license and trial records (license file, ZP-65) and the rules of `LicenseState` around them (§18.3 · §18.8 · §18.10).
 /// Lock-protected: `allowsTiling` is read on the event-tap thread, the rest on main or from async tasks.
 /// Network calls run outside the lock. The key itself never goes to logs or messages (last 4 characters at most).
 public final class LicenseService: @unchecked Sendable {
@@ -35,7 +35,7 @@ public final class LicenseService: @unchecked Sendable {
     private var record: LicenseRecord?
     private var trial: TrialRecord
     private var lastRefresh: Date?
-    /// The Keychain records could not be read (denied prompt, auth failure, corrupt item): tiling stays on, nothing
+    /// The license file could not be read (I/O error, corrupt file): tiling stays on, nothing
     /// is written over them, and `tick()` retries the read.
     private var readFailed = false
     /// Main thread: runs after the records change (menu refresh).
@@ -51,7 +51,7 @@ public final class LicenseService: @unchecked Sendable {
     }
 
     /// Launch: reads the records and moves the trial's `lastSeen` forward (creating the trial on first launch).
-    /// The license-free build touches no Keychain item.
+    /// The license-free build touches no license file.
     public func start() {
         guard LicenseState.isRequired else { return }
         _ = load()
@@ -110,7 +110,7 @@ public final class LicenseService: @unchecked Sendable {
     /// Thread-safe; the event-tap gate. Fail-open while the records cannot be read.
     public var allowsTiling: Bool { lock.withLock { readFailed } || entitlement.allowsTiling }
 
-    /// The Keychain records could not be read at the last attempt.
+    /// The license file records could not be read at the last attempt.
     public var storeUnreadable: Bool { lock.withLock { readFailed } }
 
     /// Menu bar status line; nil in the license-free build (no license items).
@@ -123,7 +123,7 @@ public final class LicenseService: @unchecked Sendable {
     /// `zonepad doctor` / `zonepad license status`.
     public var doctorLine: String {
         guard LicenseState.isRequired else { return Self.notRequiredLine }
-        if storeUnreadable { return "license: \(Self.storeUnreadableMessage) (Keychain) — tiling stays on; read retried hourly" }
+        if storeUnreadable { return "license: \(Self.storeUnreadableMessage) (license file) — tiling stays on; read retried hourly" }
         let r = license
         let e = entitlement
         var line = "license: " + LicenseState.plainLine(e, license: r, timeZone: calendar.timeZone)
@@ -154,7 +154,7 @@ public final class LicenseService: @unchecked Sendable {
             try store.save(r, account: Self.licenseAccount)
         } catch {
             try? await provider.deactivate(r)  // give the seat back: the app could not keep the record
-            return LicenseOutcome(ok: false, message: "Keychain 에 저장 실패 — 다시 시도")
+            return LicenseOutcome(ok: false, message: "라이선스 파일에 저장 실패 — 다시 시도")
         }
         lock.withLock { record = r; lastRefresh = now() }
         if let p = previous { try? await provider.deactivate(p) }  // the replaced key's seat on this Mac, best effort

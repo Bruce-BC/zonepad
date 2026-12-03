@@ -71,7 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Main thread; nil until launch has wired the service (requests wait on main until then).
     private var commands: CommandHandler?
     private var menu: MenuBarController!
-    /// §18: trial and license records (Keychain), the tiling gate (main thread owns the dialogs).
+    /// §18: trial and license records (0600 file, ZP-65), the tiling gate (main thread owns the dialogs).
     private var license: LicenseService!
     private var licenseTimer: Timer?
     /// Main thread: a license dialog is open (no second one on top); when the last trial-ended notice was shown.
@@ -95,7 +95,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         store.reload()
         let config = store.current
-        let licenseService = LicenseService(provider: ZonepadLicenseConfig.provider(), store: KeychainStore(),
+        let licenseService = LicenseService(provider: ZonepadLicenseConfig.provider(), store: LicenseFileStore(),
                                             deviceID: { DeviceIdentity.current() })
         licenseService.start()
         license = licenseService

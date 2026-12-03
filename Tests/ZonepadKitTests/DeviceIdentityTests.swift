@@ -1,18 +1,18 @@
 import XCTest
 @testable import ZonepadKit
 
-/// In-memory stand-in for the login Keychain (tests never touch the real one).
+/// In-memory stand-in for the license file (tests never touch the real one).
 final class InMemorySecretStore: SecretStore {
     var items: [String: Data] = [:]
     var failWrites = false
     var failReads = false
     var writes = 0
     func read(_ account: String) throws -> Data? {
-        if failReads { throw KeychainError.status(-25293) }  // errSecAuthFailed
+        if failReads { throw StoreError.unreadable }
         return items[account]
     }
     func write(_ data: Data, account: String) throws {
-        if failWrites { throw KeychainError.status(-1) }
+        if failWrites { throw StoreError.unreadable }
         writes += 1
         items[account] = data
     }
@@ -30,7 +30,7 @@ final class DeviceIdentityTests: XCTestCase {
         XCTAssertNotEqual(a, DeviceIdentity.current(salt: "other", platformUUID: { "UUID-1" }, store: store))
         XCTAssertTrue(store.items.isEmpty, "the IOKit path stores nothing")
 
-        // fallback: no platform UUID → a random UUID kept in the Keychain, hashed the same way
+        // fallback: no platform UUID → a random UUID kept in the license file, hashed the same way
         let b = DeviceIdentity.current(salt: "salt", platformUUID: { nil }, store: store)
         XCTAssertEqual(b.count, 64)
         XCTAssertTrue(b.allSatisfy { $0.isHexDigit })
