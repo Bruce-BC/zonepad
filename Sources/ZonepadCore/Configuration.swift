@@ -144,8 +144,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var lookNative: Bool = true
     /// §16.22 ZP-59: `[placement] target_fullscreen` — what a placement onto a monitor showing a full-screen app does.
     public var targetFullScreen: TargetFullScreenMode = .exit
-    /// §23.1 ZP-80: `[window_mode] default` and `per_monitor` — normal / magnet / locked per monitor.
-    public var windowModes = WindowModeTable()
+    /// §23.1 ZP-80 · §23.6 ZP-99: `[window_mode] default` — normal / magnet / locked, one mode for every monitor.
+    public var windowMode: WindowMode = .normal
     /// §16.17: preset keys `config.toml` itself sets (`[presets.<key>]`): they win over `layouts.toml`, so the split
     /// editor refuses them.
     public var presetsInConfigFile: Set<PresetKey> = []
@@ -300,11 +300,17 @@ private struct RawDebug: Decodable {
     enum CodingKeys: String, CodingKey, CaseIterable { case placementTrace = "placement_trace"; case logLevel = "log_level" }
 }
 
-/// §23.1: `[window_mode]`.
+/// §23.1: `[window_mode]`. §23.6 ZP-99: `per_monitor` was removed — its presence (any form, any value) is only noted
+/// for a warning; it is not one of the keys (`CodingKeys`, the settings registry guard).
 private struct RawWindowMode: Decodable {
     var defaultMode: String?
-    var perMonitor: [String: String]?
-    enum CodingKeys: String, CodingKey, CaseIterable { case defaultMode = "default"; case perMonitor = "per_monitor" }
+    var hasPerMonitor = false
+    enum CodingKeys: String, CodingKey, CaseIterable { case defaultMode = "default" }
+    private enum Removed: String, CodingKey { case perMonitor = "per_monitor" }
+    init(from decoder: Decoder) throws {
+        defaultMode = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(String.self, forKey: .defaultMode)
+        hasPerMonitor = try decoder.container(keyedBy: Removed.self).contains(.perMonitor)
+    }
 }
 
 /// §21.5: `[report]`.
@@ -474,6 +480,9 @@ public struct ConfigurationLoader {
 
     /// §24.4 ZP-88: every key the parser reads, `table.key` (root keys bare; `presets.*.grid` for each preset table),
     /// derived from the decoder's own coding keys — the settings registry is checked against this list.
+    /// §23.6 ZP-99: the warning for a `[window_mode] per_monitor` left in a file.
+    public static let perMonitorIgnored = "window_mode.per_monitor is ignored since v1.1 — one mode for every monitor"
+
     public static let knownKeys: [String] = {
         func keys<K: CodingKey & CaseIterable>(_ type: K.Type, _ table: String) -> [String] {
             K.allCases.map { "\(table).\($0.stringValue)" }
@@ -647,10 +656,9 @@ public struct ConfigurationLoader {
                 }
                 return m
             }
-            if let v = w.defaultMode { c.windowModes.defaultMode = try mode(v, "default") }
-            for (uuid, v) in (w.perMonitor ?? [:]).sorted(by: { $0.key < $1.key }) {
-                c.windowModes.perMonitor[uuid] = try mode(v, "per_monitor")
-            }
+            if let v = w.defaultMode { c.windowMode = try mode(v, "default") }
+            // §23.6 ZP-99 (Task 9 rule): a config that loaded before keeps loading
+            if w.hasPerMonitor { warnings.append(Self.perMonitorIgnored) }
         }
 
         if let text = raw.focusControl?.labels {

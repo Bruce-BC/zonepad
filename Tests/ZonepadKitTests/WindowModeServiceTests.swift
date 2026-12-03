@@ -62,7 +62,7 @@ final class WindowModeServiceTests: XCTestCase {
     // MARK: - locked (§23.3)
 
     func testLockedRevertOnMouseUp() {
-        modes.setMode(.locked, monitor: 2)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         XCTAssertEqual(modes.locks.locks.map(\.frame), [z1], "a finished placement on a locked monitor is remembered")
@@ -81,7 +81,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testLockedRevertsShiftDropToo() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         drag(w, to: Rect(x: 900, y: 600, width: z1.width, height: z1.height), cursor: Point(x: 1100, y: 700), shift: true)
@@ -89,7 +89,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testAppDrivenChangeRevertedWithinOneSecond() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         XCTAssertEqual(watcher.watched.count, 1, "a locked window is watched through AX")
@@ -105,7 +105,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testOwnLandingIsNotAChange() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let before = w.setFrameCalls.count
         watcher.change(w)  // AX echo of zonepad's own frame
@@ -114,7 +114,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testFullScreenIsAllowed() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let before = w.setFrameCalls.count
         w.isFullScreen = true
@@ -131,7 +131,7 @@ final class WindowModeServiceTests: XCTestCase {
         let log = AppLog(directory: dir, build: "test")
         r.service.log = log
         r.service.appName = { _ in "Fighter" }
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         let fight = Rect(x: 10, y: 30, width: 800, height: 600)
@@ -154,14 +154,14 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testKeyboardPlacementMovesTheLock() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         place("2.3.4")
         XCTAssertEqual(modes.locks.locks.map(\.frame), [r.expected("2.3.4")], "a new placement replaces the old lock")
     }
 
     func testSwapUpdatesTheDisplacedWindowsLock() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         let other = FakeWindow(frame: Rect(x: 1000, y: 600, width: 400, height: 300), pid: 43)
         r.ax.add(id: 2, other)
         place("2.3.1")
@@ -178,14 +178,14 @@ final class WindowModeServiceTests: XCTestCase {
     func testModeSwitchLocksPlacedWindowsAndNormalForgets() {
         place("2.3.1")
         XCTAssertTrue(modes.locks.isEmpty, "normal: nothing locked")
-        modes.setMode(.locked, monitor: 2)
+        modes.setMode(.locked)
         XCTAssertEqual(modes.locks.locks.map(\.frame), [r.expected("2.3.1")], "§23.1: locked from its frame now")
-        modes.setMode(.magnet, monitor: 2)
+        modes.setMode(.magnet)
         XCTAssertTrue(modes.locks.isEmpty, "leaving locked forgets the locks")
     }
 
     func testUnlock() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         XCTAssertTrue(modes.unlock(w))
         XCTAssertTrue(modes.locks.isEmpty)
@@ -195,7 +195,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testWindowClosedAppQuitAndMonitorDetachDropLocks() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         watcher.destroy(w)
         XCTAssertTrue(modes.locks.isEmpty, "window closed")
@@ -213,7 +213,7 @@ final class WindowModeServiceTests: XCTestCase {
         var c = ZonepadConfiguration.defaults
         c.pinningEnabled = false
         r.service.configuration = c
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         XCTAssertEqual(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil), [r.expected("2.3.1")])
         XCTAssertEqual(r.service.pinnedFrames(excludingPid: 42, excludingFrame: r.expected("2.3.1")), [], "its own zone is free")
@@ -222,7 +222,7 @@ final class WindowModeServiceTests: XCTestCase {
     // MARK: - magnet (§23.2)
 
     func testMagnetDropSnapsToZoneUnderCursor() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let z1 = r.expected("2.3.1"), z4 = r.expected("2.3.4")
         modes.drag.handle(.down(Point(x: z1.midX, y: z1.minY + 10), at: 0))
@@ -241,7 +241,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testMagnetDropNearBorderMerges() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         drag(w, to: Rect(x: 700, y: 100, width: z1.width, height: z1.height), cursor: Point(x: 940, y: 200))
@@ -249,16 +249,16 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testMagnetShiftDropIsFree() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let free = Rect(x: 1200, y: 650, width: 500, height: 400)
         drag(w, to: free, cursor: Point(x: 1440, y: 800), shift: true)
         XCTAssertEqual(w.frame, free)
-        XCTAssertEqual(modes.table.mode(for: "M"), .magnet, "the mode stays")
+        XCTAssertEqual(modes.mode, .magnet, "the mode stays")
     }
 
     func testMagnetAcrossMonitorsUsesThatMonitorsSplit() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         let other = FakeWindow(frame: Rect(x: -1800, y: -100, width: 400, height: 300), pid: 43)
         r.ax.add(id: 2, other)
         place("1.2.1", other)  // base split of L: halves
@@ -269,7 +269,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testMagnetNoBaseSplitIsFree() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let free = Rect(x: 2000, y: 100, width: 500, height: 400)
         drag(w, to: free, cursor: Point(x: 2200, y: 300))  // B: nothing placed there yet
@@ -277,7 +277,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testMagnetResizeSnapsNearEdges() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         // the right edge dragged 15 pt short of zone 1's right edge, the bottom 300 pt short (stays)
@@ -287,7 +287,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testUnplacedWindowIsFreeInEveryMode() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let stranger = FakeWindow(frame: Rect(x: 1000, y: 600, width: 300, height: 200), pid: 77)
         r.ax.windows.insert((WindowSnapshot(id: 9, pid: 77, app: "S", title: "", frame: stranger.frame!), stranger), at: 0)
@@ -304,7 +304,7 @@ final class WindowModeServiceTests: XCTestCase {
         let free = Rect(x: 1200, y: 650, width: 500, height: 400)
         drag(w, to: free, cursor: Point(x: 1440, y: 800))
         XCTAssertEqual(w.frame, free)
-        modes.setMode(.magnet, monitor: 3)
+        modes.setMode(.magnet)
         XCTAssertTrue(modes.needsMouse)
     }
 
@@ -312,7 +312,7 @@ final class WindowModeServiceTests: XCTestCase {
         var changes = 0
         modes.onChange = { changes += 1 }
         modes.cycle()
-        XCTAssertEqual(modes.modes(), [.magnet, .magnet, .magnet])
+        XCTAssertEqual(modes.mode, .magnet)
         XCTAssertEqual(changes, 1)
         guard case .hud(let d, let text, false)? = overlay.lastScene else { return XCTFail("HUD") }
         XCTAssertEqual(text, "Mode: Magnet")
@@ -328,7 +328,7 @@ final class WindowModeServiceTests: XCTestCase {
     }
 
     func testSessionStartedMidDragKeepsItsOverlay() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         modes.drag.handle(.down(Point(x: z1.midX, y: z1.minY + 10), at: 0))
@@ -342,13 +342,37 @@ final class WindowModeServiceTests: XCTestCase {
         session = false
     }
 
-    func testConfigurationModes() {
+    func testConfigurationMode() {
         var c = ZonepadConfiguration.defaults
-        c.windowModes = WindowModeTable(default: .normal, perMonitor: ["M": .locked])
+        c.windowMode = .locked
         r.service.configuration = c
         modes.configurationChanged()
-        XCTAssertEqual(modes.modes(), [.normal, .locked, .normal])
+        XCTAssertEqual(modes.mode, .locked)
+        XCTAssertEqual(modes.source, "config")
         place("2.3.1")
         XCTAssertEqual(modes.locks.locks.count, 1)
+    }
+
+    /// §23.6 ZP-99: one mode for every monitor — switching it locks (or frees) the placed windows on each monitor.
+    func testSwitchingModeAppliesToPlacedWindowsOnEveryMonitor() {
+        let left = FakeWindow(frame: Rect(x: -1800, y: -100, width: 400, height: 300), pid: 43)
+        let right = FakeWindow(frame: Rect(x: 2000, y: 100, width: 400, height: 300), pid: 44)
+        r.ax.add(id: 2, left)
+        r.ax.add(id: 3, right)
+        place("1.2.1", left)
+        place("2.3.1")
+        place("3.2.2", right)
+        XCTAssertTrue(modes.locks.isEmpty)
+        modes.setMode(.locked)
+        XCTAssertEqual(Set(modes.locks.locks.map(\.pid)), [42, 43, 44], "every monitor's placed window is locked")
+        for (window, address) in [(left, "1.2.1"), (w!, "2.3.1"), (right, "3.2.2")] {
+            let z = r.expected(address)
+            drag(window, to: Rect(x: z.x + 120, y: z.y + 80, width: z.width, height: z.height),
+                 cursor: Point(x: z.midX + 120, y: z.midY + 80))
+            XCTAssertEqual(window.frame, z, "\(address): back to its zone on release")
+        }
+        modes.setMode(.normal)
+        XCTAssertTrue(modes.locks.isEmpty, "normal frees every monitor at once")
+        XCTAssertFalse(modes.needsMouse)
     }
 }

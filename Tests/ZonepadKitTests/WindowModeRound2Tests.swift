@@ -39,7 +39,7 @@ final class WindowModeRound2Tests: XCTestCase {
     // MARK: - N1 strict containment first
 
     func testStrictContainmentWinsOverAFrontWindowsMargin() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         let b = FakeWindow(frame: Rect(x: 0, y: 0, width: 10, height: 10), pid: 43)
         r.ax.add(id: 2, b)
         place("2.3.2", b)  // B: top-right quarter
@@ -60,7 +60,7 @@ final class WindowModeRound2Tests: XCTestCase {
     }
 
     func testOverlappingWindowsFrontStrictWins() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         let back = FakeWindow(frame: Rect(x: 0, y: 0, width: 10, height: 10), pid: 43)
         r.ax.add(id: 2, back)
         place("2.3.12", back)  // back: the top half, behind
@@ -87,7 +87,7 @@ final class WindowModeRound2Tests: XCTestCase {
         r2.ax.add(id: 1, fs)
         let m2 = r2.service.modes
         m2.locks = LockStore(url: url)
-        m2.setMode(.locked, monitor: nil)
+        m2.setMode(.locked)
         m2.start()
         r2.sched.runAll()  // the first scan
         XCTAssertEqual(m2.locks.locks.map(\.frame), [z1], "a full-screen window still exists: its lock stays")
@@ -112,7 +112,7 @@ final class WindowModeRound2Tests: XCTestCase {
         w.frame = z1
         r.ax.offScreen = [1]  // minimised / hidden: off the on-screen list, still in the full list
         modes.locks = store
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         modes.start()
         r.sched.runAll()
         XCTAssertEqual(modes.locks.locks.count, 1)
@@ -121,7 +121,7 @@ final class WindowModeRound2Tests: XCTestCase {
     // MARK: - N3 live displays · the begin flag
 
     func testConfirmDisplayReadsLiveDisplaysNotTheCachedList() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         // CG already has M 100 pt lower; the cached (NSScreen) list is still the old one
@@ -144,7 +144,7 @@ final class WindowModeRound2Tests: XCTestCase {
     }
 
     func testReconfigurationBeginFlagHoldsChecks() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         let t0 = r.sched.now

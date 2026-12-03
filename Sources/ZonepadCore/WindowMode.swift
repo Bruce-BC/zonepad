@@ -34,44 +34,6 @@ public enum WindowMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// §23.1: `[window_mode] default` + `[window_mode] per_monitor = { "<display uuid>" = "magnet" }`.
-public struct WindowModeTable: Equatable, Sendable {
-    public var defaultMode: WindowMode
-    /// Display UUID → mode, over `defaultMode`.
-    public var perMonitor: [String: WindowMode]
-
-    public init(default defaultMode: WindowMode = .normal, perMonitor: [String: WindowMode] = [:]) {
-        self.defaultMode = defaultMode; self.perMonitor = perMonitor
-    }
-
-    public func mode(for displayUUID: String) -> WindowMode { perMonitor[displayUUID] ?? defaultMode }
-
-    /// The mode of each display, in the order given.
-    public func modes(for displayUUIDs: [String]) -> [WindowMode] { displayUUIDs.map(mode(for:)) }
-
-    /// §23.4: the mouse is listened to only while one of these displays is magnet or locked.
-    public func needsMouse(displayUUIDs: [String]) -> Bool { modes(for: displayUUIDs).contains { $0 != .normal } }
-
-    /// `zonepad mode <m>` without `--monitor` (and the menu's 「모든 모니터」): every monitor takes `mode`.
-    /// With a display: only that one (a display equal to the default drops its own entry).
-    public mutating func set(_ mode: WindowMode, display: String?) {
-        guard let display else { defaultMode = mode; perMonitor = [:]; return }
-        perMonitor[display] = mode == defaultMode ? nil : mode
-    }
-
-    /// §24: the settings window saved `[window_mode]` keys over this saved (menu / CLI) table — only those go back to
-    /// `config`: the default when `defaultMode`, and each monitor in `monitors` (to config's own entry, or none).
-    public func returning(defaultMode: Bool, monitors: Set<String>, to config: WindowModeTable) -> WindowModeTable {
-        var t = self
-        if defaultMode { t.defaultMode = config.defaultMode }
-        for m in monitors { t.perMonitor[m] = config.perMonitor[m] }
-        return t
-    }
-
-    /// `[keys] mode_cycle`: every monitor goes to the next mode after the default's (mixed monitors line up).
-    public func cycled() -> WindowModeTable { WindowModeTable(default: defaultMode.next) }
-}
-
 /// §23.2: where a magnet drag lands — the monitor (1-based in the displays given), the zones of its base split and
 /// their frame (gap included, like a keyboard placement).
 public struct MagnetHit: Equatable, Sendable {

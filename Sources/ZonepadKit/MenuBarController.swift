@@ -34,9 +34,10 @@ public struct AppStatus: Equatable {
 }
 
 /// §23.5 ZP-84: the menu bar icon — an error state first (its own symbol, as before), else the base symbol with a
-/// small badge for the window mode: none (normal) · magnet · lock (locked) · two dots (monitors differ).
-public struct MenuBarIcon: Equatable {
-    public enum Badge: String, Equatable { case magnet, lock, mixed }
+/// small badge for the window mode: none (normal) · magnet · lock (locked). §23.6 ZP-99: one mode for every monitor,
+/// so no mixed state.
+public struct MenuBarIcon: Hashable {
+    public enum Badge: String, Hashable, CaseIterable { case magnet, lock }
     public static let baseSymbol = "rectangle.split.2x2"
     /// §23.5 충돌 정리: Secure Input no longer uses `lock` (that is the locked mode's badge).
     public static let secureInputSymbols = ["keyboard.badge.exclamationmark", "exclamationmark.shield"]
@@ -48,7 +49,7 @@ public struct MenuBarIcon: Equatable {
     public var description: String
     public var symbol: String { symbols[0] }
 
-    public static func `for`(status: AppStatus?, modes: [WindowMode]) -> MenuBarIcon {
+    public static func `for`(status: AppStatus?, mode: WindowMode) -> MenuBarIcon {
         switch status?.kind ?? .normal {
         case .noPermission:
             return MenuBarIcon(symbols: ["exclamationmark.triangle"], badge: nil, description: "zonepad — No Accessibility permission")
@@ -59,22 +60,15 @@ public struct MenuBarIcon: Equatable {
         case .normal:
             break
         }
-        let distinct = Set(modes)
-        guard distinct.count <= 1 else {
-            return MenuBarIcon(symbols: [baseSymbol], badge: .mixed, description: "zonepad — Mixed modes")
-        }
-        switch modes.first ?? .normal {
+        switch mode {
         case .normal: return MenuBarIcon(symbols: [baseSymbol], badge: nil, description: "zonepad — Normal mode")
         case .magnet: return MenuBarIcon(symbols: [baseSymbol], badge: .magnet, description: "zonepad — Magnet mode")
         case .locked: return MenuBarIcon(symbols: [baseSymbol], badge: .lock, description: "zonepad — Locked mode")
         }
     }
 
-    /// The menu's first line: `Mode: Magnet`, or `Mode: Mixed (1: Magnet · 2: Normal)`.
-    public static func modeLine(_ modes: [WindowMode]) -> String {
-        guard Set(modes).count > 1 else { return "Mode: \((modes.first ?? .normal).title)" }
-        return "Mode: Mixed (" + modes.enumerated().map { "\($0.offset + 1): \($0.element.title)" }.joined(separator: " · ") + ")"
-    }
+    /// The menu's first line: `Mode: Magnet`.
+    public static func modeLine(_ mode: WindowMode) -> String { "Mode: \(mode.title)" }
 
     /// The 18 pt template image: the symbol, and the badge in the bottom-right corner over a knocked-out disc so it
     /// reads on light and dark menu bars alike.
@@ -125,11 +119,6 @@ public struct MenuBarIcon: Equatable {
             NSGraphicsContext.current?.compositingOperation = .clear
             NSBezierPath(rect: NSRect(x: r.minX, y: top - w * 0.22, width: w, height: 0.9)).fill()
             NSGraphicsContext.current?.compositingOperation = .sourceOver
-        case .mixed:
-            let d = r.width * 0.36
-            for cx in [r.minX + d / 2 + 0.3, r.maxX - d / 2 - 0.3] {
-                NSBezierPath(ovalIn: NSRect(x: cx - d / 2, y: r.midY - d / 2, width: d, height: d)).fill()
-            }
         }
     }
 }
@@ -185,12 +174,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     /// §21.3: the ZE901 notice is not answered yet → 「지난번 비정상 종료 — 보고서 만들기…」 heads the menu.
     public var abnormalExitPending: () -> Bool = { false }
     public var onAbnormalExitReport: (() -> Void)?
-    /// §23 「창 모드」: the mode of each monitor now (zonepad's order); the choice (`monitor` nil = every monitor).
-    public var windowModes: () -> [WindowMode] = { [] }
-    public var onSetMode: ((WindowMode, Int?) -> Void)?
+    /// §23 「창 모드」: the mode now (§23.6: every monitor's); the choice.
+    public var windowMode: () -> WindowMode = { .normal }
+    public var onSetMode: ((WindowMode) -> Void)?
     /// §23.3 「이 창 고정 풀기」 (the focused window); nil = hidden.
     public var onUnlockWindow: (() -> Void)?
-    private var shownModes: [WindowMode] = []
+    private var shownMode: WindowMode = .normal
 
     public static let settingsMenuTitle = "설정…"
     public static let splitEditorMenuTitle = "분할 편집…"
@@ -206,8 +195,6 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public static let abnormalExitMenuTitle = "지난번 비정상 종료 — 보고서 만들기…"
     /// §23.1 / §23.3 (user-facing strings in one place; Task 11b moves them to the string table).
     public static let windowModeMenuTitle = "창 모드"
-    public static let allMonitorsMenuTitle = "모든 모니터"
-    public static func monitorMenuTitle(_ n: Int) -> String { "모니터 \(n)" }
     public static let unlockMenuTitle = "이 창 고정 풀기"
 
     /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
@@ -239,18 +226,18 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// §23.5: the modes changed (menu, CLI, `mode_cycle`, config, monitors) — the icon follows at once, no animation.
     public func modesChanged() {
-        let modes = windowModes()
-        guard modes != shownModes else { return }
-        shownModes = modes
+        let mode = windowMode()
+        guard mode != shownMode else { return }
+        shownMode = mode
         refreshIcon()
     }
 
     private func refreshIcon() {
-        let icon = MenuBarIcon.for(status: status, modes: shownModes)
+        let icon = MenuBarIcon.for(status: status, mode: shownMode)
         item.button?.image = icon.image()
         item.button?.setAccessibilityLabel(icon.description)
         var tip = status?.lines ?? []
-        if status?.kind == .normal || status == nil { tip.append(MenuBarIcon.modeLine(shownModes)) }
+        if status?.kind == .normal || status == nil { tip.append(MenuBarIcon.modeLine(shownMode)) }
         item.button?.toolTip = tip.joined(separator: "\n")
     }
 
@@ -260,37 +247,23 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                             editSplit: onEditSplit != nil, monitorOrder: onMonitorOrder != nil,
                             donationURL: donationURL, bugReport: onBugReport != nil,
                             abnormalExitPending: abnormalExitPending() && onAbnormalExitReport != nil,
-                            modes: onSetMode != nil ? windowModes() : nil, unlock: onUnlockWindow != nil,
+                            mode: onSetMode != nil ? windowMode() : nil, unlock: onUnlockWindow != nil,
                             settings: onOpenSettings != nil, target: self) {
             menu.addItem(i)
         }
     }
 
-    /// §23 「창 모드」 submenu: every monitor at once, then each monitor (with two or more); checked = the mode now.
-    static func modeMenu(_ modes: [WindowMode], target: MenuBarController?) -> NSMenuItem {
+    /// §23 「창 모드」 submenu: three items (normal · magnet · locked), the mode now checked — §23.6 ZP-99: every
+    /// monitor, no per-monitor items.
+    static func modeMenu(_ mode: WindowMode, target: MenuBarController?) -> NSMenuItem {
         let top = NSMenuItem(title: windowModeMenuTitle, action: nil, keyEquivalent: "")
         let sub = NSMenu(title: windowModeMenuTitle)
-        func add(_ menu: NSMenu, monitor: Int?, current: WindowMode?) {
-            for m in WindowMode.allCases {
-                let i = NSMenuItem(title: m.title, action: #selector(MenuBarController.modeItem(_:)), keyEquivalent: "")
-                i.target = target
-                i.representedObject = ModeChoice(mode: m, monitor: monitor)
-                i.state = current == m ? .on : .off
-                menu.addItem(i)
-            }
-        }
-        let header = NSMenuItem(title: allMonitorsMenuTitle, action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        sub.addItem(header)
-        add(sub, monitor: nil, current: Set(modes).count == 1 ? modes.first : nil)
-        if modes.count > 1 {
-            for (i, m) in modes.enumerated() {
-                sub.addItem(.separator())
-                let h = NSMenuItem(title: monitorMenuTitle(i + 1), action: nil, keyEquivalent: "")
-                h.isEnabled = false
-                sub.addItem(h)
-                add(sub, monitor: i + 1, current: m)
-            }
+        for m in WindowMode.allCases {
+            let i = NSMenuItem(title: m.title, action: #selector(MenuBarController.modeItem(_:)), keyEquivalent: "")
+            i.target = target
+            i.representedObject = ModeChoice(mode: m)
+            i.state = mode == m ? .on : .off
+            sub.addItem(i)
         }
         top.submenu = sub
         return top
@@ -299,7 +272,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     /// The menu's items, built without a status item (tests read the titles). `target` nil = items act on nothing.
     static func items(status: AppStatus?, license: LicenseMenu?, pinsOn: Bool, loginOn: Bool, editSplit: Bool,
                       monitorOrder: Bool, donationURL: URL?, bugReport: Bool = false,
-                      abnormalExitPending: Bool = false, modes: [WindowMode]? = nil, unlock: Bool = false,
+                      abnormalExitPending: Bool = false, mode: WindowMode? = nil, unlock: Bool = false,
                       settings: Bool = false, target: MenuBarController?) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         func action(_ title: String, _ selector: Selector) -> NSMenuItem {
@@ -316,7 +289,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             items.append(action(Self.abnormalExitMenuTitle, #selector(MenuBarController.abnormalExitItem)))
             items.append(.separator())
         }
-        if let modes, status?.kind ?? .normal == .normal { info(MenuBarIcon.modeLine(modes)) }  // §23.5 첫 줄
+        if let mode, status?.kind ?? .normal == .normal { info(MenuBarIcon.modeLine(mode)) }  // §23.5 첫 줄
         for line in status?.lines ?? [] { info(line) }
         if let line = license?.statusLine() { info(line) }
         if status?.trusted == false {
@@ -337,7 +310,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let pins = action(Self.pinMenuTitle, #selector(MenuBarController.togglePinsItem))
         pins.state = pinsOn ? .on : .off
         items.append(pins)
-        if let modes { items.append(modeMenu(modes, target: target)) }  // §23.1
+        if let mode { items.append(modeMenu(mode, target: target)) }  // §23.1
         if unlock { items.append(action(Self.unlockMenuTitle, #selector(MenuBarController.unlockItem))) }  // §23.3
         if editSplit { items.append(action(Self.splitEditorMenuTitle, #selector(MenuBarController.editSplit))) }
         if monitorOrder { items.append(action(Self.monitorOrderMenuTitle, #selector(MenuBarController.monitorOrder))) }
@@ -374,7 +347,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func unlockItem() { onUnlockWindow?() }
     @objc fileprivate func modeItem(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? ModeChoice else { return }
-        onSetMode?(choice.mode, choice.monitor)
+        onSetMode?(choice.mode)
     }
 
     @objc private func toggleLogin() {
@@ -397,8 +370,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 /// One 「창 모드」 choice (`representedObject` of its item).
 final class ModeChoice: NSObject {
     let mode: WindowMode
-    let monitor: Int?
-    init(mode: WindowMode, monitor: Int?) { self.mode = mode; self.monitor = monitor }
+    init(mode: WindowMode) { self.mode = mode }
 }
 
 // MARK: - diagnostics (§21.3 · §21.4)

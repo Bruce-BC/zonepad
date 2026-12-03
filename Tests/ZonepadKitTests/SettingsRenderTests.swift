@@ -28,7 +28,7 @@ final class SettingsRenderTests: XCTestCase {
         list = ["1.3.12", "2.q.1w"]
 
         [window_mode]
-        per_monitor = { "M" = "magnet" }
+        default = "magnet"
         """.write(to: config, atomically: true, encoding: .utf8)
         var env = SettingsEnvironment()
         env.displays = { [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin] }

@@ -54,7 +54,7 @@ final class WindowModeRound1Tests: XCTestCase {
     func testSavedModesAndLocksSurviveARestart() {
         modes.locks = LockStore(url: locksURL)
         modes.modeStore = WindowModeStore(url: modesURL)
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         XCTAssertEqual(modes.source, "saved")
@@ -71,7 +71,7 @@ final class WindowModeRound1Tests: XCTestCase {
         m2.locks = LockStore(url: locksURL)
         m2.modeStore = WindowModeStore(url: modesURL)
         m2.start()
-        XCTAssertEqual(m2.modes(), [.locked, .locked, .locked], "the mode set from the CLI survives the restart")
+        XCTAssertEqual(m2.mode, .locked, "the mode set from the CLI survives the restart")
         XCTAssertEqual(m2.source, "saved")
         XCTAssertEqual(m2.locks.locks.map(\.frame), [z1], "a restart keeps the locks")
         XCTAssertEqual(watcher2.watched.count, 1, "and watches the locked window again")
@@ -98,7 +98,7 @@ final class WindowModeRound1Tests: XCTestCase {
         let modes2 = r2.service.modes
         modes2.locks = LockStore(url: locksURL)
         let saved = WindowModeStore(url: modesURL)
-        saved.set(WindowModeTable(default: .locked))
+        saved.set(.locked)
         modes2.modeStore = WindowModeStore(url: modesURL)
         modes2.start()
         XCTAssertEqual(modes2.locks.locks.count, 3, "nothing pruned before the first scan settles")
@@ -116,7 +116,7 @@ final class WindowModeRound1Tests: XCTestCase {
         r.ax.add(id: 1, w)
         r.ax.trusted = false
         modes.locks = LockStore(url: locksURL)
-        WindowModeStore(url: modesURL).set(WindowModeTable(default: .locked))
+        WindowModeStore(url: modesURL).set(.locked)
         modes.modeStore = WindowModeStore(url: modesURL)
         modes.start()
         r.sched.runAll()
@@ -128,32 +128,61 @@ final class WindowModeRound1Tests: XCTestCase {
         XCTAssertEqual(watcher.watched.count, 1, "and the lock gets its AX watch (re-attach on permission)")
     }
 
+    /// §23.6 ZP-99: a version-1 `modes.json` (a default + per-monitor modes) reads as its default mode alone and is
+    /// rewritten at once as version 2 — the per-monitor values are gone from the file, not only ignored.
+    func testVersion1ModesFileKeepsItsDefaultAndDropsThePerMonitorModes() throws {
+        try FileManager.default.createDirectory(at: modesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try #"{"version":1,"default":"magnet","per_monitor":{"M":"locked","B":"normal"}}"#
+            .write(to: modesURL, atomically: true, encoding: .utf8)
+        let store = WindowModeStore(url: modesURL)
+        XCTAssertEqual(store.mode, .magnet)
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: modesURL)) as? [String: Any]
+        XCTAssertEqual(json?["version"] as? Int, 2)
+        XCTAssertEqual(json?["mode"] as? String, "magnet")
+        XCTAssertNil(json?["per_monitor"], "rewritten without the per-monitor modes")
+        XCTAssertNil(json?["default"])
+        XCTAssertEqual(permissions(modesURL), 0o600)
+        XCTAssertEqual(WindowModeStore(url: modesURL).mode, .magnet, "the rewritten file reads back")
+        modes.modeStore = WindowModeStore(url: modesURL)
+        XCTAssertEqual(modes.mode, .magnet)
+        XCTAssertEqual(modes.source, "saved")
+    }
+
+    func testVersion2ModesFileRoundTrips() throws {
+        WindowModeStore(url: modesURL).set(.locked)
+        XCTAssertEqual(try String(contentsOf: modesURL, encoding: .utf8).filter { !$0.isWhitespace },
+                       #"{"mode":"locked","version":2}"#)
+        XCTAssertEqual(WindowModeStore(url: modesURL).mode, .locked)
+        WindowModeStore(url: modesURL).set(nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: modesURL.path))
+    }
+
     func testResetAndSettingBackToTheConfigurationForgetTheSavedModes() {
         modes.modeStore = WindowModeStore(url: modesURL)
-        modes.setMode(.magnet, monitor: 2)
+        modes.setMode(.magnet)
         XCTAssertEqual(modes.source, "saved")
         XCTAssertTrue(FileManager.default.fileExists(atPath: modesURL.path))
         modes.resetModes()
         XCTAssertEqual(modes.source, "config")
-        XCTAssertEqual(modes.modes(), [.normal, .normal, .normal])
+        XCTAssertEqual(modes.mode, .normal)
         XCTAssertFalse(FileManager.default.fileExists(atPath: modesURL.path))
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         XCTAssertEqual(modes.source, "saved")
-        modes.setMode(.normal, monitor: nil)  // = config.toml's own modes
+        modes.setMode(.normal)  // = config.toml's own modes
         XCTAssertEqual(modes.source, "config", "set back to the configuration's: config.toml rules again")
         XCTAssertFalse(FileManager.default.fileExists(atPath: modesURL.path))
     }
 
     func testModeResetCommand() {
         let h = r.handler()
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         XCTAssertEqual(h.handle(.modeReset).message, "Mode: Normal (config)\nlocked windows: 0")
     }
 
     // MARK: - I2 a lock check never cancels the user's own placement
 
     func testLockCheckNeverCancelsTheUsersFullScreenPlacement() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         // a full-screen app on monitor 3 (builtin) that leaves full screen when asked
         let fs = FakeWindow(frame: FakeDisplays.builtin.frame, pid: 500)
@@ -175,7 +204,7 @@ final class WindowModeRound1Tests: XCTestCase {
         let live = FakeAnimator()
         r.service.mover = AnimationCoordinator(mode: .live, motion: FakeMotion().settings, immediate: ImmediateMover(),
                                                ghost: FakeAnimator(), live: live)
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         live.complete()
         r.sched.runAll()
@@ -198,7 +227,7 @@ final class WindowModeRound1Tests: XCTestCase {
     // MARK: - I3 grab margin · mouse down · budget
 
     func testPressInTheResizeMarginIsAUserDrag() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         modes.drag.handle(.down(Point(x: z1.maxX + 4, y: z1.midY), at: 0))  // just outside the right edge
@@ -215,7 +244,7 @@ final class WindowModeRound1Tests: XCTestCase {
     }
 
     func testChangesWhileTheMouseIsDownWaitForTheReleaseAndAreNeverCharged() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         for i in 1...7 {  // more than the fight budget (5 in 10 s), all the user's
@@ -233,7 +262,7 @@ final class WindowModeRound1Tests: XCTestCase {
     }
 
     func testOSButtonStateDefersTooAndALostReleaseIsRecovered() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         var down = true
@@ -253,7 +282,7 @@ final class WindowModeRound1Tests: XCTestCase {
     // MARK: - I4 locks move with their monitor
 
     func testMonitorThatMovesCarriesItsLocks() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         XCTAssertEqual(modes.locks.locks.first?.visible, FakeDisplays.mid.visibleFrame)
@@ -277,7 +306,7 @@ final class WindowModeRound1Tests: XCTestCase {
     }
 
     func testResolutionChangeScalesTheLockAndAClampedFrameIsNotAdopted() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.2")  // top-right quarter of M (1920 wide)
         let z2 = r.expected("2.3.2")
         let smaller = DisplayInfo(id: "M", frame: Rect(x: 0, y: 0, width: 1440, height: 900),
@@ -296,7 +325,7 @@ final class WindowModeRound1Tests: XCTestCase {
     }
 
     func testDetachedMonitorDropsItsLocksBeforeAnyCheck() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         r.disp.list = [FakeDisplays.builtin, FakeDisplays.left]  // M detached; the screens notification comes later
         let rescued = Rect(x: 2000, y: 100, width: 500, height: 400)  // macOS moved the window to B
@@ -310,7 +339,7 @@ final class WindowModeRound1Tests: XCTestCase {
     }
 
     func testMonitorChangeHoldsChecksAndChargesNothing() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         for _ in 1...7 {  // a monitor that keeps reconnecting: each settles, none counts as the app fighting
@@ -326,7 +355,7 @@ final class WindowModeRound1Tests: XCTestCase {
     // MARK: - I5 other Spaces
 
     func testAnotherSpaceIsAllowedAndCheckedOnReturnAtNoBudget() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         for i in 1...7 {
@@ -351,7 +380,7 @@ final class WindowModeRound1Tests: XCTestCase {
     // MARK: - I6 the mouse tap stops mid-drag
 
     func testMouseTapStoppingMidDragClearsTheHUD() {
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         modes.drag.handle(.down(Point(x: z1.midX, y: z1.minY + 10), at: 0))
@@ -369,19 +398,19 @@ final class WindowModeRound1Tests: XCTestCase {
     }
 
     func testModeChangeMidDragCancelsThePreview() {
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         let z1 = r.expected("2.3.1")
         modes.drag.handle(.down(Point(x: z1.midX, y: z1.minY + 10), at: 0))
         w.frame = Rect(x: 1000, y: 600, width: z1.width, height: z1.height)
         modes.drag.handle(.dragged(Point(x: 1400, y: 800), at: 50))
         XCTAssertNotNil(overlay.lastScene, "zone preview shown")
-        modes.setMode(.normal, monitor: nil)
+        modes.setMode(.normal)
         XCTAssertEqual(overlay.events.last, .hide, "the preview goes with the magnet mode")
         modes.drag.handle(.up(Point(x: 1400, y: 800), shift: false, at: 100))
         r.sched.runAll()
         XCTAssertEqual(w.frame, Rect(x: 1000, y: 600, width: z1.width, height: z1.height), "no drop in normal mode")
-        modes.setMode(.magnet, monitor: nil)
+        modes.setMode(.magnet)
         place("2.3.1")
         modes.drag.handle(.down(Point(x: z1.midX, y: z1.minY + 10), at: 2000))
         XCTAssertNotNil(modes.drag.pressedWindow, "the next drag works")
@@ -416,7 +445,7 @@ final class WindowModeRound1Tests: XCTestCase {
         let log = AppLog(directory: dir.appendingPathComponent("log"), build: "test")
         r.service.log = log
         modes.locks = LockStore(url: blocker.appendingPathComponent("locks.json"))
-        modes.setMode(.locked, monitor: nil)
+        modes.setMode(.locked)
         place("2.3.1")
         place("2.3.4")
         XCTAssertNotNil(modes.locks.saveError)

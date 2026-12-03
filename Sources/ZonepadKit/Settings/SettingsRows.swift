@@ -69,7 +69,7 @@ struct StopRow: View {
         if stop == .orderList { return true }
         guard let kind = entry?.kind else { return false }
         switch kind {
-        case .addressList, .modeMap, .presetTables: return true
+        case .addressList, .presetTables: return true
         default: return false
         }
     }
@@ -132,8 +132,6 @@ struct FieldControl: View {
             }
         case .addressList:
             FavoritesList(model: model, focused: focused)
-        case .modeMap:
-            PerMonitorList(model: model, focused: focused)
         case .presetTables:
             LayoutsEditorView(model: model, focused: focused)
         case .alias:
@@ -303,34 +301,5 @@ struct ListRowBackground: View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         shape.fill(selected ? Color.accentColor.opacity(0.26) : Color.primary.opacity(0.04))
             .overlay(shape.strokeBorder(Color.accentColor.opacity(selected ? 0.85 : 0), lineWidth: 1.5))
-    }
-}
-
-/// `[window_mode] per_monitor`: one row per monitor (zonepad's numbers), ← → its mode, delete back to the default.
-struct PerMonitorList: View {
-    @ObservedObject var model: SettingsModel
-    let focused: Bool
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(model.perMonitorRows.enumerated()), id: \.offset) { i, row in
-                let own = model.configuration.windowModes.perMonitor[row.id]?.rawValue
-                HStack(spacing: 10) {
-                    Text(row.connected ? "\(i + 1)" : "–").font(.system(size: 12, weight: .semibold).monospacedDigit()).frame(width: 18)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(row.name ?? row.id).font(.system(size: 12)).lineLimit(1)
-                        if !row.connected { Text(SettingsText.notConnected).font(.system(size: 10)).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    ChoiceChips(choices: ["default"] + WindowMode.allCases.map(\.rawValue), selected: own ?? "default") { pick in
-                        model.focus(.field("window_mode.per_monitor"))
-                        var map = model.configuration.windowModes.perMonitor.mapValues(\.rawValue)
-                        map[row.id] = pick == "default" ? nil : pick
-                        model.set("window_mode.per_monitor", .map(map))
-                    }
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(ListRowBackground(selected: focused && model.monitorIndex == i))
-            }
-        }
     }
 }

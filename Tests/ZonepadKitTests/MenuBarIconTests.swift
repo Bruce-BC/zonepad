@@ -3,41 +3,42 @@ import XCTest
 import ZonepadCore
 @testable import ZonepadKit
 
-/// spec §23.5 ZP-84: the menu bar icon per window mode — errors first, then normal / magnet / locked / mixed.
+/// spec §23.5 ZP-84: the menu bar icon per window mode — errors first, then normal / magnet / locked (§23.6 ZP-99: no
+/// mixed state, one mode for every monitor).
 final class MenuBarIconTests: XCTestCase {
     let ok = AppStatus(trusted: true, secureInput: false, configError: nil)
 
     func testIconErrorBeatsMode() {
-        let noPermission = MenuBarIcon.for(status: AppStatus(trusted: false, secureInput: false, configError: nil), modes: [.locked])
+        let noPermission = MenuBarIcon.for(status: AppStatus(trusted: false, secureInput: false, configError: nil), mode: .locked)
         XCTAssertEqual(noPermission.symbol, "exclamationmark.triangle")
         XCTAssertNil(noPermission.badge)
         let config = MenuBarIcon.for(status: AppStatus(trusted: true, secureInput: false, configError: ConfigError(line: 3, message: "x")),
-                                     modes: [.magnet])
+                                     mode: .magnet)
         XCTAssertEqual(config.symbol, "exclamationmark.circle")
         XCTAssertNil(config.badge)
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.magnet]).badge, .magnet, "back to the mode once the error is gone")
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .magnet).badge, .magnet, "back to the mode once the error is gone")
     }
 
     func testIconPerMode() {
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.normal, .normal]), MenuBarIcon(
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .normal), MenuBarIcon(
             symbols: [MenuBarIcon.baseSymbol], badge: nil, description: "zonepad — Normal mode"))
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.magnet]).badge, .magnet)
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.locked, .locked]).badge, .lock)
-        XCTAssertEqual(MenuBarIcon.for(status: nil, modes: []).badge, nil, "before the first status: normal")
-        for m in WindowMode.allCases { XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [m]).symbol, MenuBarIcon.baseSymbol) }
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .magnet).badge, .magnet)
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .locked).badge, .lock)
+        XCTAssertEqual(MenuBarIcon.for(status: nil, mode: .normal).badge, nil, "before the first status: normal")
+        for m in WindowMode.allCases { XCTAssertEqual(MenuBarIcon.for(status: ok, mode: m).symbol, MenuBarIcon.baseSymbol) }
     }
 
-    func testIconMixedWhenMonitorsDiffer() {
-        let icon = MenuBarIcon.for(status: ok, modes: [.magnet, .normal])
-        XCTAssertEqual(icon.badge, .mixed)
-        XCTAssertEqual(MenuBarIcon.modeLine([.magnet, .normal]), "Mode: Mixed (1: Magnet · 2: Normal)")
-        XCTAssertEqual(MenuBarIcon.modeLine([.locked, .locked]), "Mode: Locked")
-        XCTAssertEqual(MenuBarIcon.modeLine([]), "Mode: Normal")
+    /// §23.6: three states — no mixed badge, one mode line.
+    func testThreeIconStatesAndOneModeLine() {
+        XCTAssertEqual(MenuBarIcon.Badge.allCases, [.magnet, .lock])
+        XCTAssertEqual(Set(WindowMode.allCases.map { MenuBarIcon.for(status: ok, mode: $0) }).count, 3)
+        XCTAssertEqual(MenuBarIcon.modeLine(.magnet), "Mode: Magnet")
+        XCTAssertEqual(MenuBarIcon.modeLine(.normal), "Mode: Normal")
     }
 
     func testSecureInputIconDiffersFromLocked() {
-        let secure = MenuBarIcon.for(status: AppStatus(trusted: true, secureInput: true, configError: nil), modes: [.locked])
-        let locked = MenuBarIcon.for(status: ok, modes: [.locked])
+        let secure = MenuBarIcon.for(status: AppStatus(trusted: true, secureInput: true, configError: nil), mode: .locked)
+        let locked = MenuBarIcon.for(status: ok, mode: .locked)
         XCTAssertFalse(secure.symbols.contains("lock"))
         XCTAssertFalse(secure.symbols.contains("exclamationmark.lock"), "§23.5: not a lock shape")
         XCTAssertNotEqual(secure.symbols, locked.symbols)
@@ -46,19 +47,18 @@ final class MenuBarIconTests: XCTestCase {
     }
 
     func testIconDescriptionNamesMode() {
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.magnet]).description, "zonepad — Magnet mode")
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.locked]).description, "zonepad — Locked mode")
-        XCTAssertEqual(MenuBarIcon.for(status: ok, modes: [.normal]).description, "zonepad — Normal mode")
-        XCTAssertTrue(MenuBarIcon.for(status: ok, modes: [.locked, .magnet]).description.contains("Mixed"))
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .magnet).description, "zonepad — Magnet mode")
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .locked).description, "zonepad — Locked mode")
+        XCTAssertEqual(MenuBarIcon.for(status: ok, mode: .normal).description, "zonepad — Normal mode")
     }
 
-    /// Renders each mode icon at 18 pt on a light and a dark menu bar; the four must differ from each other. With
+    /// Renders each mode icon at 18 pt on a light and a dark menu bar; the three must differ from each other. With
     /// `ZONEPAD_ICON_DIR` set the PNGs are written there to look at.
     func testRenderedIconsDiffer() throws {
         var bitmaps: [String: Data] = [:]
         let out = ProcessInfo.processInfo.environment["ZONEPAD_ICON_DIR"].map { URL(fileURLWithPath: $0) }
-        for (name, modes) in [("normal", [WindowMode.normal]), ("magnet", [.magnet]), ("locked", [.locked]), ("mixed", [.magnet, .normal])] {
-            let icon = MenuBarIcon.for(status: ok, modes: modes)
+        for (name, mode) in [("normal", WindowMode.normal), ("magnet", .magnet), ("locked", .locked)] {
+            let icon = MenuBarIcon.for(status: ok, mode: mode)
             let image = try XCTUnwrap(icon.image(), name)
             XCTAssertTrue(image.isTemplate, name)
             XCTAssertEqual(image.size.height, 18, accuracy: 4, name)
@@ -71,7 +71,7 @@ final class MenuBarIconTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(Set(bitmaps.values).count, 4, "every mode looks different")
+        XCTAssertEqual(Set(bitmaps.values).count, 3, "every mode looks different")
     }
 
     /// The template drawn as the menu bar would: black on light, white on dark, at 4× for a look.

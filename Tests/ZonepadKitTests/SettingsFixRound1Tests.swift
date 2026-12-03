@@ -100,30 +100,21 @@ final class SettingsFixRound1Tests: XCTestCase {
 
     // MARK: - Important 3: forms the line editor cannot change
 
-    func testSubTableInlineAndDottedFormsAreRefusedNotSaved() throws {
-        let sub = "[window_mode.per_monitor]\n\"M\" = \"magnet\"\n"
-        var m = try makeModel(sub)
-        XCTAssertTrue(m.isSet("window_mode.per_monitor"), "a value in a form the editor does not see still counts as set")
-        focus(m, .field("window_mode.per_monitor"))
-        m.handle(.down)  // M
-        m.handle(.right)
-        XCTAssertEqual(m.message, SettingsText.formNotEditable("window_mode.per_monitor"))
-        XCTAssertNotNil(m.fieldErrors[.field("window_mode.per_monitor")])
-        XCTAssertEqual(fileText(), sub)
-        m.handle(.delete, .command)
-        XCTAssertEqual(m.message, SettingsText.formNotEditable("window_mode.per_monitor"), "never 「Saved」 for nothing")
-        XCTAssertEqual(fileText(), sub)
-        XCTAssertTrue(cleared.isEmpty)
-
+    /// (The sub-table form `[window_mode.per_monitor]` went with the per-monitor modes, §23.6 ZP-99: no table-valued key
+    /// is left in config.toml, so inline tables and dotted keys are the forms the line editor cannot see.)
+    func testInlineAndDottedFormsAreRefusedNotSaved() throws {
         let inline = "overlay = { dim = 0.3 }\n"
-        m = try makeModel(inline)
+        var m = try makeModel(inline)
+        XCTAssertTrue(m.isSet("overlay.dim"), "a value in a form the editor does not see still counts as set")
         focus(m, .field("overlay.dim"))
         m.handle(.right)
         XCTAssertEqual(m.message, SettingsText.formNotEditable("overlay.dim"))
+        XCTAssertNotNil(m.fieldErrors[.field("overlay.dim")])
         XCTAssertEqual(fileText(), inline)
         m.handle(.delete, .command)
-        XCTAssertEqual(m.message, SettingsText.formNotEditable("overlay.dim"))
+        XCTAssertEqual(m.message, SettingsText.formNotEditable("overlay.dim"), "never 「Saved」 for nothing")
         XCTAssertEqual(fileText(), inline)
+        XCTAssertTrue(cleared.isEmpty)
 
         let dotted = "overlay.dim = 0.3\n"
         m = try makeModel(dotted)
@@ -198,31 +189,29 @@ final class SettingsFixRound1Tests: XCTestCase {
         XCTAssertEqual(cleared[0].old, .bool(true)); XCTAssertEqual(cleared[0].new, .bool(false))
         m.handle(.z, .command)
         XCTAssertEqual(restored, ["pinning.enabled"])
-        // the per-monitor map: old and new say which monitor changed
-        focus(m, .field("window_mode.per_monitor"))
-        m.handle(.down); m.handle(.right)  // M → normal
-        XCTAssertEqual(cleared.last?.old, .map([:])); XCTAssertEqual(cleared.last?.new, .map(["M": "normal"]))
+        // the one window mode (§23.6): old and new values
+        focus(m, .field("window_mode.default"))
+        m.handle(.right)  // normal → magnet
+        XCTAssertEqual(cleared.last?.id, "window_mode.default")
+        XCTAssertEqual(cleared.last?.old, .text("normal")); XCTAssertEqual(cleared.last?.new, .text("magnet"))
     }
 
-    func testOnlyTheChangedModeKeyLeavesTheSavedModes() {
-        let config = WindowModeTable(default: .normal, perMonitor: ["L": .locked])
-        let saved = WindowModeTable(default: .magnet, perMonitor: ["M": .locked, "B": .magnet])
-        XCTAssertEqual(saved.returning(defaultMode: true, monitors: [], to: config),
-                       WindowModeTable(default: .normal, perMonitor: ["M": .locked, "B": .magnet]))
-        XCTAssertEqual(saved.returning(defaultMode: false, monitors: ["M", "L"], to: config),
-                       WindowModeTable(default: .magnet, perMonitor: ["L": .locked, "B": .magnet]))
-        // the service: one monitor's saved mode goes, the rest stay; the returned closure puts them back
+    func testChangingTheModeHereDropsTheSavedModeAndUndoPutsItBack() {
+        // the service: the one saved mode goes (config.toml rules again); the returned closure puts it back
         let r = Rig()
         let modes = r.service.modes
         modes.modeStore = WindowModeStore(url: dir.appendingPathComponent("modes.json"))
-        modes.setMode(.locked, monitor: 1)
-        modes.setMode(.magnet, monitor: 2)
-        XCTAssertNil(modes.dropSaved(defaultMode: true, monitors: []), "the default was not saved over")
-        let back = modes.dropSaved(defaultMode: false, monitors: ["L"])
-        XCTAssertEqual(modes.modes(), [.normal, .magnet, .normal])
-        XCTAssertEqual(modes.source, "saved")
+        XCTAssertNil(modes.dropSaved(), "nothing saved: nothing to drop")
+        modes.setMode(.magnet)
+        let back = AppController.clearOverride("window_mode.default", old: .text("normal"), new: .text("locked"), service: r.service)
+        XCTAssertNotNil(back)
+        XCTAssertEqual(modes.source, "config")
+        XCTAssertEqual(modes.mode, .normal)
         back?()
-        XCTAssertEqual(modes.modes(), [.locked, .magnet, .normal])
+        XCTAssertEqual(modes.mode, .magnet)
+        XCTAssertEqual(modes.source, "saved")
+        XCTAssertNil(AppController.clearOverride("window_mode.per_monitor", old: .text(""), new: .text(""), service: r.service),
+                     "no per-monitor key any more")
         // the app's wiring: pins come back as they were
         r.service.pins.enabledOverride = false
         let undo = AppController.clearOverride("pinning.enabled", old: .bool(true), new: .bool(false), service: r.service)

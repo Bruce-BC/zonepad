@@ -124,21 +124,25 @@ public final class LockStore {
     }
 }
 
-/// §23.1: the modes set from the menu, the CLI or `[keys] mode_cycle`, kept in `modes.json` (0600, next to
-/// `locks.json`) so they survive a restart. `[window_mode]` in config.toml stays the default: a saved table wins until
-/// it is set back to the configuration's modes or reset (`zonepad mode --reset`). Main thread only.
+/// §23.1: the mode set from the menu, the CLI or `[keys] mode_cycle`, kept in `modes.json` (0600, next to
+/// `locks.json`) so it survives a restart. `[window_mode] default` in config.toml stays the default: a saved mode wins
+/// until it is set back to the configuration's or reset (`zonepad mode --reset`). Main thread only.
+/// §23.6 ZP-99: version 2 holds one mode for every monitor; a version 1 file (`default` + `per_monitor`) is read as
+/// its `default` (the per-monitor values go) and written again as version 2.
 public final class WindowModeStore {
     private struct File: Codable {
         var version: Int
-        var defaultMode: WindowMode
-        var perMonitor: [String: WindowMode]
-        enum CodingKeys: String, CodingKey { case version, defaultMode = "default", perMonitor = "per_monitor" }
+        var mode: WindowMode?
+        /// version 1 only (its `per_monitor` values are not read: they go with the rewrite)
+        var defaultMode: WindowMode?
+        enum CodingKeys: String, CodingKey { case version, mode, defaultMode = "default" }
     }
+    static let version = 2
 
     private var file: StateFile<File>
     public var url: URL? { file.url }
-    /// The saved modes; nil = none saved (the configuration's).
-    public private(set) var table: WindowModeTable?
+    /// The saved mode; nil = none saved (the configuration's).
+    public private(set) var mode: WindowMode?
     public var loadProblem: String? { file.loadProblem }
     public var saveError: String? { file.saveError }
 
@@ -146,12 +150,14 @@ public final class WindowModeStore {
 
     public init(url: URL? = nil) {
         file = StateFile(url: url)
-        table = file.load().map { WindowModeTable(default: $0.defaultMode, perMonitor: $0.perMonitor) }
+        guard let loaded = file.load() else { return }
+        mode = loaded.version >= Self.version ? loaded.mode : loaded.defaultMode
+        if loaded.version < Self.version { set(mode) }  // the old file goes: one mode, version 2
     }
 
-    /// Saves `table`; nil = forgets the saved modes (the file goes).
-    public func set(_ table: WindowModeTable?) {
-        self.table = table
-        file.save(table.map { File(version: 1, defaultMode: $0.defaultMode, perMonitor: $0.perMonitor) })
+    /// Saves `mode`; nil = forgets the saved mode (the file goes).
+    public func set(_ mode: WindowMode?) {
+        self.mode = mode
+        file.save(mode.map { File(version: Self.version, mode: $0) })
     }
 }

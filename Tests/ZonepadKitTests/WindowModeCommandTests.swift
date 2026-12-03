@@ -9,17 +9,13 @@ final class WindowModeCommandTests: XCTestCase {
         let r = Rig()
         r.service.modes.isRunning = { _ in true }
         let h = r.handler()
-        XCTAssertEqual(h.handle(.mode(nil, monitor: nil)).message, "Mode: Normal (config)\nlocked windows: 0")
-        let set = h.handle(.mode(.magnet, monitor: 2))
+        XCTAssertEqual(h.handle(.mode(nil)).message, "Mode: Normal (config)\nlocked windows: 0")
+        let set = h.handle(.mode(.magnet))
         XCTAssertTrue(set.ok)
-        XCTAssertEqual(set.message, "monitor 2: magnet (saved)\nlocked windows: 0")
-        XCTAssertEqual(h.handle(.mode(nil, monitor: nil)).message,
-                       "Mode: Mixed (1: Normal · 2: Magnet · 3: Normal) (saved)\n1  normal\n2  magnet\n3  normal\nlocked windows: 0")
-        XCTAssertEqual(h.handle(.mode(.locked, monitor: nil)).message.components(separatedBy: "\n").first, "Mode: Locked (saved)")
-        let bad = h.handle(.mode(.magnet, monitor: 9))
-        XCTAssertFalse(bad.ok)
-        XCTAssertEqual(bad.message, "no monitor 9 (monitors 1–3)")
-        XCTAssertFalse(h.handle(.mode(nil, monitor: 9)).ok)
+        XCTAssertEqual(set.message, "Mode: Magnet (saved)\nlocked windows: 0", "§23.6: one mode + its source, no monitor lines")
+        XCTAssertEqual(h.handle(.mode(nil)).message, "Mode: Magnet (saved)\nlocked windows: 0")
+        XCTAssertEqual(h.handle(.mode(.locked)).message.components(separatedBy: "\n").first, "Mode: Locked (saved)")
+        XCTAssertEqual(h.handle(.modeReset).message, "Mode: Normal (config)\nlocked windows: 0")
     }
 
     func testUnlockCommand() {
@@ -31,7 +27,7 @@ final class WindowModeCommandTests: XCTestCase {
         r.ax.focused = w
         let h = r.handler()
         XCTAssertEqual(h.handle(.unlock).message, "the focused window is not locked")
-        r.service.modes.setMode(.locked, monitor: nil)
+        r.service.modes.setMode(.locked)
         _ = r.service.place(ZoneAddress.parse("2.3.1")!, window: w)
         r.sched.runAll()
         XCTAssertEqual(h.handle(.unlock), ZonepadResponse(ok: true, message: "unlocked"))
@@ -40,24 +36,22 @@ final class WindowModeCommandTests: XCTestCase {
     }
 
     func testDoctorLine() {
-        XCTAssertEqual(CommandHandler.windowModeLine([.normal, .normal], source: "config", mouse: false),
-                       "window mode: Normal (config) · mouse: off")
-        XCTAssertEqual(CommandHandler.windowModeLine([.magnet, .normal], source: "saved", mouse: true),
-                       "window mode: Mixed (1: Magnet · 2: Normal) (saved) · mouse: listening")
+        XCTAssertEqual(CommandHandler.windowModeLine(.normal, source: "config", mouse: false), "mode: normal (config) · mouse: off")
+        XCTAssertEqual(CommandHandler.windowModeLine(.magnet, source: "saved", mouse: true),
+                       "mode: magnet (saved) · mouse: listening", "§23.6: one `mode:` line")
     }
 
     func testMenuModeLineAndItems() {
         let ok = AppStatus(trusted: true, secureInput: false, configError: nil)
         let items = MenuBarController.items(status: ok, license: nil, pinsOn: false, loginOn: false, editSplit: false,
-                                            monitorOrder: false, donationURL: nil, modes: [.magnet, .normal], unlock: true,
+                                            monitorOrder: false, donationURL: nil, mode: .magnet, unlock: true,
                                             target: nil)
-        XCTAssertEqual(items.first?.title, "Mode: Mixed (1: Magnet · 2: Normal)", "§23.5: the menu's first line")
+        XCTAssertEqual(items.first?.title, "Mode: Magnet", "§23.5: the menu's first line")
         let modeItem = items.first { $0.title == MenuBarController.windowModeMenuTitle }
-        let sub = modeItem?.submenu?.items.map(\.title) ?? []
-        XCTAssertEqual(sub.filter { !$0.isEmpty }, ["모든 모니터", "Normal", "Magnet", "Locked", "모니터 1", "Normal", "Magnet", "Locked",
-                                                    "모니터 2", "Normal", "Magnet", "Locked"])
-        let checked = modeItem?.submenu?.items.filter { $0.state == .on }.map(\.title)
-        XCTAssertEqual(checked, ["Magnet", "Normal"], "each monitor's mode; mixed = nothing checked for all")
+        let sub = modeItem?.submenu?.items ?? []
+        XCTAssertEqual(sub.map(\.title), ["Normal", "Magnet", "Locked"], "§23.6: three items, no per-monitor sections")
+        XCTAssertEqual(sub.filter { $0.state == .on }.map(\.title), ["Magnet"], "one check: the mode now")
+        XCTAssertEqual(sub.compactMap { ($0.representedObject as? ModeChoice)?.mode }, WindowMode.allCases)
         XCTAssertTrue(items.contains { $0.title == MenuBarController.unlockMenuTitle })
         // without the mode wiring: no line, no submenu (older callers)
         let plain = MenuBarController.items(status: ok, license: nil, pinsOn: false, loginOn: false, editSplit: false,
@@ -81,10 +75,10 @@ final class WindowModeCommandTests: XCTestCase {
         // the cycle chord: normal → magnet, no session
         session.handle(.keyDown(KeyStroke(key: .m, modifiers: [.control, .option]), at: 0))
         session.handle(.keyUp(.m, at: 5))
-        XCTAssertEqual(r.service.modes.modes(), [.magnet, .magnet, .magnet])
+        XCTAssertEqual(r.service.modes.mode, .magnet)
         XCTAssertTrue(session.isIdle)
         session.handle(.keyDown(KeyStroke(key: .m, modifiers: [.control, .option]), at: 10))
-        XCTAssertEqual(r.service.modes.modes(), [.locked, .locked, .locked])
+        XCTAssertEqual(r.service.modes.mode, .locked)
         _ = r.service.place(ZoneAddress.parse("2.3.1")!, window: w)
         r.sched.runAll()
         XCTAssertEqual(r.service.modes.locks.locks.count, 1)

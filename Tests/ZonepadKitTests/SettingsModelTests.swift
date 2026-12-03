@@ -100,7 +100,7 @@ final class SettingsModelTests: XCTestCase {
                     m.handle(.returnKey)
                     type(m, try XCTUnwrap(Self.typed[id], "no text for \(id)"))
                     m.handle(.returnKey)
-                case .addressList, .modeMap, .presetTables, .alias:
+                case .addressList, .presetTables, .alias:
                     continue  // their own tests below
                 }
                 XCTAssertNil(m.fieldErrors[stop], "\(id): \(m.fieldErrors[stop]?.message ?? "")")
@@ -302,23 +302,19 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(fileText().contains("list"), "an empty list is the default: the line goes")
     }
 
-    func testPerMonitorModesByKeyboard() throws {
+    /// §23.6 ZP-99: the Window modes tab is one mode picker (every monitor) and the pinned-zone policy — no per-monitor
+    /// list; the picker writes `[window_mode] default` only.
+    func testWindowModesTabIsOnePicker() throws {
         let m = makeModel()
-        focus(m, .field("window_mode.per_monitor"))
-        XCTAssertEqual(m.perMonitorRows.map(\.id), ["L", "M", "B"])
-        m.handle(.down)  // M
-        m.handle(.right); m.handle(.right)  // default → normal → magnet
-        XCTAssertEqual(try parsed().windowModes.perMonitor, ["M": .magnet])
-        XCTAssertTrue(fileText().contains("per_monitor = { \"M\" = \"magnet\" }"), fileText())
-        m.handle(.delete)
-        XCTAssertTrue(try parsed().windowModes.perMonitor.isEmpty)
-        // a UUID config.toml names that is not connected is still listed (and can be dropped)
-        try "[window_mode]\nper_monitor = { \"GONE\" = \"locked\" }\n".write(to: config, atomically: true, encoding: .utf8)
-        m.refresh()
-        XCTAssertEqual(m.perMonitorRows.map(\.id), ["L", "M", "B", "GONE"])
-        XCTAssertFalse(m.perMonitorRows[3].connected)
-        m.handle(.down); m.handle(.down); m.handle(.x)
-        XCTAssertTrue(try parsed().windowModes.perMonitor.isEmpty)
+        XCTAssertEqual(m.stops(.windowModes), [.field("window_mode.default"), .field("pinning.on_occupied")])
+        XCTAssertNil(SettingsRegistry.entry("window_mode.per_monitor"))
+        focus(m, .field("window_mode.default"))
+        m.handle(.right); m.handle(.right)  // normal → magnet → locked
+        XCTAssertEqual(try parsed().windowMode, .locked)
+        XCTAssertEqual(fileText(), "[window_mode]\ndefault = \"locked\"\n")
+        m.handle(.delete, .command)
+        XCTAssertEqual(try parsed().windowMode, .normal)
+        XCTAssertFalse(fileText().contains("default"), fileText())
     }
 
     func testMonitorOrderListByKeyboard() throws {

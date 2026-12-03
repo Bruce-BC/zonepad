@@ -90,7 +90,6 @@ public final class SettingsModel: ObservableObject {
     // list selections
     @Published public private(set) var favoriteIndex = 0
     @Published public private(set) var slot: PresetKey = .one
-    @Published public private(set) var monitorIndex = 0
     @Published public private(set) var orderIndex = 0
 
     /// Tests: runs right after a write, before the read-back (another save in between).
@@ -148,19 +147,11 @@ public final class SettingsModel: ObservableObject {
 
     public func overrideNote(_ id: String) -> String? { environment.overrideNote(id) }
 
-    /// Monitors in zonepad's order now (the order list and the per-monitor modes).
+    /// Monitors in zonepad's order now (the order list).
     public var orderedDisplays: [DisplayInfo] { MonitorOrdering.ordered(displays, order: configuration.monitorOrder) }
 
     /// The order list is locked while `[monitors] order` is a fixed rule (§16.18 ruling).
     public var orderLocked: Bool { configuration.monitorOrderInConfigFile }
-
-    /// Per-monitor rows: the connected monitors in order, then UUIDs config.toml names that are not connected.
-    public var perMonitorRows: [(id: String, name: String?, connected: Bool)] {
-        let connected = orderedDisplays.map { (id: $0.id, name: $0.name, connected: true) }
-        let absent = configuration.windowModes.perMonitor.keys.sorted()
-            .filter { id in !connected.contains { $0.id == id } }.map { (id: $0, name: String?.none, connected: false) }
-        return connected + absent
-    }
 
     // MARK: - stops
 
@@ -322,7 +313,6 @@ public final class SettingsModel: ObservableObject {
             if key == .returnKey || key == .space { if case .list(let l) = v { startText(.field(id), l.joined(separator: ", ")) }; return true }
             if key == .delete || key == .x { set(id, .list([])); return true }
         case .addressList: return favoritesKey(key, mods)
-        case .modeMap: return perMonitorKey(key, mods)
         case .presetTables: return slotsKey(key, mods)
         case .alias: return false
         }
@@ -745,26 +735,6 @@ public final class SettingsModel: ObservableObject {
         return false
     }
 
-    // MARK: - per-monitor modes
-
-    private func perMonitorKey(_ key: PhysicalKey, _ mods: Modifiers) -> Bool {
-        let rows = perMonitorRows
-        if key == .up || key == .w { monitorIndex = max(0, monitorIndex - 1); return true }
-        if key == .down || key == .s { monitorIndex = min(max(0, rows.count - 1), monitorIndex + 1); return true }
-        guard rows.indices.contains(monitorIndex) else { return false }
-        let id = rows[monitorIndex].id
-        var map = configuration.windowModes.perMonitor.mapValues(\.rawValue)
-        if key == .delete || key == .x { map[id] = nil; set("window_mode.per_monitor", .map(map)); return true }
-        if let dir = horizontal(key) ?? (key == .space ? 1 : nil) {
-            let choices: [String?] = [nil] + WindowMode.allCases.map(\.rawValue)  // nil = the default mode
-            let current = choices.firstIndex(of: map[id]) ?? 0
-            map[id] = choices[((current + dir) % choices.count + choices.count) % choices.count]
-            set("window_mode.per_monitor", .map(map))
-            return true
-        }
-        return false
-    }
-
     // MARK: - monitor order (§16.18 in the window)
 
     private func orderKey(_ key: PhysicalKey, _ mods: Modifiers) -> Bool {
@@ -875,7 +845,6 @@ public final class SettingsModel: ObservableObject {
 
     private func clampSelections() {
         favoriteIndex = min(favoriteIndex, favorites.count)
-        monitorIndex = min(monitorIndex, max(0, perMonitorRows.count - 1))
         orderIndex = min(orderIndex, max(0, orderedDisplays.count - 1))
         if focusIndex >= currentStops.count { focusIndex = max(0, currentStops.count - 1) }
     }
@@ -885,7 +854,7 @@ extension SettingKind {
     /// A field that is a list of items (`x` removes one item there; the whole list resets only with cmd+delete).
     var isList: Bool {
         switch self {
-        case .addressList, .modeMap, .presetTables: return true
+        case .addressList, .presetTables: return true
         default: return false
         }
     }

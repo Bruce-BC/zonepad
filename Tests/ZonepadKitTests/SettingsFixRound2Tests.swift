@@ -163,7 +163,7 @@ final class SettingsFixRound2Tests: XCTestCase {
         XCTAssertEqual(m.message, SettingsText.listResetNeedsCommand)
         m.handle(.delete, .command)
         XCTAssertTrue(m.favorites.isEmpty, "cmd+delete still resets the list")
-        for kind: SettingKind in [.addressList, .modeMap] { XCTAssertTrue(SettingsText.hint(for: kind).contains("x"), "\(kind)") }
+        for kind: SettingKind in [.addressList] { XCTAssertTrue(SettingsText.hint(for: kind).contains("x"), "\(kind)") }
     }
 
     func testFooterFitsTheWindow() {
@@ -217,8 +217,8 @@ final class SettingsFixRound2Tests: XCTestCase {
     // MARK: - N9
 
     func testOverrideNotesSayWhatGoes() {
-        XCTAssertTrue(SettingsText.modeOverrideNote(perMonitor: true).contains("that monitor"))
-        XCTAssertTrue(SettingsText.modeOverrideNote(perMonitor: false).contains("default"))
-        XCTAssertFalse(SettingsText.modeOverrideNote(perMonitor: true).contains("saving here drops it"))
+        XCTAssertTrue(SettingsText.modeOverrideNote.contains("drops the menu mode"))
+        XCTAssertFalse(SettingsText.modeOverrideNote.contains("monitor "), "§23.6: one mode, no per-monitor wording")
+        XCTAssertFalse(SettingsText.modeOverrideNote.contains("saving here drops it"))
     }
 }

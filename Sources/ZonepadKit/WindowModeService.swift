@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import ZonepadCore
 
-/// §23 ZP-80–83: window modes per monitor — normal (free), magnet (a dropped placed window snaps to the zones of the
+/// §23 ZP-80–83: the window mode (§23.6 ZP-99: one for every monitor) — normal (free), magnet (a dropped placed window snaps to the zones of the
 /// monitor's base split) and locked (a placed window goes back to the frame it was placed at). Owned by
 /// `PlacementService` (`service.modes`). Main thread only.
 ///
@@ -42,8 +42,8 @@ public final class WindowModeService {
     /// §23.3: the displays as the window server has them now (the app: `SystemDisplays.liveDisplays`, read through CG,
     /// never AppKit's cached list); nil = `service.displays`.
     public var liveDisplays: (() -> [DisplayInfo])?
-    /// The saved modes; nil = the configuration's `[window_mode]`.
-    public var override: WindowModeTable? { modeStore.table }
+    /// The saved mode; nil = the configuration's `[window_mode] default`.
+    public var override: WindowMode? { modeStore.mode }
     /// Where the modes come from (`zonepad mode status`, doctor): `config` or `saved`.
     public var source: String { override == nil ? "config" : "saved" }
 
@@ -126,56 +126,42 @@ public final class WindowModeService {
 
     // MARK: - modes
 
-    public var table: WindowModeTable { override ?? service.configuration.windowModes }
+    /// §23.6 ZP-99: one mode for every monitor — the saved one, else config.toml's `[window_mode] default`.
+    public var mode: WindowMode { override ?? service.configuration.windowMode }
 
-    /// The mode of each monitor in zonepad's order (menu icon, `zonepad mode status`).
-    public func modes() -> [WindowMode] { table.modes(for: service.orderedDisplays().map(\.id)) }
+    /// §23.4: listen to the mouse only while the mode is magnet or locked.
+    public var needsMouse: Bool { mode != .normal }
 
-    /// §23.4: listen to the mouse only while a connected monitor is magnet or locked.
-    public var needsMouse: Bool { table.needsMouse(displayUUIDs: service.displays.displays().map(\.id)) }
-
-    /// The display holding the centre of `frame` (zonepad's order) and its mode.
+    /// The display holding the centre of `frame` (zonepad's order) and the mode.
     func display(of frame: Rect) -> (index: Int, info: DisplayInfo, mode: WindowMode)? {
         let ordered = service.orderedDisplays()
         guard let i = MonitorOrdering.index(containing: (frame.midX, frame.midY), in: ordered) else { return nil }
-        return (i, ordered[i - 1], table.mode(for: ordered[i - 1].id))
+        return (i, ordered[i - 1], mode)
     }
 
-    /// `zonepad mode <m> [--monitor n]` and the menu. nil = applied; else the error message.
-    @discardableResult
-    public func setMode(_ mode: WindowMode, monitor: Int?) -> String? {
-        var t = table
-        if let monitor {
-            let ordered = service.orderedDisplays()
-            guard monitor >= 1, monitor <= ordered.count else { return "no monitor \(monitor) (monitors 1–\(ordered.count))" }
-            t.set(mode, display: ordered[monitor - 1].id)
-        } else {
-            t.set(mode, display: nil)
-        }
-        save(t)
-        return nil
+    /// `zonepad mode <m>` and the menu: every monitor.
+    public func setMode(_ mode: WindowMode) {
+        save(mode)
     }
 
-    /// §23.1 `[keys] mode_cycle`: every monitor to the next mode, with a short HUD where the focused window is.
+    /// §23.1 `[keys] mode_cycle`: the next mode, with a short HUD where the focused window is.
     public func cycle() {
-        save(table.cycled())
-        showHUD(Self.hudText(table.defaultMode), lock: false)
+        save(mode.next)
+        showHUD(Self.hudText(mode), lock: false)
     }
 
-    /// `zonepad mode --reset`: the saved modes go; `[window_mode]` from config.toml applies again.
+    /// `zonepad mode --reset`: the saved mode goes; `[window_mode] default` from config.toml applies again.
     public func resetModes() {
         modeStore.set(nil)
         reportStoreProblems()
         apply()
     }
 
-    /// §24: the settings window saved these `[window_mode]` keys — only they go back to config.toml, the rest of the
-    /// saved modes stay. Returns how to put the saved modes back (the window's undo); nil = nothing was saved over them.
-    public func dropSaved(defaultMode: Bool, monitors: Set<String>) -> (() -> Void)? {
-        guard let saved = modeStore.table else { return nil }
-        let t = saved.returning(defaultMode: defaultMode, monitors: monitors, to: service.configuration.windowModes)
-        guard t != saved else { return nil }
-        save(t)
+    /// §24: the settings window saved `[window_mode] default` — the saved (menu / CLI) mode goes, config.toml rules.
+    /// Returns how to put it back (the window's undo); nil = none was saved.
+    public func dropSaved() -> (() -> Void)? {
+        guard let saved = modeStore.mode else { return nil }
+        resetModes()
         return { [weak self] in
             guard let self else { return }
             self.modeStore.set(saved)
@@ -184,9 +170,9 @@ public final class WindowModeService {
         }
     }
 
-    /// Saved until changed or reset; the configuration's own modes are not a saved table (config.toml rules again).
-    private func save(_ t: WindowModeTable) {
-        modeStore.set(t == service.configuration.windowModes ? nil : t)
+    /// Saved until changed or reset; the configuration's own mode is not saved (config.toml rules again).
+    private func save(_ m: WindowMode) {
+        modeStore.set(m == service.configuration.windowMode ? nil : m)
         reportStoreProblems()
         apply()
     }
@@ -250,7 +236,7 @@ public final class WindowModeService {
         var unlockedDisplays: Set<String> = []
         var newlyLocked: Set<String> = []
         for id in ids {
-            let mode = table.mode(for: id)
+            let mode = self.mode
             if mode != .locked { unlockedDisplays.insert(id) } else if applied[id] != .locked { newlyLocked.insert(id) }
             applied[id] = mode
         }
@@ -605,7 +591,7 @@ public final class WindowModeService {
     func magnetHit(_ cursor: Point) -> MagnetHit? {
         let displays = service.orderedDisplays()
         var grids: [String: PresetGrid] = [:]
-        for d in displays where table.mode(for: d.id) == .magnet {
+        for d in displays where mode == .magnet {
             if let key = service.recent.preset(forDisplay: d.id), let g = service.configuration.presets[key] { grids[d.id] = g }
         }
         return MagnetMath.hit(cursor: cursor, displays: displays, basePresets: grids, gap: service.configuration.gap)

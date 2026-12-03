@@ -56,9 +56,9 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     /// §21.4 ZP-73: `zonepad report [--out <dir>] [--since <24h|7d>]` — the bug-report zip; `since` in seconds,
     /// `out` an absolute folder (the CLI resolves it) or nil = `~/Library/Logs/Zonepad/reports/`.
     case report(since: TimeInterval, out: String?)
-    /// §23.1 ZP-80: `zonepad mode normal|magnet|locked|status [--monitor <n>]` — `mode` nil = status; `monitor` nil =
-    /// every monitor (1-based in zonepad's order otherwise). A set mode is saved (`modes.json`) across restarts.
-    case mode(WindowMode?, monitor: Int?)
+    /// §23.1 ZP-80: `zonepad mode normal|magnet|locked|status` — `mode` nil = status. §23.6 ZP-99: one mode for every
+    /// monitor. A set mode is saved (`modes.json`) across restarts.
+    case mode(WindowMode?)
     /// §23.1: `zonepad mode --reset` (or `mode reset`) — the saved modes go; config.toml's `[window_mode]` applies.
     case modeReset
     /// §23.3 ZP-82: `zonepad unlock` — the focused window leaves the locked mode.
@@ -182,7 +182,7 @@ public enum CLIParser {
       list <monitors|presets|windows|favorites> [--json]   list state
       pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
       pin mode <swap|overlap|block|status>          placing onto a pinned zone: trade places, on top, or refuse
-      mode <normal|magnet|locked|status> [--monitor <n>]   window mode: free mouse, snap to zones, or locked in place
+      mode <normal|magnet|locked|status>            window mode of every monitor: free mouse, snap to zones, or locked
       mode --reset                                  forget the saved modes; config.toml's [window_mode] applies
       unlock                                        release the focused window from the locked mode
       preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
@@ -243,8 +243,10 @@ public enum CLIParser {
             default: return req(.quit)
             }
         case "mode":  // §23.1
-            let usage = "mode needs one of: normal magnet locked status --reset [--monitor <n>]"
+            let usage = "mode needs one of: normal magnet locked status --reset"
             guard let first = a.first else { return fail(usage) }
+            // §23.6 ZP-99
+            if a.contains("--monitor") { return fail("--monitor was removed — the mode applies to every monitor") }
             if first == "--reset" || first == "reset" {
                 guard a.count == 1 else { return fail("mode --reset takes no other arguments") }
                 return req(.modeReset)
@@ -254,15 +256,8 @@ public enum CLIParser {
                 guard let m = WindowMode(rawValue: first) else { return fail(usage) }
                 mode = m
             }
-            var monitor: Int?
-            let tail = Array(a.dropFirst())
-            if !tail.isEmpty {
-                guard tail.count == 2, tail[0] == "--monitor", let n = Int(tail[1]), n >= 1 else {
-                    return fail("mode: --monitor needs a monitor number >= 1")
-                }
-                monitor = n
-            }
-            return req(.mode(mode, monitor: monitor))
+            guard a.count == 1 else { return fail(usage) }
+            return req(.mode(mode))
         case "place":
             guard let addr = a.first else { return fail("place needs an address like 1.3.12") }
             guard ZoneAddress.parse(addr) != nil else { return fail("invalid address '\(addr)' (monitor.preset.zones, e.g. 1.3.12 or 0.q.12qw)") }

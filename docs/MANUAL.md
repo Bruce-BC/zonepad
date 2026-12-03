@@ -245,7 +245,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
   - 켜기 / 끄기 칸 = `space` · 선택 칸 = `←` `→` (`a` `d`) · 숫자 칸 = `←` `→` 한 단계 · `return` = 직접 입력
   - 단축키 칸 = `space` 로 녹화 시작 → 다음 chord · `esc` 취소 · `delete` (`x`) 비우기 (끌 수 있는 키 = 꺼짐 · 나머지 = 기본값) · 녹화 중에는 zonepad prefix 도 창으로 전달 · 창이 키보드를 잃으면 (`cmd+tab` 등) 녹화 끝 · macOS · 모든 앱의 chord (`cmd+w` · `cmd+q` · `cmd+tab` · `cmd+space` · `cmd+h` · `cmd+m` · `` cmd+` `` · 편집 `cmd+c/v/x/z/a` 등) 는 녹화 거절 (안내 문구 · 녹화 계속)
   - 글자 칸 (창 label · issue 저장소 · reserved) = `return` 입력 · `return` 저장 · `esc` 취소 · `tab` 저장 후 다음
-  - `shift+x` · `cmd+delete` = 그 칸 기본값 (목록 칸 = 즐겨찾기 · 모니터별 모드 · 분할 slot 에서는 `cmd+delete` 만 · `shift+x` 는 거절 — `x` = 한 항목 삭제와 shift 하나 차이) (파일에서 그 줄 삭제 · `[multi] key` 옛 이름 줄도 삭제) · `cmd+z` = 마지막 변경 되돌리기 (창이 열려 있는 동안 · 그 key 만 이전 값으로 · 창 밖에서 고친 다른 줄은 유지) · `esc` · `cmd+w` = 닫기 → 창을 열기 전 앞에 있던 앱으로 키보드 복귀
+  - `shift+x` · `cmd+delete` = 그 칸 기본값 (목록 칸 = 즐겨찾기 · 분할 slot 에서는 `cmd+delete` 만 · `shift+x` 는 거절 — `x` = 한 항목 삭제와 shift 하나 차이) (파일에서 그 줄 삭제 · `[multi] key` 옛 이름 줄도 삭제) · `cmd+z` = 마지막 변경 되돌리기 (창이 열려 있는 동안 · 그 key 만 이전 값으로 · 창 밖에서 고친 다른 줄은 유지) · `esc` · `cmd+w` = 닫기 → 창을 열기 전 앞에 있던 앱으로 키보드 복귀
   - 키를 누르고 있으면 반복 입력은 이동 (`tab` · `↑` `↓` · 목록 선택 · 분할 편집기 커서) 만 · 값 변경 · 녹화 · 확정은 한 번
 - 저장: 칸을 바꾸는 즉시 · 저장 버튼 없음 · 바꾼 key 의 줄만 고침 (주석 · 순서 · 모르는 key 보존) · 새 key 는 그 table 끝 · 기본값으로 되돌리면 그 줄 삭제
 - 검증: 저장 전에 앱과 같은 parser 로 결과를 읽음 → 오류면 파일 그대로 · 그 칸 아래 빨간 줄 (`ZE402` 값 · `ZE403` 키 충돌) · 「Saved」 는 파일이 실제로 바뀐 때만 (같은 값 = 「No change」)
@@ -253,15 +253,15 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - `cmd+z` 는 그 key 를 창 밖에서 다시 고쳤으면 거절 (「changed outside the window」) · 저장 직후 다시 읽은 파일이 다르면 (그사이 다른 저장) 그 파일 그대로 두고 오류 표시
 - 창을 닫으면 창이 열려 있는 동안 마지막으로 쓴 다른 앱으로 키보드 복귀 · 그 앱이 종료됐으면 zonepad 숨김
 - 파일 자체가 깨져 있으면 (손 편집 오류) 저장 거절 · 「config.toml itself has an error (ZE 코드, 줄)」 안내 · 그 칸 탓으로 표시하지 않음
-- 창이 고칠 수 없는 형태: 하위 table (`[window_mode.per_monitor]`) · inline table (`overlay = { dim = 0.3 }`) · 루트의 점 key 로 table 을 연 경우 → 저장 거절 · 「edit config.toml directly」 안내 · 파일 그대로
-- 메뉴 · CLI 로 바꾼 값 (배치 구역 고정 on/off · `pin mode` · 창 모드 `modes.json`) 은 그 칸에 주황 안내 · 설정 창에서 값을 바꾸면 그 key 의 메뉴 · CLI 값만 버림 (안내 문구도 그 범위를 표시) (모니터별 모드 = 바꾼 모니터만 · 기본 모드 = 기본만) · `cmd+z` 로 되돌리면 메뉴 · CLI 값도 복귀
+- 창이 고칠 수 없는 형태: inline table (`overlay = { dim = 0.3 }`) · 루트의 점 key 로 table 을 연 경우 → 저장 거절 · 「edit config.toml directly」 안내 · 파일 그대로
+- 메뉴 · CLI 로 바꾼 값 (배치 구역 고정 on/off · `pin mode` · 창 모드 `modes.json`) 은 그 칸에 주황 안내 · 설정 창에서 값을 바꾸면 그 key 의 메뉴 · CLI 값만 버림 (안내 문구도 그 범위를 표시) · `cmd+z` 로 되돌리면 메뉴 · CLI 값도 복귀
 - Layouts 탭: 12칸 (`1 2 3 / q w e / a s d / z x c`) 그림 · 화살표 (`w a s d`) 로 칸 선택 · `return` = 창 안 분할 편집기 (overlay 편집기와 같은 키 · 같은 `layouts.toml`) · `r` 이름 · `v` 빈 `z x c` 칸으로 복사 · `x` 지우기 (`z x c` = 비움 · 9칸 = 기본값) · `config.toml` 의 `[presets.<칸>]` 이 정한 칸은 자물쇠 표시 · `x` = 그 table 삭제
 - Layouts 탭 즐겨찾기: `↑` `↓` (`w` `s`) 선택 · `alt+↑/↓` 이동 · `delete` (`x`) 삭제 · `return` = 수정 또는 「Add favourite…」 에 주소 입력
-- Window modes 탭: 기본 모드 · 모니터별 모드 (모니터마다 한 줄 · `←` `→` = Default · Normal · Magnet · Locked · 연결 안 된 모니터 UUID 도 표시) · 고정 구역 재할당 (`on_occupied`)
+- Window modes 탭: 창 모드 하나 (`←` `→` = Normal · Magnet · Locked · 모든 모니터에 적용 — 모니터별 모드 없음, 예정 · Task 10b) · 고정 구역 재할당 (`on_occupied`)
 - Monitors 탭: 모니터 번호 규칙 (Custom · Left to right · Top to bottom) · 실제 배치 그림 + 순서 목록 (`alt+↑/↓` 이동 즉시 저장 · `x` 자동 순서) · 고정 규칙이면 목록 잠김 → Custom 선택으로 풀기 · 「Show」 = 모니터 번호 잠깐 표시
 - Advanced 탭: 배치 구역 고정 · placement trace · log 수준 · issue 저장소 · 보고서 만들기 · 설정 파일 Finder 에서 보기
 - Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
-- `zonepad doctor` 에 `settings: prefix … · animation … · window mode default … · on_occupied …` 한 줄
+- `zonepad doctor` 에 `settings: prefix … · animation … · window mode … · on_occupied …` 한 줄
 - 바뀌는 규칙: `config.toml` 이 있어도 빠진 key = 기본값 (지금 설치본은 `[focus]` table 이 없으면 전역 focus 단축키가 꺼짐) · 이 판을 설치하면 `[focus]` 없는 config 에서 `alt+a/s/w/d` 전역 focus 단축키가 켜짐 (`å ß ∑ ∂` 입력 불가 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
 - 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+s"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
 
@@ -300,8 +300,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `multi.key` | — | g | old name of keys.multi | Read for older files; the Keys tab writes keys.multi and removes this line. |
 | `presets.*` | layouts | (none) | name · grid · cols · rows | The 12 slots: edit, rename, copy or clear a split. |
 | `favorites.list` | layouts | (none) | zone addresses | Zone addresses the grave key cycles through (monitor.preset.zones, e.g. 1.3.12). |
-| `window_mode.default` | window_modes | normal | normal · magnet · locked | normal: move freely · magnet: snap to zones · locked: stay where placed. |
-| `window_mode.per_monitor` | window_modes | (none) | display UUID → normal · magnet · locked | A monitor's own mode over the default. |
+| `window_mode.default` | window_modes | normal | normal · magnet · locked | Every monitor: normal = move freely · magnet = snap to zones · locked = stay where placed. |
 | `pinning.on_occupied` | window_modes | swap | swap · overlap · block | swap: trade places · overlap: on top · block: refuse. |
 | `monitors.order` | monitors | custom | custom · left-to-right · top-to-bottom · UUID array | custom: the order list below · left-to-right or top-to-bottom: fixed (the list is locked). |
 | `animation.mode` | appearance | ghost | ghost · live · none | ghost: a plate travels · live: the window moves · none: at once. |
@@ -572,10 +571,10 @@ grid = ["123",
 - issue 올리기: `docs/BUG_REPORTING.md` (검색 → 보고서 → 내용 확인 → 「버그 보고」 양식 · 제목 `[ZE301] …` / `[no-code] …`)
   - issue 를 받을 공개 저장소는 미정 (spec §21.6) — 그동안 menu 「버그 보고…」 는 zip 과 이 가이드만 엶 · `[report] issues_repo = "owner/name"` 를 넣으면 양식 화면을 build · macOS · 오류 코드가 채워진 채 엶
 
-## 23. 창 모드 — 일반 · 마그넷 · 고정 (예정, 설치본에 없음 — 구현 Task 10 · 설치 전)
+## 23. 창 모드 — 일반 · 마그넷 · 고정 (예정, 설치본에 없음 — 구현 Task 10 · 10b · 설치 전)
 
 - 대상: zonepad 로 배치한 창만 · 배치한 적 없는 창은 어느 모드에서도 마우스로 자유
-- 모드는 모니터별 · 기본 `normal`
+- 모드는 앱 전체에 하나 · 모든 모니터가 같은 모드 · 기본 `normal` (모니터별 모드는 v1.1 에서 없앰 — spec §23.6)
 
 | 모드 | 마우스로 끌어 놓기 | 마우스로 크기 조절 |
 |---|---|---|
@@ -583,36 +582,36 @@ grid = ["123",
 | 마그넷 `magnet` | 놓는 순간 커서 아래 구역에 붙음 · 끄는 동안 그 구역을 overlay 로 표시 · 구역 경계 근처 (구역 크기의 15 % 안) = 두 구역 병합 · `shift` 를 누른 채 놓기 = 이번 한 번 자유 | 놓은 뒤 각 변이 20 pt 안의 구역 경계로 맞춰짐 · 그보다 먼 변은 그대로 |
 | 고정 `locked` | 끄는 동안 창은 따라 움직이고 「Locked」 표시 · 놓는 순간 기억한 자리로 되돌아감 | 같음 |
 
-- 마그넷 기준 분할 = 그 모니터에서 마지막으로 쓴 프리셋 · 아직 배치한 적 없는 모니터에 놓기 = 자유 · 다른 모니터로 끌면 그 모니터의 기준 분할 (그 모니터도 마그넷일 때)
+- 마그넷 기준 분할 = 그 모니터에서 마지막으로 쓴 프리셋 (모드는 하나지만 기준 분할은 모니터마다 따로) · 아직 배치한 적 없는 모니터에 놓기 = 자유 · 다른 모니터로 끌면 그 모니터의 기준 분할
 - 고정: 배치가 끝난 frame 을 `~/Library/Application Support/Zonepad/locks.json` 에 기억 (앱 재시작 뒤 유지 · 창 제목 없음)
   - 모니터 위치 · 해상도를 바꾸면 기억한 자리도 그 모니터를 따라 이동 · 분리한 모니터의 기억은 삭제
   - 재시작 몇 초 뒤 이미 닫힌 창의 기억만 정리
   - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 놓는 순간 확인 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
   - 앱이 스스로 바꾼 frame 도 1 초 안에 되돌림 · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305`
   - 키보드로 다시 배치 · 맞바꿈 (12절 `swap`) = 새 자리를 기억
-  - 풀기: menu 「이 창 고정 풀기」 · `zonepad unlock` · 모니터 번호 화면의 `[keys] unlock` (기본 없음 — 설정해야 동작) · 창 닫힘 · 앱 종료 · 모니터 분리 · 그 모니터를 고정 아닌 모드로 바꿈
+  - 풀기: menu 「이 창 고정 풀기」 · `zonepad unlock` · 모니터 번호 화면의 `[keys] unlock` (기본 없음 — 설정해야 동작) · 창 닫힘 · 앱 종료 · 모니터 분리 · 고정 아닌 모드로 바꿈
   - 허용: 최소화 · 전체 화면 · 다른 Space (돌아오면 기억한 자리 확인 · 다투기 횟수에 안 셈)
   - 고정된 창을 키보드로 다른 모니터 · 전체 화면 모니터로 옮기는 중에는 되돌리지 않음
   - 고정 모드의 창은 `[pinning] enabled = false` 여도 자기 구역을 고정한 것으로 취급
 - 모드 바꾸기 (`~/Library/Application Support/Zonepad/modes.json` 에 저장 · 앱 재시작 뒤에도 유지 · 설정값과 같게 되돌리거나 `zonepad mode --reset` 이면 다시 config.toml 따름)
-  - menu 「창 모드」 → 「모든 모니터」 또는 「모니터 N」 아래 Normal · Magnet · Locked (check = 지금 모드)
-  - CLI `zonepad mode normal|magnet|locked [--monitor <n>]` · `zonepad mode status` (출처 `config` · `saved` 표시) · `zonepad mode --reset`
+  - menu 「창 모드」 → Normal · Magnet · Locked 세 항목 (check = 지금 모드 하나)
+  - CLI `zonepad mode normal|magnet|locked` · `zonepad mode status` (`Mode: Magnet (saved)` — 모드 하나 + 출처 `config` · `saved`) · `zonepad mode --reset` · `--monitor` 인자는 없앰 (`--monitor was removed — the mode applies to every monitor`)
   - 단축키 `[keys] mode_cycle` (기본 없음) — 세션 밖에서 모든 모니터를 일반 → 마그넷 → 고정 순환 + 잠깐 `Mode: Magnet` 표시
-  - 고정으로 바꾸면 이미 배치된 창을 지금 자리로 기억 · 고정에서 벗어나면 기억 지움
+  - 고정으로 바꾸면 모든 모니터의 이미 배치된 창을 지금 자리로 기억 · 고정에서 벗어나면 기억 지움
 - 설정 (계속 유지하려면 여기에)
 
 ```toml
 [window_mode]
-default = "normal"                              # normal · magnet · locked
-per_monitor = { "37D8832A-…" = "magnet" }       # 모니터 UUID (zonepad list monitors) 별 덮어쓰기
+default = "normal"      # normal · magnet · locked — 모든 모니터
 
 [keys]
 unlock = "v"            # 모니터 번호 화면에서 대상 창 고정 풀기 (기본 없음 · 모니터 번호 화면 키와 겹치면 ZE403)
 mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd 중 하나 필요 · prefix · focus · focus_control 과 겹치면 ZE403)
 ```
 
-- menu bar 아이콘: 일반 = 기본 모양 · 마그넷 = 오른쪽 아래 자석 · 고정 = 자물쇠 · 모니터별로 다르면 점 2개 (menu 첫 줄 `Mode: Mixed (1: Magnet · 2: Normal)`) · 권한 없음 · Secure Input · 설정 오류가 있으면 그 아이콘이 먼저
+- 예전 config 의 `[window_mode] per_monitor` 는 오류 아님 → 경고 한 줄 (`window_mode.per_monitor is ignored since v1.1 — one mode for every monitor`) + 무시 · 예전 `modes.json` 의 모니터별 값은 읽을 때 버리고 모드 하나만 남겨 다시 씀
+- menu bar 아이콘: 일반 = 기본 모양 · 마그넷 = 오른쪽 아래 자석 · 고정 = 자물쇠 (세 가지 · menu 첫 줄 `Mode: Magnet`) · 권한 없음 · Secure Input · 설정 오류가 있으면 그 아이콘이 먼저
   - Secure Input 아이콘이 자물쇠에서 다른 경고 모양으로 바뀜 (고정 모드와 구별)
-- 마우스 이벤트는 마그넷 · 고정 모니터가 있을 때만 듣기 전용으로 받음 · 모두 일반이면 지금처럼 키보드만 · `zonepad doctor` 줄 `window mode: … (config|saved) · mouse: listening|off`
+- 마우스 이벤트는 마그넷 · 고정일 때만 듣기 전용으로 받음 · 일반이면 지금처럼 키보드만 · `zonepad doctor` 줄 `mode: magnet (saved) · mouse: listening` (모드 · 출처 `config|saved` · `listening|off`) · `settings:` 줄 `window mode <모드>`
 - `locks.json` · `modes.json` 을 읽을 수 없으면 `.corrupt` 로 옮기고 빈 상태로 시작 (log `ZE404`) · 쓰기 실패 log `ZE405`
 - 확인 전: 입력 모니터링 권한 창이 뜨는지 (손쉬운 사용 권한만으로 충분할 것으로 예상)

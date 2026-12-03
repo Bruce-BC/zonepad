@@ -38,7 +38,7 @@ final class WindowModeRound3Tests: XCTestCase {
         r.ax.offScreen = offScreen
         r.ax.unreachable = unreachable
         m.locks = LockStore(url: url)
-        m.setMode(.locked, monitor: nil)
+        m.setMode(.locked)
         return (r, watcher)
     }
 

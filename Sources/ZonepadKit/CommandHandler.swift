@@ -95,17 +95,16 @@ public final class CommandHandler {
     /// §24 doctor line: the values the settings window changes most (prefix, animation), as in effect.
     public static func settingsLine(_ c: ZonepadConfiguration) -> String {
         "settings: prefix \(c.prefix.text) · animation \(c.animationMode.rawValue) \(c.animationDurationMs) ms"
-            + " · window mode default \(c.windowModes.defaultMode.rawValue) · on_occupied \(c.pinningOnOccupied.rawValue)"
+            + " · window mode \(c.windowMode.rawValue) · on_occupied \(c.pinningOnOccupied.rawValue)"
     }
 
     /// §16.12 doctor line: whether the wildcard flow is on.
     public static func wildcardLine(_ c: ZonepadConfiguration) -> String { "wildcard: \(c.wildcardEnabled ? "on" : "off")" }
 
-    /// §23 doctor line: the modes and whether the mouse is listened to (only while a monitor is magnet or locked).
-    /// `source`: `config` (config.toml's `[window_mode]`) or `saved` (set from the menu, the CLI or `mode_cycle`).
-    public static func windowModeLine(_ modes: [WindowMode], source: String, mouse: Bool) -> String {
-        "window mode: " + MenuBarIcon.modeLine(modes).dropFirst("Mode: ".count) + " (\(source))"
-            + " · mouse: \(mouse ? "listening" : "off")"
+    /// §23.6 doctor line: the one mode (every monitor) and whether the mouse is listened to (only while magnet or
+    /// locked). `source`: `config` (config.toml's `[window_mode]`) or `saved` (set from the menu, the CLI or `mode_cycle`).
+    public static func windowModeLine(_ mode: WindowMode, source: String, mouse: Bool) -> String {
+        "mode: \(mode.rawValue) (\(source)) · mouse: \(mouse ? "listening" : "off")"
     }
 
     /// §20.1 doctor line under the conflicts: alt+letter global chords block macOS special characters; nil = none.
@@ -172,10 +171,10 @@ public final class CommandHandler {
         case .list(.favorites): return list(.favorites)
         case .pin(let c): return pin(c)
         case .pinMode(let policy): return pinMode(policy)
-        case .mode(let mode, let monitor): return windowMode(mode, monitor: monitor)
+        case .mode(let mode): return windowMode(mode)
         case .modeReset:
             service.modes.resetModes()
-            return windowMode(nil, monitor: nil)
+            return windowMode(nil)
         case .unlock:  // §23.3
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let window = service.accessibility.focusedWindow() else {
@@ -321,24 +320,12 @@ public final class CommandHandler {
         return ZonepadResponse(ok: true, message: message)
     }
 
-    /// §23.1 ZP-80: `mode <m> [--monitor n]` sets the mode and saves it (`modes.json`, kept across restarts until set
-    /// back or `mode --reset`); `status` (nil) only reports. Either way the mode of every monitor follows, with its source.
-    private func windowMode(_ mode: WindowMode?, monitor: Int?) -> ZonepadResponse {
+    /// §23.1 ZP-80 · §23.6 ZP-99: `mode <m>` sets the one mode of every monitor and saves it (`modes.json`, kept
+    /// across restarts until set back or `mode --reset`); `status` (nil) only reports. Either way: the mode, its source.
+    private func windowMode(_ mode: WindowMode?) -> ZonepadResponse {
         let modes = service.modes
-        if let mode, let error = modes.setMode(mode, monitor: monitor) { return ZonepadResponse(ok: false, message: error) }
-        if mode == nil, let monitor, !(1...max(1, service.orderedDisplays().count)).contains(monitor) {
-            return ZonepadResponse(ok: false, message: "no monitor \(monitor) (monitors 1–\(service.orderedDisplays().count))")
-        }
-        let all = modes.modes()
-        let source = modes.source
-        var lines: [String] = []
-        if let monitor, monitor <= all.count {
-            lines.append("monitor \(monitor): \(all[monitor - 1].rawValue) (\(source))")
-        } else {
-            lines.append(MenuBarIcon.modeLine(all) + " (\(source))")
-            if Set(all).count > 1 { lines += all.enumerated().map { "\($0.offset + 1)  \($0.element.rawValue)" } }
-        }
-        lines.append("locked windows: \(modes.locks.locks.count)")
+        if let mode { modes.setMode(mode) }
+        let lines = [MenuBarIcon.modeLine(modes.mode) + " (\(modes.source))", "locked windows: \(modes.locks.locks.count)"]
         return ZonepadResponse(ok: true, message: lines.joined(separator: "\n"))
     }
 

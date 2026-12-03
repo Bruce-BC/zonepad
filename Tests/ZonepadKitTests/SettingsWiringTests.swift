@@ -44,7 +44,7 @@ final class SettingsWiringTests: XCTestCase {
     func testDoctorSettingsLine() throws {
         var c = ZonepadConfiguration.defaults
         XCTAssertEqual(CommandHandler.settingsLine(c),
-                       "settings: prefix alt+tab · animation ghost 250 ms · window mode default normal · on_occupied swap")
+                       "settings: prefix alt+tab · animation ghost 250 ms · window mode normal · on_occupied swap")
         c = try ConfigurationLoader.parse("prefix = \"ctrl+;\"\n[animation]\nmode = \"live\"\nduration_ms = 400\n").0
         XCTAssertTrue(CommandHandler.settingsLine(c).hasPrefix("settings: prefix ctrl+; · animation live 400 ms"))
     }

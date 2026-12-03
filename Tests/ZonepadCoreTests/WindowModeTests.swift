@@ -11,29 +11,12 @@ final class WindowModeTests: XCTestCase {
     let quarters = DefaultPresets.all[.three]!  // 1 2 / 3 4
     let halves = DefaultPresets.all[.two]!
 
-    // MARK: - table (§23.1)
+    // MARK: - one mode (§23.1 · §23.6 ZP-99)
 
-    func testTablePerMonitorBeatsDefault() {
-        var t = WindowModeTable(default: .normal, perMonitor: ["M": .magnet])
-        XCTAssertEqual(t.mode(for: "M"), .magnet)
-        XCTAssertEqual(t.mode(for: "L"), .normal)
-        XCTAssertEqual(t.modes(for: ["L", "M"]), [.normal, .magnet])
-        XCTAssertTrue(t.needsMouse(displayUUIDs: ["L", "M"]))
-        XCTAssertFalse(t.needsMouse(displayUUIDs: ["L"]), "only a magnet / locked monitor needs the mouse (§23.4)")
-        t.set(.locked, display: nil)
-        XCTAssertEqual(t, WindowModeTable(default: .locked), "every monitor: per-monitor entries go")
-        t.set(.locked, display: "M")
-        XCTAssertEqual(t.perMonitor, [:], "equal to the default: no entry of its own")
-        t.set(.normal, display: "M")
-        XCTAssertEqual(t.mode(for: "M"), .normal)
-    }
-
-    func testCycleOrderAndMixedLineUp() {
+    func testCycleOrder() {
         XCTAssertEqual(WindowMode.normal.next, .magnet)
         XCTAssertEqual(WindowMode.magnet.next, .locked)
         XCTAssertEqual(WindowMode.locked.next, .normal)
-        let mixed = WindowModeTable(default: .normal, perMonitor: ["M": .locked])
-        XCTAssertEqual(mixed.cycled(), WindowModeTable(default: .magnet), "after the default's mode, every monitor")
     }
 
     // MARK: - magnet (§23.2)
@@ -112,7 +95,7 @@ final class WindowModeTests: XCTestCase {
     // MARK: - configuration
 
     func testConfigWindowModeAndKeys() throws {
-        let (c, _) = try ConfigurationLoader.parse("""
+        let (c, w) = try ConfigurationLoader.parse("""
         [window_mode]
         default = "magnet"
         per_monitor = { "UUID-A" = "locked", "UUID-B" = "normal" }
@@ -120,14 +103,31 @@ final class WindowModeTests: XCTestCase {
         unlock = "v"
         mode_cycle = "ctrl+alt+m"
         """)
-        XCTAssertEqual(c.windowModes, WindowModeTable(default: .magnet, perMonitor: ["UUID-A": .locked, "UUID-B": .normal]))
+        XCTAssertEqual(c.windowMode, .magnet)
         XCTAssertEqual(c.keys.unlock, .v)
         XCTAssertEqual(c.keys.modeCycle, KeyChord(modifiers: [.control, .option], key: .m))
+        XCTAssertEqual(w, [ConfigurationLoader.perMonitorIgnored], "§23.6: per_monitor = a warning, never an error")
+    }
+
+    /// §23.6 ZP-99: `per_monitor` in any TOML form, with any values, loads (Task 9 rule) — one warning, ignored.
+    func testPerMonitorIsIgnoredInEveryForm() throws {
+        for text in ["[window_mode]\nper_monitor = { \"X\" = \"glue\" }\n",
+                     "[window_mode.per_monitor]\n\"A\" = \"locked\"\n",
+                     "[window_mode]\ndefault = \"locked\"\nper_monitor = { \"A\" = \"normal\" }\n",
+                     "window_mode.per_monitor = 3\n"] {
+            let (c, w) = try ConfigurationLoader.parse(text)
+            XCTAssertEqual(w, [ConfigurationLoader.perMonitorIgnored], text)
+            XCTAssertEqual(c.windowMode, text.contains("default") ? .locked : .normal, text)
+        }
+        XCTAssertEqual(ConfigurationLoader.perMonitorIgnored,
+                       "window_mode.per_monitor is ignored since v1.1 — one mode for every monitor")
+        XCTAssertFalse(ConfigurationLoader.knownKeys.contains("window_mode.per_monitor"))
+        XCTAssertTrue(ConfigurationLoader.knownKeys.contains("window_mode.default"))
     }
 
     func testConfigDefaultsHaveNoModeKeys() throws {
         let c = try ConfigurationLoader.parse("").0
-        XCTAssertEqual(c.windowModes, WindowModeTable(default: .normal))
+        XCTAssertEqual(c.windowMode, .normal)
         XCTAssertNil(c.keys.unlock, "§20.1: no right-hand default `u`")
         XCTAssertNil(c.keys.modeCycle)
     }
@@ -136,7 +136,6 @@ final class WindowModeTests: XCTestCase {
         XCTAssertThrowsError(try ConfigurationLoader.parse("[window_mode]\ndefault = \"sticky\"\n")) { e in
             XCTAssertEqual((e as? ConfigError)?.line, 2)
         }
-        XCTAssertThrowsError(try ConfigurationLoader.parse("[window_mode]\nper_monitor = { \"X\" = \"glue\" }\n"))
         XCTAssertThrowsError(try ConfigurationLoader.parse("[keys]\nmode_cycle = \"m\"\n"), "needs ctrl, alt or cmd")
     }
 
@@ -206,14 +205,17 @@ final class WindowModeTests: XCTestCase {
     // MARK: - CLI
 
     func testCLIModeAndUnlock() throws {
-        XCTAssertEqual(try CLIParser.parse(["mode", "magnet"]).get(), .request(.mode(.magnet, monitor: nil), json: false))
-        XCTAssertEqual(try CLIParser.parse(["mode", "locked", "--monitor", "2"]).get(),
-                       .request(.mode(.locked, monitor: 2), json: false))
-        XCTAssertEqual(try CLIParser.parse(["mode", "status"]).get(), .request(.mode(nil, monitor: nil), json: false))
+        XCTAssertEqual(try CLIParser.parse(["mode", "magnet"]).get(), .request(.mode(.magnet), json: false))
+        XCTAssertEqual(try CLIParser.parse(["mode", "status"]).get(), .request(.mode(nil), json: false))
+        // §23.6: one mode for every monitor
+        for args in [["mode", "locked", "--monitor", "2"], ["mode", "status", "--monitor", "1"], ["mode", "--monitor", "2"]] {
+            guard case .failure(let e) = CLIParser.parse(args) else { XCTFail("\(args)"); continue }
+            XCTAssertEqual(e.message, "--monitor was removed — the mode applies to every monitor", "\(args)")
+        }
+        XCTAssertFalse(CLIParser.helpText.contains("--monitor <n>"))
         XCTAssertEqual(try CLIParser.parse(["unlock"]).get(), .request(.unlock, json: false))
         XCTAssertThrowsError(try CLIParser.parse(["mode"]).get())
         XCTAssertThrowsError(try CLIParser.parse(["mode", "sticky"]).get())
-        XCTAssertThrowsError(try CLIParser.parse(["mode", "magnet", "--monitor", "0"]).get())
         XCTAssertThrowsError(try CLIParser.parse(["unlock", "now"]).get())
         XCTAssertTrue(CLIParser.helpText.contains("mode <normal|magnet|locked|status>"))
         // fix round 1 (I1): the saved modes can be forgotten

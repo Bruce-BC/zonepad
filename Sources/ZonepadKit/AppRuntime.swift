@@ -284,11 +284,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             pins.occupiedOverride = nil
             return { pins.occupiedOverride = was }
         case "window_mode.default":
-            return service.modes.dropSaved(defaultMode: true, monitors: [])
-        case "window_mode.per_monitor":
-            guard case .map(let a) = old, case .map(let b) = new else { return nil }
-            let changed = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }
-            return service.modes.dropSaved(defaultMode: false, monitors: changed)
+            return service.modes.dropSaved()
         default:
             return nil
         }
@@ -301,8 +297,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             return service.pins.enabledOverride.map { SettingsText.pinsOverrideNote(on: $0) }
         case "pinning.on_occupied":
             return service.pins.occupiedOverride.map { SettingsText.occupiedOverrideNote($0.rawValue) }
-        case "window_mode.default", "window_mode.per_monitor":
-            return service.modes.source == "saved" ? SettingsText.modeOverrideNote(perMonitor: id == "window_mode.per_monitor") : nil
+        case "window_mode.default":
+            return service.modes.source == "saved" ? SettingsText.modeOverrideNote : nil
         default:
             return nil
         }
@@ -345,8 +341,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         tap.mouseHandler = { [weak self] input in  // tap thread → main
             DispatchQueue.main.async { self?.service.modes.drag.handle(input) }
         }
-        menu.windowModes = { [weak self] in self?.service.modes.modes() ?? [] }
-        menu.onSetMode = { [weak self] mode, monitor in self?.service.modes.setMode(mode, monitor: monitor) }
+        menu.windowMode = { [weak self] in self?.service.modes.mode ?? .normal }
+        menu.onSetMode = { [weak self] mode in self?.service.modes.setMode(mode) }
         menu.onUnlockWindow = { [weak self] in
             guard let self else { return }
             if !self.service.modes.unlock(self.accessibility.focusedWindow()) { self.service.feedback.beep() }
@@ -663,7 +659,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs, delayedMs: session.lastPrefixDelayMs))
         lines.append(CommandHandler.wildcardLine(store.current))
         lines.append(CommandHandler.settingsLine(store.current))  // §24: what the settings window changed, in effect
-        lines.append(CommandHandler.windowModeLine(service.modes.modes(), source: service.modes.source,
+        lines.append(CommandHandler.windowModeLine(service.modes.mode, source: service.modes.source,
                                                    mouse: tap.isMouseListening))  // §23
         if let e = store.lastError {
             lines.append("config: \(AppStatus.configErrorText(e)) \(e.code.rawValue): \(e.message) (\(store.url.path)) — previous configuration in use")

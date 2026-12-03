@@ -83,7 +83,6 @@ enum SettingsText {
     static let addFavorite = "Add favourite…"
     static let favoritePlaceholder = "monitor.preset.zones, e.g. 1.3.12"
     static let noFavorites = "No favourites yet."
-    static let notConnected = "not connected"
     static let emptySlot = "empty"
     static let inConfigFile = "config.toml"
     static let setMarker = "changed"
@@ -111,7 +110,6 @@ enum SettingsText {
         case .chord, .key, .keyList: return "space record · x/⌫ clear"
         case .text, .chordList: return "return edit · x/⌫ clear"
         case .addressList: return "↑↓ select · ⌥↑↓ move · x/⌫ remove · return edit/add"
-        case .modeMap: return "↑↓ monitor · ←→ mode · x/⌫ default"
         case .presetTables: return "wasd select · return edit · r rename · v copy · x clear"
         case .alias: return ""
         }
@@ -171,11 +169,7 @@ enum SettingsText {
     static func occupiedOverrideNote(_ mode: String) -> String {
         "CLI: \(mode) until zonepad restarts — changing it here drops that CLI value"
     }
-    static func modeOverrideNote(perMonitor: Bool) -> String {
-        perMonitor
-            ? "Modes set from the menu / CLI (modes.json) — changing a monitor here drops the menu mode of that monitor only"
-            : "Modes set from the menu / CLI (modes.json) — changing the default here drops only the menu default mode"
-    }
+    static let modeOverrideNote = "Mode set from the menu / CLI (modes.json) — changing it here drops the menu mode"
     static func systemChord(_ chord: String) -> String { "\(chord) belongs to macOS or every app — choose another chord" }
     static let needsModifier = "Hold ctrl, alt or cmd with the key"
     static let unknownKey = "zonepad cannot use this key"

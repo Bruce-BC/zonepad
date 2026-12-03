@@ -20,8 +20,6 @@ public enum SettingValue: Equatable, Sendable {
     case text(String)
     /// Favourites (`1.3.12`), reserved chords, the four session focus keys, the preset slots config.toml sets.
     case list([String])
-    /// `[window_mode] per_monitor`: display UUID → mode.
-    case map([String: String])
 }
 
 public enum SettingKind: Equatable, Sendable {
@@ -42,8 +40,6 @@ public enum SettingKind: Equatable, Sendable {
     case chordList
     /// Zone addresses, a list moved and deleted by keyboard (favourites).
     case addressList
-    /// Display UUID → mode, one row per monitor.
-    case modeMap
     /// `[monitors] order`: `custom` (the order list) or a fixed rule; a UUID array written by hand shows as `uuids`.
     case monitorOrder
     /// `[presets.<key>]` tables: the splits are edited in `layouts.toml` (the Layouts tab); a slot config.toml sets is
@@ -95,7 +91,6 @@ public struct SettingEntry: Sendable {
         case (_, .double(let d)): return ConfigEditor.number(d)
         case (_, .text(let s)): return ConfigEditor.string(s)
         case (_, .list(let l)): return ConfigEditor.array(l.map(ConfigEditor.string))
-        case (_, .map(let m)): return m.isEmpty ? nil : ConfigEditor.inlineTable(m.mapValues(ConfigEditor.string))
         }
     }
 
@@ -107,7 +102,6 @@ public struct SettingEntry: Sendable {
         case .double(let d): return ConfigEditor.number(d)
         case .text(let s): return s.isEmpty ? "(off)" : s
         case .list(let l): return l.isEmpty ? "(none)" : l.joined(separator: ", ")
-        case .map(let m): return m.isEmpty ? "(none)" : m.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ", ")
         }
     }
 
@@ -124,7 +118,6 @@ public struct SettingEntry: Sendable {
         case .text: return "text"
         case .chordList: return "chords"
         case .addressList: return "zone addresses"
-        case .modeMap: return "display UUID → normal · magnet · locked"
         case .monitorOrder: return "custom · left-to-right · top-to-bottom · UUID array"
         case .presetTables: return "name · grid · cols · rows"
         case .alias(let of): return "old name of \(of)"
@@ -216,10 +209,10 @@ public enum SettingsRegistry {
         },
 
         // Window modes
-        SettingEntry("window_mode", "default", .choice(WindowMode.allCases.map(\.rawValue)), .windowModes, "Default mode",
-                     "normal: move freely · magnet: snap to zones · locked: stay where placed.") { .text($0.windowModes.defaultMode.rawValue) },
-        SettingEntry("window_mode", "per_monitor", .modeMap, .windowModes, "Per monitor",
-                     "A monitor's own mode over the default.") { .map($0.windowModes.perMonitor.mapValues(\.rawValue)) },
+        SettingEntry("window_mode", "default", .choice(WindowMode.allCases.map(\.rawValue)), .windowModes, "Window mode",
+                     "Every monitor: normal = move freely · magnet = snap to zones · locked = stay where placed.") {
+            .text($0.windowMode.rawValue)
+        },
         SettingEntry("pinning", "on_occupied", .choice(OccupiedPolicy.allCases.map(\.rawValue)), .windowModes,
                      "Placing onto a pinned zone", "swap: trade places · overlap: on top · block: refuse.") {
             .text($0.pinningOnOccupied.rawValue)

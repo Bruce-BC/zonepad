@@ -34,7 +34,6 @@ final class SettingsRegistryTests: XCTestCase {
         "reserved": [.list(["ctrl+b"]), .list([])],
         "favorites.list": [.list(["1.3.12", "2.1.1"])],
         "window_mode.default": [.text("magnet"), .text("locked")],
-        "window_mode.per_monitor": [.map(["ABC-1": "locked", "DEF-2": "magnet"])],
         "pinning.on_occupied": [.text("block"), .text("overlap")],
         "monitors.order": [.text("top-to-bottom"), .text("left-to-right")],
         "animation.mode": [.text("live"), .text("none")],
@@ -59,9 +58,10 @@ final class SettingsRegistryTests: XCTestCase {
                        + "unknown to the parser: \(Set(registry).subtracting(ConfigurationLoader.knownKeys).sorted())")
         // the keys added after the plan was written are there
         for id in ["pinning.on_occupied", "placement.target_fullscreen", "report.issues_repo", "debug.log_level", "keys.notice",
-                   "keys.unlock", "keys.mode_cycle", "window_mode.default", "window_mode.per_monitor"] {
+                   "keys.unlock", "keys.mode_cycle", "window_mode.default"] {
             XCTAssertNotNil(SettingsRegistry.entry(id), id)
         }
+        XCTAssertNil(SettingsRegistry.entry("window_mode.per_monitor"), "§23.6 ZP-99: one mode for every monitor")
     }
 
     func testEveryEntryHasATabOrIsAnAlias() {
