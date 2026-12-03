@@ -66,6 +66,9 @@ public struct InputContext: Equatable, Sendable {
     /// §16.18: display UUIDs in the current order (index 0 = monitor 1), for the order editor; [] = not known (the
     /// editor is refused).
     public var monitorIDs: [String] = []
+    /// §16.23 ZP-69: zones of the shown preset a pinned window holds under `on_occupied = swap | overlap` — they can be
+    /// placed into (keys, arrows) and come after the free zones in the tab cycle. Under `block` they are `locked`.
+    public var occupied: Set<Int> = []
     public init(monitorCount: Int, favorites: [ZoneAddress] = [], locked: Set<Int> = [], currentMonitor: Int? = nil,
                 recentPresets: [Int: PresetKey] = [:], lastPreset: PresetKey? = nil, wildcardMonitor: Int? = nil,
                 orientations: [Int: Orientation] = [:], monitorFrames: [Rect] = [], pickerWindowCount: Int? = nil,
@@ -613,7 +616,10 @@ public struct InputMachine: Sendable {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
         let blocked = context.locked.union(blockedByBatch(context))
         let free = grid.readingOrder.filter { !blocked.contains($0) }
-        guard let first = free.first else { return [.reject(.noFreeZone)] }
+        // §16.23: the first arrow prefers a free zone; later arrows reach pinned (swap / overlap) zones directly
+        guard let first = free.first(where: { !context.occupied.contains($0) }) ?? free.first else {
+            return [.reject(.noFreeZone)]
+        }
         func centre(_ z: Int) -> (x: Double, y: Double)? {
             grid.cells(of: z).map { (Double($0.col) + Double($0.width) / 2, Double($0.row) + Double($0.height) / 2) }
         }
@@ -673,10 +679,14 @@ public struct InputMachine: Sendable {
                                          context: InputContext) -> [InputEffect] {
         guard gesture.held.isEmpty, let grid = configuration.presets[preset] else { return [.reject(.unexpectedKey)] }
         let blocked = context.locked.union(blockedByBatch(context))
-        let free = grid.readingOrder.filter { !blocked.contains($0) }  // §16.20: reading order
+        let open = grid.readingOrder.filter { !blocked.contains($0) }  // §16.20: reading order
+        // §16.23: free zones first, then the zones a pinned window holds (swap / overlap), each in reading order
+        let free = open.filter { !context.occupied.contains($0) } + open.filter { context.occupied.contains($0) }
         guard let first = free.first, let last = free.last else { return [.reject(.noFreeZone)] }
         let next: Int
-        if let c = zoneCursor {
+        if let c = zoneCursor, let i = free.firstIndex(of: c) {
+            next = backwards ? free[(i - 1 + free.count) % free.count] : free[(i + 1) % free.count]
+        } else if let c = zoneCursor {
             // the cursor's place in reading order (a locked cursor zone still has one)
             let order = grid.readingOrder
             let pos = order.firstIndex(of: c) ?? -1

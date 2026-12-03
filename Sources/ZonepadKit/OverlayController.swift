@@ -243,7 +243,7 @@ final class OverlayHostView: NSView {
         let all: [PickerCardView]
         switch scene {
         case .windowPicker(let cards, _): all = cards
-        case .zones(_, _, _, _, _, _, _, _, let deck?): all = deck.cards + (deck.departing.map { [$0] } ?? [])
+        case .zones(_, _, _, _, _, _, _, _, let deck?, _): all = deck.cards + (deck.departing.map { [$0] } ?? [])
         default: all = []
         }
         return all.filter { displayFrame.contains(x: $0.frame.midX, y: $0.frame.midY) }

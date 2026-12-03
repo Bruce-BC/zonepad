@@ -204,6 +204,96 @@ public final class PlacementService {
         return resizable ? .placed(target) : .movedOnly(final)
     }
 
+    // MARK: - swap with a pinned window (§16.23 ZP-69)
+
+    /// The live pins (pid + frame) other than the moving window's own (`excludingPid` / `excludingFrame`); [] when
+    /// pinning is off. Like `pinnedFrames`, records are adopted or dropped only once their move has landed.
+    public func pins(excludingPid: Int32?, excludingFrame: Rect?) -> [PinStore.Pin] {
+        guard pins.isEnabled(configuration) else { return [] }
+        let moving = mover.isMoving
+        return pins.pins(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
+                         excludingFrame: excludingFrame, isMoving: moving)
+    }
+
+    /// `swap`: places `window` at `address` and sends the window pinned at `pin` to the moving window's previous frame.
+    /// - Both windows' in-flight work (animation, full-screen wait, verify / correct) ends first (DIRECTIVES §7 ②).
+    /// - The previous frame is the moving window's frame re-read from the OS now — its own pin frame when it sits in a
+    ///   pinned zone — fitted into a visible frame when it was full screen or off every display (§7 ①).
+    /// - The pinned window moves only when the placement went ahead; it lands at once (the coordinator animates one
+    ///   window at a time, and that one is the moving window). When it cannot be found or reached the moving window
+    ///   stays placed (an overlap, in effect): a `swap-failed` trace line, no beep. A window that ignores the move is
+    ///   left by its landing's verify loop (`gave-up`), its pin kept where it is.
+    /// - Both pin records follow: the moving window's at its zone (`place`), the other's at the frame it lands on.
+    @discardableResult
+    public func swap(_ address: ZoneAddress, window: WindowPort?, with pin: PinStore.Pin,
+                     visualFrom: Rect? = nil) -> PlacementOutcome {
+        mover.settleAll()
+        guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
+        let displaced = pinnedWindow(pin, other: window)
+        stopInFlight(window)
+        if let displaced { stopInFlight(displaced) }
+        let previous = OccupiedPlacement.displacedFrame(previous: pins.pinnedFrame(pid: window.pid, near: current) ?? current,
+                                                        fullScreen: window.isFullScreen, displays: orderedDisplays())
+        let outcome = place(address, window: window, visualFrom: visualFrom)
+        switch outcome {
+        case .placed, .movedOnly, .exitingFullScreen, .exitingTargetFullScreen: break
+        case .noWindow, .failed, .refusedTargetFullScreen: return outcome  // nothing moved: the pinned window stays
+        }
+        guard let displaced, let from = displaced.frame else {
+            traceSwap(pid: pin.pid, event: "swap-failed", frame: pin.frame, detail: "reason=gone to=\(PlacementTrace.text(previous))")
+            return outcome
+        }
+        let traceID = traceSwap(pid: displaced.pid, event: "swap", frame: from, detail: "to=\(PlacementTrace.text(previous))")
+        moveDisplaced(displaced, from: from, to: previous, traceID: traceID)
+        return outcome
+    }
+
+    /// The window of `pin`'s pid at the pin frame (within the pin tolerance) that is not `other`; nil = gone or AX
+    /// cannot reach it.
+    private func pinnedWindow(_ pin: PinStore.Pin, other: WindowPort) -> WindowPort? {
+        let candidates = accessibility.visibleWindows().filter { $0.pid == pin.pid && PinStore.near($0.frame, pin.frame) }
+        for snapshot in candidates {
+            if let w = accessibility.window(for: snapshot), !w.isSameWindow(as: other) { return w }
+        }
+        return nil
+    }
+
+    /// Ends `window`'s full-screen waits and landings (verify / correct) now, before it is moved again.
+    private func stopInFlight(_ window: WindowPort) {
+        endWaits(for: window)
+        for old in landings where old.window.isSameWindow(as: window) { end(old, event: "superseded", frame: nil, updatePin: false) }
+    }
+
+    /// The displaced window's move: lands at once through the verified path (§16.21), its pin recorded like `place`'s.
+    private func moveDisplaced(_ window: WindowPort, from: Rect, to frame: Rect, traceID: Int?) {
+        let ordered = orderedDisplays()
+        let fromIndex = MonitorOrdering.index(containing: (from.midX, from.midY), in: ordered)
+        let toIndex = MonitorOrdering.index(containing: (frame.midX, frame.midY), in: ordered)
+        let resizable = window.isResizable
+        let final = resizable ? frame : Rect(x: frame.x, y: frame.y, width: from.width, height: from.height)
+        let landing = Landing(window: window, final: final, resizable: resizable,
+                              order: fromIndex == toIndex ? .sizeFirst : .positionFirst, traceID: traceID, mover: immediate)
+        landings.append(landing)
+        immediate.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: frame, from: from, visualFrom: nil)
+        if let reached = window.frame, PinStore.near(reached, final) {
+            pins.record(pid: window.pid, frame: reached, settled: true)
+            landing.pinned = reached
+        } else {
+            pins.record(pid: window.pid, frame: final, settled: false)
+            landing.pinned = final
+        }
+    }
+
+    /// One swap trace line (its own placement serial, closed by the landing); nil and nothing written when the trace
+    /// is off.
+    @discardableResult
+    private func traceSwap(pid: Int32, event: String, frame: Rect?, detail: String) -> Int? {
+        guard configuration.placementTrace else { return nil }
+        traceSerial += 1
+        trace.record(pid: pid, placement: traceSerial, event: event, frame: frame, detail: detail)
+        return event == "swap" ? traceSerial : nil
+    }
+
     // MARK: - landing: enhanced-UI bypass, order, verify and correct (§16.21 ZP-58)
 
     /// One placement's final frame: applied, re-read, corrected. Main thread only.

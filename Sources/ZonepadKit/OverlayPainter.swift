@@ -138,6 +138,15 @@ enum LockedZoneStyle {
     static func glyphSize(zone r: CGRect) -> Double { (min(r.width, r.height) * 0.12).clamped(to: 14...48) }
 }
 
+/// §16.23 ZP-69: a pinned zone that still takes the window (`swap` / `overlap`): a dim between the overlay's and the
+/// lock's, and the mark centred just under the number (y grows downwards in the painter).
+enum OccupiedZoneStyle {
+    static func dim(base: Double) -> Double { min(0.85, base + 0.15) }
+    static func markCenter(zone r: CGRect, labelSize: Double) -> CGPoint {
+        CGPoint(x: r.midX, y: min(r.maxY - LockedZoneStyle.glyphSize(zone: r), r.midY + labelSize * 0.75))
+    }
+}
+
 /// Window hint badge (§16.4): a square with rounded corners, 5 % of the display's shorter side (36...72 pt).
 enum HintBadgeStyle {
     static func side(display: CGRect) -> Double { (min(display.width, display.height) * 0.05).clamped(to: 36...72) }
@@ -233,7 +242,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         case .presets(let display, let presets, let recent, let cursor):
             guard display.id == displayID else { return }
             drawPresetCard(presets, recent: recent, cursor: cursor)
-        case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption, let deck):
+        case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption, let deck, let pinMark):
             guard display.id == displayID else { return }
             for (zone, text) in ZoneLabelStyle.labels(grid) {
                 guard let f = frames[zone] else { continue }
@@ -241,6 +250,23 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 if let deck, deck.filled.contains(zone) {
                     // §17.8: filled in this batch (a pinned zone of the batch looks the same) — dimmer, the app icon small
                     DeckPainter.drawFilled(r, text: text, icon: deck.filledIcons[zone], style: style)
+                    continue
+                }
+                if locked.contains(zone), pinMark != .lock {
+                    // §16.23: a pinned window holds it but the zone takes the window — a lighter dim, the number as
+                    // usual and under it ⇄ (swap) or two overlapping squares (overlap)
+                    NSColor(white: 0, alpha: OccupiedZoneStyle.dim(base: style.dim)).setFill()
+                    NSBezierPath(rect: r).fill()
+                    if rejected.contains(zone) {
+                        stroke(r, color: .systemRed, width: 3 * style.borderScale)
+                    } else {
+                        stroke(r, color: NSColor(white: style.labelWhite, alpha: 0.45), width: style.borderScale)
+                    }
+                    let size = (min(r.width, r.height) * 0.3).clamped(to: 18...160)
+                    label(text, in: r, size: size)
+                    let mark = OccupiedZoneStyle.markCenter(zone: r, labelSize: size)
+                    let glyph = LockedZoneStyle.glyphSize(zone: r)
+                    if pinMark == .swap { drawSwapMark(center: mark, size: glyph) } else { drawOverlapMark(center: mark, size: glyph) }
                     continue
                 }
                 if locked.contains(zone) {
@@ -302,6 +328,30 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     /// §16.4: a rounded dark badge with a thin label-white border, the label key in the label white on top.
     private func drawHintBadge(_ text: String, center c: CGPoint, side: Double) {
         LabelPainter.badge(text, center: c, side: side, style: style)
+    }
+
+    /// §16.23 swap mark: ⇄ in the label white, the size of the lock glyph.
+    private func drawSwapMark(center c: CGPoint, size s: Double) {
+        let r = CGRect(x: c.x - s, y: c.y - s / 2, width: 2 * s, height: s)
+        LabelPainter.draw("⇄", in: r, size: s, alpha: 0.8 * style.labelAlpha, style: style)
+    }
+
+    /// §16.23 overlap mark: two overlapping rounded squares (the back one outlined, the front one filled).
+    private func drawOverlapMark(center c: CGPoint, size s: Double) {
+        let ctx = NSGraphicsContext.current?.cgContext
+        ctx?.saveGState()
+        ctx?.setAlpha(0.8 * style.labelAlpha)
+        ctx?.beginTransparencyLayer(auxiliaryInfo: nil)
+        NSColor(white: style.labelWhite, alpha: 1).set()
+        let side = s * 0.7, shift = s * 0.3
+        let back = NSBezierPath(roundedRect: CGRect(x: c.x - side / 2 - shift / 2, y: c.y - side / 2 - shift / 2,
+                                                    width: side, height: side), xRadius: s * 0.1, yRadius: s * 0.1)
+        back.lineWidth = s * 0.1
+        back.stroke()
+        NSBezierPath(roundedRect: CGRect(x: c.x - side / 2 + shift / 2, y: c.y - side / 2 + shift / 2, width: side, height: side),
+                     xRadius: s * 0.1, yRadius: s * 0.1).fill()
+        ctx?.endTransparencyLayer()
+        ctx?.restoreGState()
     }
 
     /// Small padlock (shackle + body) in the label white at `labelAlpha`, one transparency layer.

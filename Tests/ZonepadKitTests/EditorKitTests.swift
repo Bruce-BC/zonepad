@@ -45,7 +45,7 @@ final class EditorKitTests: XCTestCase {
         tap(s, .d)  // 1 2
         tap(s, .space); tap(s, .space)  // paint → weights
         tap(s, .space)  // save
-        guard case .zones(let d3, let grid, _, _, _, _, _, _, _)? = o.lastScene else { return XCTFail("the zone screen") }
+        guard case .zones(let d3, let grid, _, _, _, _, _, _, _, _)? = o.lastScene else { return XCTFail("the zone screen") }
         XCTAssertEqual(d3.id, "M")
         XCTAssertEqual(grid.rowSpecs, ["1 2"])
         let saved = try LayoutsFile.load(url: layouts)

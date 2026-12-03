@@ -457,4 +457,21 @@ final class ConfigurationTests: XCTestCase {
             }
         }
     }
+
+    /// §16.23 ZP-69: `[pinning] on_occupied` — `swap` (default) | `overlap` | `block`; any other value is an error on
+    /// its line, like the other keys.
+    func testPinningOnOccupiedOption() throws {
+        XCTAssertEqual(ZonepadConfiguration.defaults.pinningOnOccupied, .swap)
+        XCTAssertEqual(try ConfigurationLoader.parse("[pinning]\nenabled = true\n").0.pinningOnOccupied, .swap)
+        for v in OccupiedPolicy.allCases {
+            XCTAssertEqual(try ConfigurationLoader.parse("[pinning]\non_occupied = \"\(v.rawValue)\"\n").0.pinningOnOccupied, v)
+        }
+        for bad in ["\"swapp\"", "\"Swap\"", "\"\""] {
+            XCTAssertThrowsError(try ConfigurationLoader.parse("gap = 1\n[pinning]\nenabled = true\non_occupied = \(bad)\n")) { e in
+                let ce = e as! ConfigError
+                XCTAssertEqual(ce.line, 4, bad)
+                XCTAssertTrue(ce.message.contains("pinning.on_occupied"), ce.message)
+            }
+        }
+    }
 }

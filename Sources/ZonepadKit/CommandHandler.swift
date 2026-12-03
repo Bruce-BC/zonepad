@@ -143,6 +143,7 @@ public final class CommandHandler {
         case .list(.presets): return list(.presets)  // configuration only: no permission needed
         case .list(.favorites): return list(.favorites)
         case .pin(let c): return pin(c)
+        case .pinMode(let policy): return pinMode(policy)
         case .place(let text, let app):
             guard tilingAllowed else { return Self.licenseRequired }
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
@@ -265,6 +266,17 @@ public final class CommandHandler {
         } else {
             message = "pinning: \(enabled ? "on" : "off") (\(source))\npinned: \(service.livePinCount())"
         }
+        return ZonepadResponse(ok: true, message: message)
+    }
+
+    /// §16.23 ZP-69: `pin mode swap|overlap|block` overrides `[pinning] on_occupied` until the app restarts (like
+    /// `pin on|off`); `status` (nil) only reports. With pinning off there are no pins, so the mode changes nothing.
+    private func pinMode(_ policy: OccupiedPolicy?) -> ZonepadResponse {
+        let pins = service.pins
+        if let policy { pins.occupiedOverride = policy }
+        let source = pins.occupiedOverride == nil ? "config" : "cli"
+        var message = "on_occupied: \(pins.occupiedPolicy(service.configuration).rawValue) (\(source))"
+        if !pins.isEnabled(service.configuration) { message += "\npinning is off: nothing is pinned, so the mode has no effect" }
         return ZonepadResponse(ok: true, message: message)
     }
 

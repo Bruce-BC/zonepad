@@ -176,6 +176,22 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(h.handle(.pin(.status)).message, "pinning: off (menu/cli)\npinned: 0")
     }
 
+    /// §16.23 ZP-69: `zonepad pin mode` sets the override (until restart) and reports the mode in force.
+    func testHandlerPinMode() {
+        var c = ZonepadConfiguration.defaults; c.pinningOnOccupied = .overlap
+        let r = Rig(config: c); let h = r.handler()
+        XCTAssertEqual(h.handle(.pinMode(nil)).message, "on_occupied: overlap (config)")
+        let res = h.handle(.pinMode(.block))
+        XCTAssertTrue(res.ok)
+        XCTAssertEqual(res.message, "on_occupied: block (cli)")
+        XCTAssertEqual(r.service.pins.occupiedPolicy(r.service.configuration), .block)
+        XCTAssertEqual(h.handle(.pinMode(.swap)).message, "on_occupied: swap (cli)")
+        XCTAssertEqual(h.handle(.pinMode(nil)).message, "on_occupied: swap (cli)")
+        XCTAssertTrue(h.handle(.pin(.off)).ok)
+        XCTAssertEqual(h.handle(.pinMode(nil)).message,
+                       "on_occupied: swap (cli)\npinning is off: nothing is pinned, so the mode has no effect")
+    }
+
     func testHandlerListFavoritesText() {
         var c = ZonepadConfiguration.defaults
         c.favorites = ["1.3.12", "2.q.1"].map { ZoneAddress.parse($0)! }

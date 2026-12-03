@@ -934,6 +934,56 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.returnKey, 60)), placed([4]))
     }
 
+    // MARK: - §16.23 ZP-69: pinned zones under swap / overlap (`occupied`)
+
+    func testOccupiedZonesComeAfterFreeZonesInTheTabCycle() {
+        ctx.occupied = [1, 3]
+        enterZones()  // quad 1 2 / 3 4
+        XCTAssertEqual(fx(down(.tab, 10)), pv([2]), "free zones first")
+        XCTAssertEqual(fx(down(.tab, 20)), pv([4]))
+        XCTAssertEqual(fx(down(.tab, 30)), pv([1]), "then the pinned zones, in reading order")
+        XCTAssertEqual(fx(down(.tab, 40)), pv([3]))
+        XCTAssertEqual(fx(down(.tab, 50)), pv([2]), "and round again")
+        XCTAssertEqual(fx(down(.tab, 60, .shift)), pv([3]))
+        XCTAssertEqual(fx(down(.returnKey, 70)), placed([3]), "a pinned zone under the cursor is placed into")
+    }
+
+    func testShiftTabFirstGoesToTheLastPinnedZone() {
+        ctx.occupied = [1]
+        enterZones()
+        XCTAssertEqual(fx(down(.tab, 10, .shift)), pv([1]))
+    }
+
+    func testEveryZoneOccupiedStillCycles() {
+        ctx.occupied = [1, 2, 3, 4]
+        enterZones()
+        XCTAssertEqual(fx(down(.tab, 10)), pv([1]))
+        XCTAssertEqual(fx(down(.tab, 20)), pv([2]))
+    }
+
+    func testOccupiedZoneKeyAndMergeArePlaced() {
+        ctx.occupied = [1, 3]
+        enterZones()
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1]), "the zone key goes straight to a pinned zone")
+        XCTAssertEqual(fx(down(.digit3, 20)), pv([1, 3]))
+        send(up(.digit3, 30))
+        XCTAssertEqual(fx(up(.digit1, 31)), placed([1, 3]))
+    }
+
+    func testArrowsReachOccupiedZones() {
+        ctx.occupied = [2]
+        enterZones()
+        XCTAssertEqual(fx(down(.right, 10)), pv([1]), "the first arrow shows the first free zone")
+        XCTAssertEqual(fx(down(.right, 20)), pv([2]), "arrows go to a pinned zone directly")
+        XCTAssertEqual(fx(down(.returnKey, 30)), placed([2]))
+    }
+
+    func testFirstArrowFallsBackToAPinnedZone() {
+        ctx.occupied = [1, 2, 3, 4]
+        enterZones()
+        XCTAssertEqual(fx(down(.down, 10)), pv([1]))
+    }
+
     func testZoneStageShiftTabFirstGoesToLastFreeZone() {
         ctx.locked = [4]
         enterZones()

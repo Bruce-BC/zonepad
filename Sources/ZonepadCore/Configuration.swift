@@ -101,6 +101,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var favorites: [ZoneAddress]
     /// §16.6: lock zones overlapping windows zonepad placed.
     public var pinningEnabled: Bool
+    /// §16.23 ZP-69: `[pinning] on_occupied` — what a placement onto a zone a pinned window holds does.
+    public var pinningOnOccupied: OccupiedPolicy = .swap
     /// §16.4 / §17.6: window hint label keys (`[focus_control] labels`), front-to-back order, 1–20 distinct keys.
     public var focusControlLabels: [PhysicalKey] = HintLabels.keys
     /// §17.3 ZP-40: `[focus_control] prefix` — the idle chord that opens the window picker (default alt+grave);
@@ -237,7 +239,11 @@ private struct RawOverlay: Decodable {
 /// `auto` / `auto_count` (§16.3, dropped) are unknown keys now and are ignored like any other unknown key.
 private struct RawFavorites: Decodable { var list: [String]? }
 
-private struct RawPinning: Decodable { var enabled: Bool? }
+private struct RawPinning: Decodable {
+    var enabled: Bool?
+    var onOccupied: String?
+    enum CodingKeys: String, CodingKey { case enabled; case onOccupied = "on_occupied" }
+}
 
 private struct RawWildcard: Decodable { var enabled: Bool? }
 
@@ -516,6 +522,12 @@ public struct ConfigurationLoader {
         }
 
         if let b = raw.pinning?.enabled { c.pinningEnabled = b }
+        if let v = raw.pinning?.onOccupied {
+            guard let policy = OccupiedPolicy(rawValue: v) else {
+                throw err("pinning.on_occupied must be swap, overlap or block, got '\(v)'", "pinning", "on_occupied")
+            }
+            c.pinningOnOccupied = policy
+        }
         if let b = raw.wildcard?.enabled { c.wildcardEnabled = b }
         if let b = raw.look?.native { c.lookNative = b }
         if let b = raw.debug?.placementTrace { c.placementTrace = b }

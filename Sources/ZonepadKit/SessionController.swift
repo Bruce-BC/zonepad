@@ -26,8 +26,11 @@ public final class SessionContextCache: @unchecked Sendable {
         public var lastPreset: PresetKey?
         /// Favourites in cycle order; with pinning on, those covering a locked zone are left out.
         public var favorites: [ZoneAddress] = []
-        /// Zones of the zone screen shown last that a pinned window covers; [] when pinning is off.
+        /// Zones of the zone screen shown last that a pinned window covers under `on_occupied = block`; [] when pinning
+        /// is off.
         public var locked: Set<Int> = []
+        /// §16.23: the same zones under `swap` / `overlap` (placed into; after the free zones in the tab cycle).
+        public var occupied: Set<Int> = []
         /// §16.12: the monitor the first tab on the numbers jumps to (wildcard on, read after the capture); nil = none.
         public var wildcardMonitor: Int?
         /// §16.12 / §16.13: orientation and frame of each monitor in the current order (1-based / index 0 = monitor 1).
@@ -67,6 +70,7 @@ public final class SessionContextCache: @unchecked Sendable {
                              pickerUnselectable: v.pickerUnselectable)
         c.fullScreenMonitors = v.fullScreenMonitors
         c.monitorIDs = v.monitorIDs
+        c.occupied = v.occupied
         return c
     }
 }
@@ -301,7 +305,7 @@ public final class SessionController {
                 dropPicker()
                 dropBatch()
                 context.update {
-                    $0.currentMonitor = nil; $0.locked = []; $0.batchCovered = []; $0.wildcardMonitor = nil
+                    $0.currentMonitor = nil; $0.locked = []; $0.occupied = []; $0.batchCovered = []; $0.wildcardMonitor = nil
                     $0.fullScreenMonitors = []
                 }
                 if displayCount.value != nil { refreshDisplayCount() }
@@ -318,7 +322,7 @@ public final class SessionController {
             case .showPresets(let choice):
                 hidePlate(configuration)
                 departing = nil
-                context.update { $0.locked = [] }  // until the next zone screen computes its own
+                context.update { $0.locked = []; $0.occupied = [] }  // until the next zone screen computes its own
                 presetCursor = nil
                 if !showPresets(choice, configuration: configuration) { abandon(session: serial); continue }
             case .presetCursor(let choice, let preset):
@@ -334,7 +338,11 @@ public final class SessionController {
                 }
                 show(s)
             case .preview(let choice, let preset, let zones, let pending):
-                guard let s = zonesScene(choice, preset, lit: zones, pending: pending, configuration: configuration) else {
+                // §16.23: a swap over two or more pinned windows overlaps instead — the caption says so before the release
+                let caption = occupiedPlan(ZoneAddress(monitor: choice, preset: preset, zones: zones),
+                                           configuration: configuration, fresh: false).plan.caption
+                guard let s = zonesScene(choice, preset, lit: zones, pending: pending, configuration: configuration,
+                                         caption: caption) else {
                     hidePlate(configuration); continue
                 }
                 show(s)
@@ -413,9 +421,15 @@ public final class SessionController {
                 let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
                 hidePlate(configuration)
                 service.plateReservedBySession = false  // the session's own move: the plate is free to travel
-                // §16.6: a lock may have appeared after the zone screen was computed (the machine saw an old set)
-                if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); continue }
-                _ = service.place(address, window: target, visualFrom: visualFrom)
+                // §16.6: a lock may have appeared after the zone screen was computed (the machine saw an old set);
+                // §16.23: under swap / overlap the pins there are read again for the same reason
+                let occupied = occupiedPlan(address, configuration: configuration, fresh: true)
+                if occupied.plan.action == .refuse { feedback.beep(); continue }
+                if let pin = occupied.swapWith {
+                    service.swap(address, window: target, with: pin, visualFrom: visualFrom)
+                } else {
+                    _ = service.place(address, window: target, visualFrom: visualFrom)  // free zone, or overlap
+                }
                 refreshRecentPresets()
                 refreshFavorites(configuration)
             case .focusMonitor(let choice):
@@ -464,9 +478,9 @@ public final class SessionController {
             }
         }
         // the red mark lands on the scene shown after the reject (the machine re-emits `.showZones`)
-        if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption, let deck) = scene {
+        if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption, let deck, let mark) = scene {
             show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected,
-                        locked: locked, caption: caption, deck: deck))
+                        locked: locked, caption: caption, deck: deck, pinMark: mark))
         }
     }
 
@@ -563,18 +577,25 @@ public final class SessionController {
     }
 
     /// Effect side: the favourites the cycle may preview (§16.3); with pinning on, those that cover a zone a
-    /// pinned window holds are left out (§16.6). Without a session no lock is checked (no target to exclude).
+    /// pinned window holds are left out under `block` (§16.6) and come after the others under `swap` / `overlap`
+    /// (§16.23, each part in list order). Without a session no pin is checked (no target to exclude).
     private func refreshFavorites(_ configuration: ZonepadConfiguration) {
         var list = service.favorites()
         if inSession, service.pins.isEnabled(configuration) {
-            list = list.filter { !coversLockedZone($0, configuration: configuration, fresh: false) }
+            let held = list.map { !occupiedPlan($0, configuration: configuration, fresh: false).plan.occupants.isEmpty }
+            let free = zip(list, held).filter { !$0.1 }.map(\.0)
+            if service.pins.occupiedPolicy(configuration) == .block {
+                list = free
+            } else {
+                list = free + zip(list, held).filter { $0.1 }.map(\.0)
+            }
         }
         context.update { $0.favorites = list }
     }
 
     private func endSession(configuration: ZonepadConfiguration) {
         // the next session's window is not captured yet
-        context.update { $0.currentMonitor = nil; $0.locked = []; $0.wildcardMonitor = nil }
+        context.update { $0.currentMonitor = nil; $0.locked = []; $0.occupied = []; $0.wildcardMonitor = nil }
         wildcardMonitor = nil
         monitorCursor = nil
         presetCursor = nil
@@ -867,7 +888,9 @@ public final class SessionController {
         // review fix 1 (minor): the machine already dropped the head; beep so the user notices it left the batch
         // (`.noWindow` / `.failed` below beep inside the service; a fresh lock beeps here)
         guard let window = batchPorts[ref], window.frame != nil else { feedback.beep(); return nil }
-        if coversLockedZone(address, configuration: configuration, fresh: true) { feedback.beep(); return nil }
+        // §16.23: the same rule as a single placement; a window this batch placed is never swapped (not in `pins`)
+        let occupied = occupiedPlan(address, configuration: configuration, fresh: true)
+        if occupied.plan.action == .refuse { feedback.beep(); return nil }
         let ordered = service.orderedDisplays()
         let planned = try? PlacementPlanner.target(for: address, displays: ordered,
                                                    currentIndex: service.currentMonitorIndex(of: window),
@@ -876,7 +899,9 @@ public final class SessionController {
             DeckLayout.layout(count: batchRemaining.count, visible: configuration.multi.visibleCards, in: $0.visibleFrame).cards.first
         }
         if last { service.plateReservedBySession = false }  // the session ends: the last move may travel (§5.10)
-        let outcome = service.place(address, window: window, visualFrom: last ? visualFrom : nil)
+        let outcome = occupied.swapWith.map {
+            service.swap(address, window: window, with: $0, visualFrom: last ? visualFrom : nil)
+        } ?? service.place(address, window: window, visualFrom: last ? visualFrom : nil)
         switch outcome {
         case .placed(let r), .movedOnly(let r): batchPlacedFrames.append((r, ref))
         case .exitingFullScreen, .exitingTargetFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
@@ -1025,12 +1050,19 @@ public final class SessionController {
         guard let display = display(for: choice), let grid = configuration.presets[preset] else { return nil }
         let frames = zoneFrames(grid, on: display, configuration: configuration)
         let locks = zoneLocks(display: display, preset: preset, frames: frames, configuration: configuration, fresh: false)
-        // §16.6: the machine rejects locked zone keys; §17.8: and zones the batch's earlier windows cover
-        context.update { $0.locked = locks.locked; $0.batchCovered = locks.covered }
+        // §16.6: the machine rejects locked zone keys (`block`) or takes them after the free ones (§16.23 swap /
+        // overlap); §17.8: and rejects zones the batch's earlier windows cover
+        let policy = service.pins.occupiedPolicy(configuration)
+        context.update {
+            $0.locked = policy == .block ? locks.locked : []
+            $0.occupied = policy == .block ? [] : locks.locked
+            $0.batchCovered = locks.covered
+        }
         return .zones(display: display, grid: grid, frames: frames, lit: lit, pending: pending, rejected: [],
                       locked: locks.locked, caption: caption,
                       deck: batchDeck(display: display, choice: choice, preset: preset, covered: locks,
-                                      configuration: configuration))
+                                      configuration: configuration),
+                      pinMark: locks.locked.isEmpty ? .lock : PinMark(policy))  // no pinned zone: the mark is unused
     }
 
     private func zoneFrames(_ grid: PresetGrid, on display: DisplayInfo, configuration: ZonepadConfiguration) -> [Int: Rect] {
@@ -1048,6 +1080,8 @@ public final class SessionController {
         var locked: Set<Int> = []
         var covered: Set<Int> = []
         var coveredIcons: [Int: CGImage] = [:]
+        /// §16.23: the pins behind `locked` (other windows' pins, the batch's own left out), for swap / overlap.
+        var pins: [PinStore.Pin] = []
     }
 
     /// §16.6: zones of `preset` on `display` that a pinned window covers, the target's own pin excluded; nothing when
@@ -1060,16 +1094,16 @@ public final class SessionController {
         guard service.pins.isEnabled(configuration) else { return ZoneLocks() }
         let key = "\(display.id)|\(preset.rawValue)"
         if !fresh, let cached = lockCache[key] { return cached }
-        var pinned = service.pinnedFrames(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
+        var pins = service.pins(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
         var placed: [(frame: Rect, ref: WindowRef)] = []
         if !batchPlacedFrames.isEmpty {
-            pinned.removeAll { p in
-                guard let hit = batchPlacedFrames.first(where: { PinStore.near($0.frame, p) }) else { return false }
-                placed.append((p, hit.ref))
+            pins.removeAll { p in
+                guard let hit = batchPlacedFrames.first(where: { PinStore.near($0.frame, p.frame) }) else { return false }
+                placed.append((p.frame, hit.ref))
                 return true
             }
         }
-        var locks = ZoneLocks(locked: ZoneLocking.locked(zoneFrames: frames, pinned: pinned))
+        var locks = ZoneLocks(locked: ZoneLocking.locked(zoneFrames: frames, pinned: pins.map(\.frame)), pins: pins)
         for entry in placed {
             let zones = ZoneLocking.locked(zoneFrames: frames, pinned: [entry.frame])
             locks.covered.formUnion(zones)
@@ -1081,13 +1115,19 @@ public final class SessionController {
         return locks
     }
 
-    /// Whether `address` includes a locked zone (pinning on only); an address that does not resolve is not locked
-    /// here (placement reports it).
-    private func coversLockedZone(_ address: ZoneAddress, configuration: ZonepadConfiguration, fresh: Bool) -> Bool {
+    /// §16.23 ZP-69: what placing at `address` does to the pinned windows its zones hit, after `on_occupied`
+    /// (`block` = §16.6: refused when it includes a locked zone); `swapWith` = the pin a swap moves. Pinning off or an
+    /// address that does not resolve = `.place` here (placement reports the latter).
+    private func occupiedPlan(_ address: ZoneAddress, configuration: ZonepadConfiguration,
+                              fresh: Bool) -> (plan: OccupiedPlacement.Plan, swapWith: PinStore.Pin?) {
+        let none = OccupiedPlacement.Plan(action: .place, occupants: [])
         guard service.pins.isEnabled(configuration), let display = display(for: address.monitor),
-              let grid = configuration.presets[address.preset] else { return false }
+              let grid = configuration.presets[address.preset] else { return (none, nil) }
         let frames = zoneFrames(grid, on: display, configuration: configuration)
         let locks = zoneLocks(display: display, preset: address.preset, frames: frames, configuration: configuration, fresh: fresh)
-        return !locks.locked.isDisjoint(with: address.zones)
+        let plan = OccupiedPlacement.plan(policy: service.pins.occupiedPolicy(configuration), zones: address.zones,
+                                          zoneFrames: frames, pinned: locks.pins.map(\.frame))
+        guard case .swap(let frame) = plan.action else { return (plan, nil) }
+        return (plan, locks.pins.first { $0.frame == frame })
     }
 }

@@ -55,6 +55,21 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(CLIParser.helpText.contains("pin <on|off|status|clear>"))
     }
 
+    /// §16.23 ZP-69: `zonepad pin mode swap|overlap|block|status`.
+    func testParsesPinMode() throws {
+        XCTAssertEqual(try CLIParser.parse(["pin", "mode", "swap"]).get(), .request(.pinMode(.swap), json: false))
+        XCTAssertEqual(try CLIParser.parse(["pin", "mode", "overlap"]).get(), .request(.pinMode(.overlap), json: false))
+        XCTAssertEqual(try CLIParser.parse(["pin", "mode", "block"]).get(), .request(.pinMode(.block), json: false))
+        XCTAssertEqual(try CLIParser.parse(["pin", "mode", "status"]).get(), .request(.pinMode(nil), json: false))
+        XCTAssertThrowsError(try CLIParser.parse(["pin", "mode"]).get())
+        XCTAssertThrowsError(try CLIParser.parse(["pin", "mode", "stack"]).get())
+        XCTAssertThrowsError(try CLIParser.parse(["pin", "mode", "swap", "now"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("pin mode <swap|overlap|block|status>"))
+        for r: ZonepadRequest in [.pinMode(.swap), .pinMode(.overlap), .pinMode(.block), .pinMode(nil)] {
+            XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: JSONEncoder().encode(r)), r)
+        }
+    }
+
     func testHelpListsEveryCommand() {
         for w in ["place", "focus", "list", "reload", "doctor", "quit"] { XCTAssertTrue(CLIParser.helpText.contains(w)) }
     }

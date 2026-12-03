@@ -9,8 +9,24 @@ public final class PinStore: @unchecked Sendable {
     private let lock = NSLock()
     private var records: [Record] = []
     private var override: Bool?
+    private var policyOverride: OccupiedPolicy?
+
+    /// One live record: the window of `pid` that zonepad placed at `frame`.
+    public struct Pin: Equatable, Sendable {
+        public var pid: Int32
+        public var frame: Rect
+        public init(pid: Int32, frame: Rect) { self.pid = pid; self.frame = frame }
+    }
 
     public init() {}
+
+    /// §16.23 ZP-69: `zonepad pin mode` beats `[pinning] on_occupied` until the app restarts.
+    public var occupiedOverride: OccupiedPolicy? {
+        get { lock.lock(); defer { lock.unlock() }; return policyOverride }
+        set { lock.lock(); defer { lock.unlock() }; policyOverride = newValue }
+    }
+
+    public func occupiedPolicy(_ c: ZonepadConfiguration) -> OccupiedPolicy { occupiedOverride ?? c.pinningOnOccupied }
 
     public var enabledOverride: Bool? {
         get { lock.lock(); defer { lock.unlock() }; return override }
@@ -47,12 +63,25 @@ public final class PinStore: @unchecked Sendable {
     /// is not adopted and the record is dropped). Records that end on the same pid and frame are kept once.
     public func pinnedFrames(windows: [WindowSnapshot], excludingPid: Int32?, excludingFrame: Rect?,
                              isMoving: Bool = false) -> [Rect] {
+        pins(windows: windows, excludingPid: excludingPid, excludingFrame: excludingFrame, isMoving: isMoving).map(\.frame)
+    }
+
+    /// `pinnedFrames` with the pid of each record (§16.23: a swap finds the pinned window by it).
+    public func pins(windows: [WindowSnapshot], excludingPid: Int32?, excludingFrame: Rect?,
+                     isMoving: Bool = false) -> [Pin] {
         lock.lock(); defer { lock.unlock() }
         records = evaluate(windows: windows, isMoving: isMoving)
         return records.compactMap { r in
             if let p = excludingPid, let f = excludingFrame, r.pid == p, Self.near(r.frame, f) { return nil }
-            return r.frame
+            return Pin(pid: r.pid, frame: r.frame)
         }
+    }
+
+    /// §16.23: the frame zonepad placed the window of `pid` at, when it is still within the tolerance of `frame` (its
+    /// frame now); nil = no such record. Changes nothing.
+    public func pinnedFrame(pid: Int32, near frame: Rect) -> Rect? {
+        lock.lock(); defer { lock.unlock() }
+        return records.first { $0.pid == pid && Self.near($0.frame, frame) }?.frame
     }
 
     /// Number of records `pinnedFrames` would keep; changes nothing.

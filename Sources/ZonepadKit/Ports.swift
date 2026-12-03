@@ -264,8 +264,27 @@ public struct ZoneDeck: Equatable {
     }
 }
 
+/// §16.23 ZP-69: how the zone screen marks the zones in `locked` (a pinned window holds them), after `on_occupied`.
+public enum PinMark: Equatable, Sendable {
+    /// `block` (§16.6): dimmer, a lock instead of the number; the key beeps.
+    case lock
+    /// `swap`: the number with ⇄ — the two windows trade places.
+    case swap
+    /// `overlap`: the number with an overlap mark — placed on top.
+    case overlap
+
+    public init(_ policy: OccupiedPolicy) {
+        switch policy {
+        case .block: self = .lock
+        case .swap: self = .swap
+        case .overlap: self = .overlap
+        }
+    }
+}
+
 /// What the overlay shows (AX coordinates). `lit` empty = the whole selected display is lit (§5.5 table).
-/// Zones: `locked` = zones covered by a pinned window (§16.6, drawn dimmer with a lock instead of the number);
+/// Zones: `locked` = zones covered by a pinned window (§16.6), drawn after `pinMark` (§16.23: a lock instead of the
+/// number under `block`, the number with ⇄ / an overlap mark under `swap` / `overlap`);
 /// `caption` = the favourite name plate at the top of the display (§16.3, e.g. `★1 1.3.12`).
 /// Observation: `wildcard` = the monitor the first tab jumps to (§16.12, `⇥ tab` keycap under its number while no
 /// cursor is shown); `cursor` = the monitor cursor (§16.14, ring + lock-on). Presets: `cursor` = the arrow cursor
@@ -274,7 +293,7 @@ public enum OverlayScene: Equatable {
     case observation(displays: [DisplayInfo], wildcard: Int? = nil, cursor: Int? = nil)
     case presets(display: DisplayInfo, presets: [PresetKey: PresetGrid], recent: PresetKey?, cursor: PresetKey? = nil)
     case zones(display: DisplayInfo, grid: PresetGrid, frames: [Int: Rect], lit: Set<Int>, pending: Set<Int>, rejected: Set<Int>,
-               locked: Set<Int> = [], caption: String? = nil, deck: ZoneDeck? = nil)
+               locked: Set<Int> = [], caption: String? = nil, deck: ZoneDeck? = nil, pinMark: PinMark = .lock)
     /// Window hint labels over every display (§16.4).
     case hints([HintMark])
     /// §17 ZP-40: the focus-control window picker — every display dimmed, each display's cards on it. `multi` = the

@@ -40,6 +40,8 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case focusMonitor(Int)
     case list(ListKind)
     case pin(PinCommand)
+    /// §16.23 ZP-69: `zonepad pin mode swap|overlap|block` (until the app restarts); nil = `status`.
+    case pinMode(OccupiedPolicy?)
     case reload
     case doctor
     case quit
@@ -97,6 +99,7 @@ public enum CLIParser {
       focus monitor <n>                             move focus to monitor n
       list <monitors|presets|windows|favorites> [--json]   list state
       pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
+      pin mode <swap|overlap|block|status>          placing onto a pinned zone: trade places, on top, or refuse
       preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
       monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
       reload                                        reload config.toml
@@ -175,6 +178,12 @@ public enum CLIParser {
             default: return fail("license needs one of: activate <key> | status | deactivate")
             }
         case "pin":
+            if a.first == "mode" {  // §16.23
+                guard a.count == 2 else { return fail("pin mode needs one of: swap overlap block status") }
+                if a[1] == "status" { return req(.pinMode(nil)) }
+                guard let p = OccupiedPolicy(rawValue: a[1]) else { return fail("pin mode needs one of: swap overlap block status") }
+                return req(.pinMode(p))
+            }
             guard a.count == 1, let c = PinCommand(rawValue: a[0]) else { return fail("pin needs one of: on off status clear") }
             return req(.pin(c))
         case "preset":
