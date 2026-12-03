@@ -188,6 +188,10 @@ struct EditorGrid: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 3)
                         .frame(width: cur.width, height: cur.height).offset(x: cur.minX, y: cur.minY)
                 }
+                // the zone numbers above the selection and the cursor, on a chip of their colour (never under a line)
+                ForEach(Self.tiles(editor).filter { $0.zone != nil }, id: \.self) { t in
+                    label(t, frame: Self.rect(xs, ys, t.col, t.row, t.width, t.height))
+                }
                 if editor.stage == .weights { weightLabels(xs, ys) }
             }
         }
@@ -199,14 +203,20 @@ struct EditorGrid: View {
             shape.fill(t.zone.map { ZoneColors.color($0).opacity(0.62) } ?? Color.clear)
             if t.zone == nil { shape.strokeBorder(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
             if t.problem { shape.strokeBorder(Color.red, lineWidth: 2) }
-            if let z = t.zone {
-                Text(String(editor.label(for: z)))
-                    .font(.system(size: min(28, frame.height * 0.35), weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-            }
         }
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
+    }
+
+    private func label(_ t: Tile, frame: CGRect) -> some View {
+        let z = t.zone ?? 0
+        let size = min(26, max(11, frame.height * 0.3))
+        return Text(String(editor.label(for: z)))
+            .font(.system(size: size, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, size * 0.4).padding(.vertical, size * 0.12)
+            .background(Capsule().fill(ZoneColors.color(z)).shadow(color: .black.opacity(0.25), radius: 2, y: 1))
+            .position(x: frame.midX, y: frame.midY)
     }
 
     private func weightLabels(_ xs: [Double], _ ys: [Double]) -> some View {

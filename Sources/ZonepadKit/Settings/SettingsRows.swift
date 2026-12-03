@@ -291,8 +291,18 @@ struct FavoritesList: View {
     private func row<C: View>(_ i: Int, selected: Bool, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 8) { content(); Spacer() }
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.04)))
+            .background(ListRowBackground(selected: selected))
+    }
+}
+
+/// A list row's backdrop: the selected row is filled and outlined in the accent colour (it must stand out from its
+/// neighbours at a glance — the keyboard is the only pointer).
+struct ListRowBackground: View {
+    let selected: Bool
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        shape.fill(selected ? Color.accentColor.opacity(0.26) : Color.primary.opacity(0.04))
+            .overlay(shape.strokeBorder(Color.accentColor.opacity(selected ? 0.85 : 0), lineWidth: 1.5))
     }
 }
 
@@ -319,8 +329,7 @@ struct PerMonitorList: View {
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(focused && model.monitorIndex == i ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.04)))
+                .background(ListRowBackground(selected: focused && model.monitorIndex == i))
             }
         }
     }

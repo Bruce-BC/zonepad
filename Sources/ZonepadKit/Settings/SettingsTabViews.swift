@@ -172,7 +172,8 @@ struct TabBar: View {
                 VStack(spacing: 3) {
                     Image(systemName: SettingsText.tabSymbol(tab)).font(.system(size: 15, weight: .regular)).frame(height: 18)
                     Text(SettingsText.tabTitle(tab)).font(.system(size: 10.5, weight: selected ? .semibold : .regular)).lineLimit(1)
-                    Text("⌘\(i + 1)").font(.system(size: 8.5).monospacedDigit()).foregroundStyle(.tertiary)
+                    Text("⌘\(i + 1)").font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(0.62))
                 }
                 .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(0.75))
                 .frame(maxWidth: .infinity)
