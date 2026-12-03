@@ -201,6 +201,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
             self?.service.spaceDidChange()
+            self?.service.modes.spaceChanged()  // §23.3: a locked window back from another Space is checked
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -209,7 +210,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.overlay.prepare()
             self?.plate.screensChanged()
             self?.session.refreshDisplayCount()
-            self?.service.modes.displaysChanged()  // §23.3: a detached monitor's locks go
+            self?.service.modes.displaysChanged()  // §23.3: a detached monitor's locks go, the others move along
             self?.appLog.info([("event", "monitors-changed"), ("count", String(NSScreen.screens.count))])
         }
         // §21.3: main-thread hangs, watched from the tap thread
@@ -228,11 +229,14 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: - window modes (§23)
 
-    /// Main thread, at launch: locks from `locks.json`, the AX watcher, the overlay for the drag preview and HUDs, the
-    /// mouse tap (only while a monitor is magnet or locked), the menu's 「창 모드」 and 「이 창 고정 풀기」.
+    /// Main thread, at launch: locks from `locks.json` and saved modes from `modes.json` (both kept across restarts), the
+    /// AX watcher, the overlay for the drag preview and HUDs, the mouse tap (only while a monitor is magnet or locked),
+    /// the menu's 「창 모드」 and 「이 창 고정 풀기」.
     private func setUpWindowModes() {
         let modes = service.modes
         modes.locks = LockStore(url: LockStore.defaultURL)
+        modes.modeStore = WindowModeStore(url: WindowModeStore.defaultURL)
+        modes.mouseButtonDown = WindowModeService.systemMouseButtonDown
         modes.watcher = AXWindowWatcher()
         modes.overlay = overlay
         modes.overlayAvailable = { [weak self] in !(self?.service.plateReservedBySession ?? true) }
@@ -251,7 +255,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             self?.service.modes.appTerminated(pid: app.processIdentifier)
         }
-        modes.apply()
+        modes.start()
     }
 
     /// Main thread: the menu icon follows the modes (§23.5); the mouse tap is up only while needed (§23.4).
@@ -263,7 +267,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func updateMouseTap() {
         guard let tap, let service else { return }
         let on = service.modes.needsMouse && AXIsProcessTrusted()
-        if !on { service.modes.drag.reset() }
+        if !on, service.modes.drag.isMouseDown { service.modes.mouseStopped() }  // a press it saw is never released
         tap.perform { tap.setMouseListening(on) }
     }
 
@@ -411,6 +415,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Main thread.
     private func refreshMenu(trusted: Bool, secureInput: Bool) {
         menu?.update(AppStatus(trusted: trusted, secureInput: secureInput, configError: store.lastError))
+        service?.modes.permissionChanged()  // §23.3: locks get their AX watches once Accessibility is granted
         updateMouseTap()  // §23.4: the permission came or went
     }
 
@@ -541,7 +546,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append("event tap: \(tap.isRunning ? "running" : "stopped")")
         lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs, delayedMs: session.lastPrefixDelayMs))
         lines.append(CommandHandler.wildcardLine(store.current))
-        lines.append(CommandHandler.windowModeLine(service.modes.modes(), mouse: tap.isMouseListening))  // §23
+        lines.append(CommandHandler.windowModeLine(service.modes.modes(), source: service.modes.source,
+                                                   mouse: tap.isMouseListening))  // §23
         if let e = store.lastError {
             lines.append("config: \(AppStatus.configErrorText(e)) \(e.code.rawValue): \(e.message) (\(store.url.path)) — previous configuration in use")
         } else {

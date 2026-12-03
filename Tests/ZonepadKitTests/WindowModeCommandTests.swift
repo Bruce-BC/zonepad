@@ -12,10 +12,10 @@ final class WindowModeCommandTests: XCTestCase {
         XCTAssertEqual(h.handle(.mode(nil, monitor: nil)).message, "Mode: Normal (config)\nlocked windows: 0")
         let set = h.handle(.mode(.magnet, monitor: 2))
         XCTAssertTrue(set.ok)
-        XCTAssertEqual(set.message, "monitor 2: magnet (menu/cli)\nlocked windows: 0")
+        XCTAssertEqual(set.message, "monitor 2: magnet (saved)\nlocked windows: 0")
         XCTAssertEqual(h.handle(.mode(nil, monitor: nil)).message,
-                       "Mode: Mixed (1: Normal · 2: Magnet · 3: Normal) (menu/cli)\n1  normal\n2  magnet\n3  normal\nlocked windows: 0")
-        XCTAssertEqual(h.handle(.mode(.locked, monitor: nil)).message.components(separatedBy: "\n").first, "Mode: Locked (menu/cli)")
+                       "Mode: Mixed (1: Normal · 2: Magnet · 3: Normal) (saved)\n1  normal\n2  magnet\n3  normal\nlocked windows: 0")
+        XCTAssertEqual(h.handle(.mode(.locked, monitor: nil)).message.components(separatedBy: "\n").first, "Mode: Locked (saved)")
         let bad = h.handle(.mode(.magnet, monitor: 9))
         XCTAssertFalse(bad.ok)
         XCTAssertEqual(bad.message, "no monitor 9 (monitors 1–3)")
@@ -40,9 +40,10 @@ final class WindowModeCommandTests: XCTestCase {
     }
 
     func testDoctorLine() {
-        XCTAssertEqual(CommandHandler.windowModeLine([.normal, .normal], mouse: false), "window mode: Normal · mouse: off")
-        XCTAssertEqual(CommandHandler.windowModeLine([.magnet, .normal], mouse: true),
-                       "window mode: Mixed (1: Magnet · 2: Normal) · mouse: listening")
+        XCTAssertEqual(CommandHandler.windowModeLine([.normal, .normal], source: "config", mouse: false),
+                       "window mode: Normal (config) · mouse: off")
+        XCTAssertEqual(CommandHandler.windowModeLine([.magnet, .normal], source: "saved", mouse: true),
+                       "window mode: Mixed (1: Magnet · 2: Normal) (saved) · mouse: listening")
     }
 
     func testMenuModeLineAndItems() {

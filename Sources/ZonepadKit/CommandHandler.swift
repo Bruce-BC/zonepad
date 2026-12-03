@@ -94,8 +94,10 @@ public final class CommandHandler {
     public static func wildcardLine(_ c: ZonepadConfiguration) -> String { "wildcard: \(c.wildcardEnabled ? "on" : "off")" }
 
     /// §23 doctor line: the modes and whether the mouse is listened to (only while a monitor is magnet or locked).
-    public static func windowModeLine(_ modes: [WindowMode], mouse: Bool) -> String {
-        "window mode: " + MenuBarIcon.modeLine(modes).dropFirst("Mode: ".count) + " · mouse: \(mouse ? "listening" : "off")"
+    /// `source`: `config` (config.toml's `[window_mode]`) or `saved` (set from the menu, the CLI or `mode_cycle`).
+    public static func windowModeLine(_ modes: [WindowMode], source: String, mouse: Bool) -> String {
+        "window mode: " + MenuBarIcon.modeLine(modes).dropFirst("Mode: ".count) + " (\(source))"
+            + " · mouse: \(mouse ? "listening" : "off")"
     }
 
     /// §20.1 doctor line under the conflicts: alt+letter global chords block macOS special characters; nil = none.
@@ -159,6 +161,9 @@ public final class CommandHandler {
         case .pin(let c): return pin(c)
         case .pinMode(let policy): return pinMode(policy)
         case .mode(let mode, let monitor): return windowMode(mode, monitor: monitor)
+        case .modeReset:
+            service.modes.resetModes()
+            return windowMode(nil, monitor: nil)
         case .unlock:  // §23.3
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let window = service.accessibility.focusedWindow() else {
@@ -304,8 +309,8 @@ public final class CommandHandler {
         return ZonepadResponse(ok: true, message: message)
     }
 
-    /// §23.1 ZP-80: `mode <m> [--monitor n]` sets the mode until the app restarts (like `pin on|off`; `[window_mode]` in
-    /// config.toml keeps it); `status` (nil) only reports. Either way the mode of every monitor follows.
+    /// §23.1 ZP-80: `mode <m> [--monitor n]` sets the mode and saves it (`modes.json`, kept across restarts until set
+    /// back or `mode --reset`); `status` (nil) only reports. Either way the mode of every monitor follows, with its source.
     private func windowMode(_ mode: WindowMode?, monitor: Int?) -> ZonepadResponse {
         let modes = service.modes
         if let mode, let error = modes.setMode(mode, monitor: monitor) { return ZonepadResponse(ok: false, message: error) }
@@ -313,7 +318,7 @@ public final class CommandHandler {
             return ZonepadResponse(ok: false, message: "no monitor \(monitor) (monitors 1–\(service.orderedDisplays().count))")
         }
         let all = modes.modes()
-        let source = modes.override == nil ? "config" : "menu/cli"
+        let source = modes.source
         var lines: [String] = []
         if let monitor, monitor <= all.count {
             lines.append("monitor \(monitor): \(all[monitor - 1].rawValue) (\(source))")

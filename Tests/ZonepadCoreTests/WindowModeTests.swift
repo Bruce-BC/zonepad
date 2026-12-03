@@ -216,5 +216,10 @@ final class WindowModeTests: XCTestCase {
         XCTAssertThrowsError(try CLIParser.parse(["mode", "magnet", "--monitor", "0"]).get())
         XCTAssertThrowsError(try CLIParser.parse(["unlock", "now"]).get())
         XCTAssertTrue(CLIParser.helpText.contains("mode <normal|magnet|locked|status>"))
+        // fix round 1 (I1): the saved modes can be forgotten
+        XCTAssertEqual(try CLIParser.parse(["mode", "--reset"]).get(), .request(.modeReset, json: false))
+        XCTAssertEqual(try CLIParser.parse(["mode", "reset"]).get(), .request(.modeReset, json: false))
+        XCTAssertThrowsError(try CLIParser.parse(["mode", "--reset", "--monitor", "2"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("mode --reset"))
     }
 }

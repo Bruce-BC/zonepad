@@ -57,8 +57,10 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     /// `out` an absolute folder (the CLI resolves it) or nil = `~/Library/Logs/Zonepad/reports/`.
     case report(since: TimeInterval, out: String?)
     /// §23.1 ZP-80: `zonepad mode normal|magnet|locked|status [--monitor <n>]` — `mode` nil = status; `monitor` nil =
-    /// every monitor (1-based in zonepad's order otherwise).
+    /// every monitor (1-based in zonepad's order otherwise). A set mode is saved (`modes.json`) across restarts.
     case mode(WindowMode?, monitor: Int?)
+    /// §23.1: `zonepad mode --reset` (or `mode reset`) — the saved modes go; config.toml's `[window_mode]` applies.
+    case modeReset
     /// §23.3 ZP-82: `zonepad unlock` — the focused window leaves the locked mode.
     case unlock
 }
@@ -179,6 +181,7 @@ public enum CLIParser {
       pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
       pin mode <swap|overlap|block|status>          placing onto a pinned zone: trade places, on top, or refuse
       mode <normal|magnet|locked|status> [--monitor <n>]   window mode: free mouse, snap to zones, or locked in place
+      mode --reset                                  forget the saved modes; config.toml's [window_mode] applies
       unlock                                        release the focused window from the locked mode
       preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
       monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
@@ -236,8 +239,12 @@ public enum CLIParser {
             default: return req(.quit)
             }
         case "mode":  // §23.1
-            let usage = "mode needs one of: normal magnet locked status [--monitor <n>]"
+            let usage = "mode needs one of: normal magnet locked status --reset [--monitor <n>]"
             guard let first = a.first else { return fail(usage) }
+            if first == "--reset" || first == "reset" {
+                guard a.count == 1 else { return fail("mode --reset takes no other arguments") }
+                return req(.modeReset)
+            }
             let mode: WindowMode?
             if first == "status" { mode = nil } else {
                 guard let m = WindowMode(rawValue: first) else { return fail(usage) }

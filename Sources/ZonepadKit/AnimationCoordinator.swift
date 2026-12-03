@@ -39,8 +39,11 @@ public final class AnimationCoordinator: WindowMover {
 
     private final class Run {
         let animator: Animator
+        let window: WindowPort
         var finish: (() -> Void)?
-        init(animator: Animator, finish: @escaping () -> Void) { self.animator = animator; self.finish = finish }
+        init(animator: Animator, window: WindowPort, finish: @escaping () -> Void) {
+            self.animator = animator; self.window = window; self.finish = finish
+        }
     }
 
     private final class Bounce {
@@ -75,7 +78,7 @@ public final class AnimationCoordinator: WindowMover {
         let start = (mode == .ghost ? visualFrom : nil) ?? from
         guard !Self.nearlyEqual(visual, start) else { immediate.move(window, to: target, from: from); return }
         let immediate = self.immediate
-        let run = Run(animator: animator) { immediate.move(window, to: target, from: from) }
+        let run = Run(animator: animator, window: window) { immediate.move(window, to: target, from: from) }
         running = run
         animator.animate(window: window, from: start, to: visual) { [weak self, weak run] in
             guard let run else { return }
@@ -107,6 +110,14 @@ public final class AnimationCoordinator: WindowMover {
                 self?.endBounce(b)
             }
         }
+    }
+
+    /// Settles only an animation (move or bounce) of `window`; another window's keeps running.
+    public func settle(_ window: WindowPort) {
+        if let b = bouncing, b.window.isSameWindow(as: window) { settleBounce() }
+        guard let run = running, run.window.isSameWindow(as: window) else { return }
+        run.animator.finishNow()
+        complete(run)
     }
 
     private func settleBounce() {

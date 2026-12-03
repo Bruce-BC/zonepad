@@ -258,9 +258,12 @@ public final class SystemAccessibility: AccessibilityPort {
     }
 
     /// On-screen layer-0 windows, front to back. Titles are not read (no Screen Recording permission).
-    public func visibleWindows() -> [WindowSnapshot] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return [] }
+    public func visibleWindows() -> [WindowSnapshot] { windows([.optionOnScreenOnly, .excludeDesktopElements]) }
+
+    public func allWindows() -> [WindowSnapshot] { windows([.optionAll, .excludeDesktopElements]) }
+
+    private func windows(_ options: CGWindowListOption) -> [WindowSnapshot] {
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
         let own = ProcessInfo.processInfo.processIdentifier
         return list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,

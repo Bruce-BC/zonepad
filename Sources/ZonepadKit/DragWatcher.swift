@@ -37,6 +37,9 @@ public final class DragWatcher {
     /// The window under the point at a press; nil = not one to watch (the press is ignored until the release).
     public var windowAt: (Point) -> DragWindow?
     public var emit: (DragEvent) -> Void
+    /// Runs after every release (after `.ended` when a drag ran): changes made while the button was down are checked
+    /// now, as the user's (§23.3).
+    public var onRelease: (() -> Void)?
 
     private enum State {
         case idle
@@ -55,6 +58,12 @@ public final class DragWatcher {
     public var dragging: DragWindow? {
         if case .dragging(let w) = state { return w }
         return nil
+    }
+
+    /// The left button is down since a press this watcher saw (on any window or none).
+    public var isMouseDown: Bool {
+        if case .idle = state { return false }
+        return true
     }
 
     /// The window pressed or dragged now; nil = no press on a watched window.
@@ -91,6 +100,7 @@ public final class DragWatcher {
                 break
             }
             state = .idle
+            onRelease?()
         }
     }
 
@@ -129,11 +139,9 @@ public protocol WindowWatchPort: AnyObject {
 public final class AXWindowWatcher: WindowWatchPort {
     private final class Entry {
         let element: AXUIElement
-        let onChange: () -> Void
-        let onDestroyed: () -> Void
-        init(element: AXUIElement, onChange: @escaping () -> Void, onDestroyed: @escaping () -> Void) {
-            self.element = element; self.onChange = onChange; self.onDestroyed = onDestroyed
-        }
+        /// The number in `registry` (the observer's refcon).
+        let id: Int
+        init(element: AXUIElement, id: Int) { self.element = element; self.id = id }
     }
 
     /// Ends its watch when released.
@@ -149,14 +157,38 @@ public final class AXWindowWatcher: WindowWatchPort {
     private var entries: [Int32: [Entry]] = [:]
     private static let notifications = [kAXMovedNotification, kAXResizedNotification, kAXUIElementDestroyedNotification]
 
+    /// The callbacks of live watches by number. The observer's refcon is that number, never a pointer to an object:
+    /// a notification already queued when its watch ends finds nothing here instead of a freed object. Main thread.
+    final class Registry {
+        private var next = 0
+        private var live: [Int: (change: () -> Void, destroyed: () -> Void)] = [:]
+        func add(change: @escaping () -> Void, destroyed: @escaping () -> Void) -> Int {
+            next += 1
+            live[next] = (change, destroyed)
+            return next
+        }
+        func remove(_ id: Int) { live[id] = nil }
+        var count: Int { live.count }
+        /// One AX notification for watch `id`; false = that watch has ended (ignored).
+        @discardableResult
+        func deliver(_ id: Int, destroyed: Bool) -> Bool {
+            guard let e = live[id] else { return false }
+            if destroyed { e.destroyed() } else { e.change() }
+            return true
+        }
+        static func refcon(_ id: Int) -> UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: id) }
+        static func id(_ refcon: UnsafeMutableRawPointer?) -> Int? { refcon.map { Int(bitPattern: $0) } }
+    }
+    nonisolated(unsafe) static let registry = Registry()
+
     public init() {}
 
     public func watch(_ window: WindowPort, onChange: @escaping () -> Void, onDestroyed: @escaping () -> Void) -> AnyObject? {
         guard let ax = (window as? LandingWindow)?.base as? AXWindow ?? window as? AXWindow else { return nil }
         let pid = ax.pid
         guard let observer = observer(for: pid) else { return nil }
-        let entry = Entry(element: ax.element, onChange: onChange, onDestroyed: onDestroyed)
-        let refcon = Unmanaged.passUnretained(entry).toOpaque()
+        let entry = Entry(element: ax.element, id: Self.registry.add(change: onChange, destroyed: onDestroyed))
+        let refcon = Registry.refcon(entry.id)
         for n in Self.notifications { AXObserverAddNotification(observer, ax.element, n as CFString, refcon) }
         entries[pid, default: []].append(entry)
         return Token(owner: self, entry: entry, pid: pid)
@@ -166,9 +198,8 @@ public final class AXWindowWatcher: WindowWatchPort {
         if let o = observers[pid] { return o }
         var created: AXObserver?
         let callback: AXObserverCallback = { _, _, notification, refcon in
-            guard let refcon else { return }
-            let entry = Unmanaged<Entry>.fromOpaque(refcon).takeUnretainedValue()
-            if (notification as String) == kAXUIElementDestroyedNotification { entry.onDestroyed() } else { entry.onChange() }
+            guard let id = Registry.id(refcon) else { return }
+            AXWindowWatcher.registry.deliver(id, destroyed: (notification as String) == kAXUIElementDestroyedNotification)
         }
         guard AXObserverCreate(pid, callback, &created) == .success, let o = created else { return nil }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
@@ -177,6 +208,7 @@ public final class AXWindowWatcher: WindowWatchPort {
     }
 
     private func end(_ entry: Entry, pid: Int32) {
+        Self.registry.remove(entry.id)
         guard let observer = observers[pid] else { return }
         for n in Self.notifications { AXObserverRemoveNotification(observer, entry.element, n as CFString) }
         entries[pid]?.removeAll { $0 === entry }

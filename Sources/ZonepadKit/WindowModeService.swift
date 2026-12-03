@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import ZonepadCore
 
@@ -6,16 +7,20 @@ import ZonepadCore
 /// `PlacementService` (`service.modes`). Main thread only.
 ///
 /// - The modes: `[window_mode]` from the configuration, unless the menu, the CLI or `[keys] mode_cycle` set them
-///   (`override`, until the app restarts — like `zonepad pin on|off`).
+///   (`modeStore` = `modes.json`, kept across restarts until set back to the configuration's or `zonepad mode --reset`).
 /// - Managed windows: only windows zonepad placed (a `PinStore` record, or a lock) — others are free in every mode.
 /// - The mouse: `drag` turns the listen-only tap's events into drags; the app turns that tap on only while a monitor
 ///   is magnet or locked (`needsMouse`, §23.4).
 /// - Locked windows are watched through AX (`watcher`): a frame the app changes goes back within `lockCheckDelay`; more
-///   than `RevertBudget.maxReverts` reverts in 10 s release the lock (ZE305).
+///   than `RevertBudget.maxReverts` reverts in 10 s release the lock (ZE305). Only the app's own changes count: never
+///   a change while the mouse button is down (the user's — checked at the release), a monitor change (the lock moves
+///   with its monitor), another Space / minimize, or the user's own placement still landing.
 public final class WindowModeService {
     unowned let service: PlacementService
-    /// §23.3: the lock records (`locks.json` in the app; memory only by default).
-    public var locks = LockStore()
+    /// §23.3: the lock records (`locks.json` in the app; memory only by default). A failed write is logged (ZE405).
+    public var locks = LockStore() {
+        didSet { locks.onSave = { [weak self] in self?.reportStoreProblems() } }
+    }
     /// AX moved / resized / destroyed of locked windows; nil = not watched (tests that do not look at it).
     public var watcher: WindowWatchPort?
     /// Drag preview, lock HUD and mode HUD; nil = nothing drawn.
@@ -26,8 +31,16 @@ public final class WindowModeService {
     public var now: () -> Millis = MonotonicClock.now
     /// The modes changed (menu icon, mouse tap on / off).
     public var onChange: (() -> Void)?
-    /// Set by the menu, the CLI and `mode_cycle`; nil = the configuration's `[window_mode]`.
-    public private(set) var override: WindowModeTable?
+    /// §23.1: the modes set by the menu, the CLI and `mode_cycle` (`modes.json` in the app; memory only by default).
+    public var modeStore = WindowModeStore()
+    /// The left button is down now — the OS's own state (DIRECTIVES §7 ①); the app sets `systemMouseButtonDown`, the
+    /// default (no button) keeps tests independent of the machine's mouse.
+    public var mouseButtonDown: () -> Bool = { false }
+    public static let systemMouseButtonDown: () -> Bool = { CGEventSource.buttonState(.combinedSessionState, button: .left) }
+    /// The saved modes; nil = the configuration's `[window_mode]`.
+    public var override: WindowModeTable? { modeStore.table }
+    /// Where the modes come from (`zonepad mode status`, doctor): `config` or `saved`.
+    public var source: String { override == nil ? "config" : "saved" }
 
     /// §23.3: an app's own frame change is checked this long after its AX notification (well inside 1 s).
     static let lockCheckDelay = 0.3
@@ -35,6 +48,14 @@ public final class WindowModeService {
     static let hudSeconds = 0.9
     /// A drag whose size changed more than this on a side is a resize (§23.2), else a move.
     static let resizeTolerance = 2.0
+    /// A press this close outside a window's frame grabs its edge (macOS's resize area) or its title bar edge.
+    static let grabMargin = 8.0
+    /// After a launch, the first lock scan (locks whose window no longer exists go) waits this long for apps to settle.
+    static let startupScanDelay = 3.0
+    /// After a monitor change, AX changes in this time are the system's (windows moved along with their monitor).
+    static let reconfigureHold = 1.0
+    /// A change this soon after a release is still the user's (the window server's last frame of the drag).
+    static let releaseGraceMs: Millis = 500
 
     /// One locked window watched through AX.
     final class Watch {
@@ -43,6 +64,10 @@ public final class WindowModeService {
         var token: AnyObject?
         var budget = RevertBudget()
         var checkPending = false
+        /// The next check is not the app's doing (mouse down, monitor change, back from another Space): no budget.
+        var uncharged = false
+        /// Off screen at the last check (another Space, minimized, hidden): allowed; checked again on return.
+        var away = false
         init(window: WindowPort, frame: Rect) { self.window = window; self.frame = frame }
     }
     private(set) var watches: [Watch] = []
@@ -53,17 +78,43 @@ public final class WindowModeService {
     private enum ActiveDrag {
         case magnet(DragWindow, hit: MagnetHit?)
         case locked(DragWindow, frame: Rect)
+        var window: DragWindow {
+            switch self {
+            case .magnet(let w, _), .locked(let w, _): return w
+            }
+        }
+        var mode: WindowMode {
+            switch self {
+            case .magnet: return .magnet
+            case .locked: return .locked
+            }
+        }
     }
     private var active: ActiveDrag?
     private var overlayShown = false
     private var hudSerial = 0
+    /// The first lock scan after the launch has not run yet (it waits for Accessibility).
+    private var startupScanPending = false
+    /// A monitor change is settling (`reconfigureHold`).
+    private var holding = false
+    private var holdSerial = 0
+    /// A poll for a release the tap may have lost is scheduled.
+    private var releasePollPending = false
+    private var lastRelease: Millis?
+    /// ZE404 / ZE405 lines already written (once each).
+    private var loggedProblems: Set<String> = []
 
-    /// §23.2: mouse events → drags of managed windows.
-    public private(set) lazy var drag = DragWatcher(
-        windowAt: { [weak self] p in self?.dragWindow(at: p) },
-        emit: { [weak self] e in self?.handle(e) })
+    /// §23.2: mouse events → drags of managed windows; every release checks the changes made while it was down.
+    public private(set) lazy var drag: DragWatcher = {
+        let d = DragWatcher(windowAt: { [weak self] p in self?.dragWindow(at: p) }, emit: { [weak self] e in self?.handle(e) })
+        d.onRelease = { [weak self] in self?.released() }
+        return d
+    }()
 
-    init(service: PlacementService) { self.service = service }
+    init(service: PlacementService) {
+        self.service = service
+        locks.onSave = { [weak self] in self?.reportStoreProblems() }
+    }
 
     // MARK: - modes
 
@@ -93,22 +144,58 @@ public final class WindowModeService {
         } else {
             t.set(mode, display: nil)
         }
-        override = t
-        apply()
+        save(t)
         return nil
     }
 
     /// §23.1 `[keys] mode_cycle`: every monitor to the next mode, with a short HUD where the focused window is.
     public func cycle() {
-        override = table.cycled()
-        apply()
+        save(table.cycled())
         showHUD(Self.hudText(table.defaultMode), lock: false)
+    }
+
+    /// `zonepad mode --reset`: the saved modes go; `[window_mode]` from config.toml applies again.
+    public func resetModes() {
+        modeStore.set(nil)
+        reportStoreProblems()
+        apply()
+    }
+
+    /// Saved until changed or reset; the configuration's own modes are not a saved table (config.toml rules again).
+    private func save(_ t: WindowModeTable) {
+        modeStore.set(t == service.configuration.windowModes ? nil : t)
+        reportStoreProblems()
+        apply()
     }
 
     public static func hudText(_ mode: WindowMode) -> String { "Mode: \(mode.title)" }
 
-    /// The configuration changed: an override stays (it beats the file until the app restarts).
+    /// The configuration changed: saved modes stay (they beat the file until set back or reset).
     public func configurationChanged() { apply() }
+
+    /// At launch (§23.3): the saved modes and the locks as they were — a restart keeps both. Locks whose window no
+    /// longer exists go at the first window scan, `startupScanDelay` later (or once Accessibility is granted).
+    public func start() {
+        startupScanPending = true
+        apply()
+        service.schedule(Self.startupScanDelay) { [weak self] in self?.startupScan() }
+    }
+
+    private func startupScan() {
+        guard startupScanPending, service.accessibility.isTrusted() else { return }
+        startupScanPending = false
+        let all = service.accessibility.allWindows()  // other Spaces and minimized windows too
+        locks.remove { l in !all.contains { $0.pid == l.pid && PinStore.near($0.frame, l.frame) } }
+        reportStoreProblems()
+        syncWatches()
+        onChange?()
+    }
+
+    /// Accessibility came (or went): the locks get their AX watches, and the first scan runs if it waited.
+    public func permissionChanged() {
+        guard service.accessibility.isTrusted() else { return }
+        if startupScanPending { startupScan() } else { syncWatches() }
+    }
 
     /// §23.1: a monitor that becomes locked locks the windows zonepad placed on it at their frame now; a monitor that
     /// leaves the locked mode forgets its locks. Detached monitors and quit apps drop theirs (§23.3).
@@ -116,6 +203,7 @@ public final class WindowModeService {
         let displays = service.orderedDisplays()
         let ids = displays.map(\.id)
         locks.prune(connected: Set(ids), isRunning: isRunning)
+        moveWatches(locks.reproject(displays: displays))
         var unlockedDisplays: Set<String> = []
         var newlyLocked: Set<String> = []
         for id in ids {
@@ -125,7 +213,12 @@ public final class WindowModeService {
         }
         locks.removeAll(displays: unlockedDisplays)
         if !newlyLocked.isEmpty { lockPlacedWindows(on: newlyLocked, displays: displays) }
+        if let a = active, display(of: a.window.startFrame)?.mode != a.mode {
+            drag.reset()  // its monitor left the drag's mode: no drop, no revert
+            cancelDrag()
+        }
         syncWatches()
+        reportStoreProblems()
         onChange?()
     }
 
@@ -137,27 +230,35 @@ public final class WindowModeService {
         for pin in service.pins.pins(windows: windows, excludingPid: nil, excludingFrame: nil, isMoving: service.mover.isMoving) {
             guard let i = MonitorOrdering.index(containing: (pin.frame.midX, pin.frame.midY), in: displays),
                   ids.contains(displays[i - 1].id) else { continue }
-            locks.lock(pid: pin.pid, frame: pin.frame, display: displays[i - 1].id)
+            locks.lock(pid: pin.pid, frame: pin.frame, display: displays[i - 1].id, visible: displays[i - 1].visibleFrame)
         }
     }
 
     // MARK: - locks
 
-    /// The lock frame of `window` now at `frame` (a placement records it as the landing's `lockedFrom`).
-    func lockFrame(pid: Int32, near frame: Rect) -> Rect? { locks.lock(pid: pid, near: frame)?.frame }
+    /// The lock frame of `window` now at `frame` (a placement records it as the landing's `lockedFrom`): its watched
+    /// lock — also when the app moved it off its lock — else a lock near `frame`.
+    func lockFrame(of window: WindowPort, near frame: Rect) -> Rect? {
+        if let w = watches.first(where: { $0.window.isSameWindow(as: window) }), locks.lock(pid: w.window.pid, near: w.frame) != nil {
+            return w.frame
+        }
+        return locks.lock(pid: window.pid, near: frame)?.frame
+    }
 
     /// A landing ended (§16.21): on a locked monitor the window is locked at the frame it reached (its old lock
     /// replaced — a keyboard placement or a §16.23 swap moves a locked window and keeps it locked there); elsewhere its
     /// old lock goes. `frame` nil = it did not land (`gone` = the window closed).
-    func landingEnded(window: WindowPort, lockedFrom: Rect?, frame: Rect?, gone: Bool) {
+    /// A restore (`restoring`) never moves the lock: a frame the window could not leave (clamped by its monitor or its
+    /// minimum size) is not adopted as its lock.
+    func landingEnded(window: WindowPort, lockedFrom: Rect?, frame: Rect?, gone: Bool, restoring: Bool = false) {
         if gone {
             if let lf = lockedFrom { locks.remove(pid: window.pid, near: lf) }
             unwatch(window)
             return
         }
-        guard let frame else { return }
+        guard let frame, !restoring else { return }
         if let d = display(of: frame), d.mode == .locked {
-            locks.lock(pid: window.pid, frame: frame, display: d.info.id, replacing: lockedFrom)
+            locks.lock(pid: window.pid, frame: frame, display: d.info.id, visible: d.info.visibleFrame, replacing: lockedFrom)
             watch(window, frame: frame)
         } else if let lf = lockedFrom {
             locks.remove(pid: window.pid, near: lf)
@@ -181,8 +282,51 @@ public final class WindowModeService {
         syncWatches()
     }
 
-    /// Monitors were attached or detached: a detached monitor's locks go; the mouse may be needed or not any more.
-    public func displaysChanged() { apply() }
+    /// Monitors were attached, detached, moved or changed resolution: a detached monitor's locks go, the others move
+    /// with their monitor (§23.3); the mouse may be needed or not any more. AX changes in the next
+    /// `reconfigureHold` are the system's: every locked window is checked once after it, at no budget.
+    public func displaysChanged() {
+        holdSerial += 1
+        holding = true
+        let serial = holdSerial
+        apply()
+        service.schedule(Self.reconfigureHold) { [weak self] in
+            guard let self, self.holdSerial == serial else { return }
+            self.holding = false
+            for w in self.watches { w.uncharged = true; self.check(w, charge: false) }
+        }
+    }
+
+    /// The active Space changed (§23.3 허용: another Space): watches for locked windows now reachable, and every locked
+    /// window is checked against its lock at no budget (a window back from another Space is not an app's move).
+    public func spaceChanged() {
+        syncWatches()
+        for w in watches { w.uncharged = true; scheduleCheck(w) }
+    }
+
+    /// The listen-only mouse tap stopped (no magnet / locked monitor, or no permission): a press it saw may never be
+    /// released — the drag ends without a drop, its HUD / zone preview goes.
+    public func mouseStopped() {
+        drag.reset()
+        cancelDrag()
+        released()
+    }
+
+    /// The drag in progress is dropped (no drop, no revert); what it showed goes.
+    public func cancelDrag() {
+        active = nil
+        hideOverlay()
+    }
+
+    /// Locks moved with their monitor: their watches follow, checked next at no budget.
+    private func moveWatches(_ moved: [(pid: Int32, old: Rect, new: Rect)]) {
+        for m in moved {
+            for w in watches where w.window.pid == m.pid && PinStore.near(w.frame, m.old) {
+                w.frame = m.new
+                w.uncharged = true
+            }
+        }
+    }
 
     /// Locks as pins (§23.3: a locked window holds its zone even with pinning off); `excluding` = the moving window.
     func lockPins(excludingPid: Int32?, excludingFrame: Rect?) -> [PinStore.Pin] {
@@ -223,27 +367,48 @@ public final class WindowModeService {
         }
     }
 
-    /// AX says a locked window moved or resized: the user's drag is handled at its release; zonepad's own landing is
-    /// not a change; anything else is checked shortly after (one check per burst of notifications).
+    /// AX says a locked window moved or resized: checked shortly after (one check per burst of notifications).
     func windowChanged(_ w: Watch) {
         drag.windowChanged(w.window)
-        if drag.pressedWindow?.window.isSameWindow(as: w.window) == true { return }
+        if holding { w.uncharged = true }  // moved along with its monitor
+        scheduleCheck(w)
+    }
+
+    private func scheduleCheck(_ w: Watch) {
         guard !w.checkPending else { return }
         w.checkPending = true
         service.schedule(Self.lockCheckDelay) { [weak self, weak w] in
             guard let self, let w else { return }
             w.checkPending = false
-            self.check(w)
+            self.check(w, charge: true)
         }
     }
 
-    private func check(_ w: Watch) {
-        guard watches.contains(where: { $0 === w }), !service.isLanding(w.window),
-              drag.pressedWindow?.window.isSameWindow(as: w.window) != true else { return }
+    /// The left button is down: a press the tap saw, or the OS's own state (a press from before the tap).
+    private var mouseIsDown: Bool { drag.isMouseDown || mouseButtonDown() }
+
+    /// §23.3: a locked window off its lock goes back — unless the change is allowed or not the app's own.
+    /// `charge` = an app's change counts against the fight budget (ZE305).
+    private func check(_ w: Watch, charge: Bool) {
+        guard watches.contains(where: { $0 === w }) else { return }
+        // never while the mouse button is down: the change is the user's, checked at the release
+        if mouseIsDown { w.uncharged = true; pollRelease(); return }
+        // a monitor change is settling: checked once it has (`displaysChanged`)
+        if holding { w.uncharged = true; return }
+        // the user's own placement of this window owns it (its landing moves the lock; DIRECTIVES §7 ②)
+        guard !service.isPlacing(w.window), !service.isWaiting(w.window) else { return }
+        // the lock's monitor as it is now (DIRECTIVES §7 ①): detached = the lock goes; moved = the lock moves along
+        guard confirmDisplay(w) else { return }
         guard let f = w.window.frame else { return }
-        // §23.3 허용: full screen (it comes back to the locked frame when it leaves), minimize, another Space
-        if PinStore.near(f, w.frame) || w.window.isFullScreen { return }
-        guard w.budget.allow(at: now()) else {
+        var charged = charge && !w.uncharged && !recentlyReleased
+        w.uncharged = false
+        if PinStore.near(f, w.frame) { w.away = false; return }
+        // §23.3 허용: full screen (it comes back to the locked frame when it leaves)
+        if w.window.isFullScreen { return }
+        // §23.3 허용: another Space, minimized, hidden — checked again (at no budget) when it is back
+        guard isOnScreen(w.window.pid, frame: f) else { w.away = true; return }
+        if w.away { w.away = false; charged = false }
+        if charged, !w.budget.allow(at: now()) {
             // §23.3 다투기 방지: the app keeps moving it — release instead of fighting
             locks.remove(pid: w.window.pid, near: w.frame)
             watches.removeAll { $0 === w }
@@ -256,13 +421,76 @@ public final class WindowModeService {
         service.restore(w.window, to: w.frame, lockedFrom: w.frame)
     }
 
+    private var recentlyReleased: Bool { lastRelease.map { now() - $0 < Self.releaseGraceMs } ?? false }
+
+    /// The window is on the screen now (the on-screen window list, not AX: AX keeps the frame of a window on another
+    /// Space or minimized).
+    private func isOnScreen(_ pid: Int32, frame: Rect) -> Bool {
+        service.accessibility.visibleWindows().contains { $0.pid == pid && PinStore.near($0.frame, frame) }
+    }
+
+    /// The lock of `w` against the displays as they are now: false = its monitor is gone (its locks go) or the lock
+    /// went. A monitor that moved or changed resolution moves its locks (`LockStore.reproject`).
+    private func confirmDisplay(_ w: Watch) -> Bool {
+        guard let lock = locks.lock(pid: w.window.pid, near: w.frame) else {
+            watches.removeAll { $0 === w }
+            return false
+        }
+        let connected = service.displays.displays()
+        guard connected.contains(where: { $0.id == lock.display }) else {
+            locks.removeAll(displays: [lock.display])
+            reportStoreProblems()
+            syncWatches()
+            onChange?()
+            return false
+        }
+        moveWatches(locks.reproject(displays: connected))
+        return true
+    }
+
+    /// Every release: the locked windows changed while the button was down are checked now, at no budget.
+    private func released() {
+        lastRelease = now()
+        for w in watches where w.uncharged { check(w, charge: false) }
+    }
+
+    /// Changes wait for the release. When the OS says the button is up but no release came (the tap lost it), the
+    /// press is forgotten after `lockCheckDelay` and the changes are checked.
+    private func pollRelease() {
+        guard !releasePollPending else { return }
+        releasePollPending = true
+        service.schedule(Self.lockCheckDelay) { [weak self] in
+            guard let self else { return }
+            self.releasePollPending = false
+            if self.mouseButtonDown() { self.pollRelease(); return }
+            if self.drag.isMouseDown { self.drag.reset(); self.cancelDrag() }
+            self.released()
+        }
+    }
+
+    /// ZE404 (a state file unreadable at launch, kept as `.corrupt`) and ZE405 (a state file could not be written),
+    /// once each.
+    private func reportStoreProblems() {
+        guard let log = service.log else { return }
+        for p in [locks.loadProblem, modeStore.loadProblem].compactMap({ $0 }) where loggedProblems.insert("load " + p).inserted {
+            log.warn(.ze404, [("detail", p)])
+        }
+        for e in [locks.saveError, modeStore.saveError].compactMap({ $0 }) where loggedProblems.insert("save " + e).inserted {
+            log.warn(.ze405, [("detail", e)])
+        }
+    }
+
     // MARK: - drags (§23.2 · §23.3)
 
     /// A press at `p`: the front-most window there, when zonepad placed it on a magnet monitor (a pin) or it is locked.
+    /// A press up to `grabMargin` outside a window's frame (its resize area, its title bar's edge) counts as on it.
     func dragWindow(at p: Point) -> DragWindow? {
         guard active == nil else { return nil }
         let snapshots = service.accessibility.visibleWindows()
-        guard let snap = snapshots.first(where: { $0.frame.contains(x: p.x, y: p.y) }),
+        let m = Self.grabMargin
+        guard let snap = snapshots.first(where: { s in
+                  p.x >= s.frame.minX - m && p.x < s.frame.maxX + m && p.y >= s.frame.minY - m && p.y < s.frame.maxY + m
+              }),
               let d = display(of: snap.frame) else { return nil }
         let managed: Bool
         switch d.mode {

@@ -498,14 +498,18 @@ grid = ["123",
 
 - 마그넷 기준 분할 = 그 모니터에서 마지막으로 쓴 프리셋 · 아직 배치한 적 없는 모니터에 놓기 = 자유 · 다른 모니터로 끌면 그 모니터의 기준 분할 (그 모니터도 마그넷일 때)
 - 고정: 배치가 끝난 frame 을 `~/Library/Application Support/Zonepad/locks.json` 에 기억 (앱 재시작 뒤 유지 · 창 제목 없음)
+  - 모니터 위치 · 해상도를 바꾸면 기억한 자리도 그 모니터를 따라 이동 · 분리한 모니터의 기억은 삭제
+  - 재시작 몇 초 뒤 이미 닫힌 창의 기억만 정리
+  - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 놓는 순간 확인 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
   - 앱이 스스로 바꾼 frame 도 1 초 안에 되돌림 · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305`
   - 키보드로 다시 배치 · 맞바꿈 (12절 `swap`) = 새 자리를 기억
   - 풀기: menu 「이 창 고정 풀기」 · `zonepad unlock` · 모니터 번호 화면의 `[keys] unlock` (기본 없음 — 설정해야 동작) · 창 닫힘 · 앱 종료 · 모니터 분리 · 그 모니터를 고정 아닌 모드로 바꿈
-  - 허용: 최소화 · 전체 화면 · 다른 Space (돌아오면 기억한 자리 확인)
+  - 허용: 최소화 · 전체 화면 · 다른 Space (돌아오면 기억한 자리 확인 · 다투기 횟수에 안 셈)
+  - 고정된 창을 키보드로 다른 모니터 · 전체 화면 모니터로 옮기는 중에는 되돌리지 않음
   - 고정 모드의 창은 `[pinning] enabled = false` 여도 자기 구역을 고정한 것으로 취급
-- 모드 바꾸기 (앱 재시작 시 설정값으로 복귀 · `zonepad pin on|off` 와 같음)
+- 모드 바꾸기 (`~/Library/Application Support/Zonepad/modes.json` 에 저장 · 앱 재시작 뒤에도 유지 · 설정값과 같게 되돌리거나 `zonepad mode --reset` 이면 다시 config.toml 따름)
   - menu 「창 모드」 → 「모든 모니터」 또는 「모니터 N」 아래 Normal · Magnet · Locked (check = 지금 모드)
-  - CLI `zonepad mode normal|magnet|locked [--monitor <n>]` · `zonepad mode status`
+  - CLI `zonepad mode normal|magnet|locked [--monitor <n>]` · `zonepad mode status` (출처 `config` · `saved` 표시) · `zonepad mode --reset`
   - 단축키 `[keys] mode_cycle` (기본 없음) — 세션 밖에서 모든 모니터를 일반 → 마그넷 → 고정 순환 + 잠깐 `Mode: Magnet` 표시
   - 고정으로 바꾸면 이미 배치된 창을 지금 자리로 기억 · 고정에서 벗어나면 기억 지움
 - 설정 (계속 유지하려면 여기에)
@@ -522,5 +526,6 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
 
 - menu bar 아이콘: 일반 = 기본 모양 · 마그넷 = 오른쪽 아래 자석 · 고정 = 자물쇠 · 모니터별로 다르면 점 2개 (menu 첫 줄 `Mode: Mixed (1: Magnet · 2: Normal)`) · 권한 없음 · Secure Input · 설정 오류가 있으면 그 아이콘이 먼저
   - Secure Input 아이콘이 자물쇠에서 다른 경고 모양으로 바뀜 (고정 모드와 구별)
-- 마우스 이벤트는 마그넷 · 고정 모니터가 있을 때만 듣기 전용으로 받음 · 모두 일반이면 지금처럼 키보드만 · `zonepad doctor` 줄 `window mode: … · mouse: listening|off`
+- 마우스 이벤트는 마그넷 · 고정 모니터가 있을 때만 듣기 전용으로 받음 · 모두 일반이면 지금처럼 키보드만 · `zonepad doctor` 줄 `window mode: … (config|saved) · mouse: listening|off`
+- `locks.json` · `modes.json` 을 읽을 수 없으면 `.corrupt` 로 옮기고 빈 상태로 시작 (log `ZE404`) · 쓰기 실패 log `ZE405`
 - 확인 전: 입력 모니터링 권한 창이 뜨는지 (손쉬운 사용 권한만으로 충분할 것으로 예상)

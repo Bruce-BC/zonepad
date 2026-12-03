@@ -112,9 +112,15 @@ final class FakeAccessibility: AccessibilityPort {
     }
     /// true = the listed frames follow the windows' current frames (a real window list after a move).
     var liveFrames = false
+    /// §23.3: windows not on the screen now (another Space, minimized) by id — absent from `visibleWindows`, listed by
+    /// `allWindows`.
+    var offScreen: Set<Int> = []
     func visibleWindows() -> [WindowSnapshot] {
         onVisibleWindows?()
-        return windows.map { entry in
+        return allWindows().filter { !offScreen.contains($0.id) }
+    }
+    func allWindows() -> [WindowSnapshot] {
+        windows.map { entry in
             var snap = entry.snapshot
             if liveFrames, let f = entry.window.frame { snap.frame = f }
             return snap

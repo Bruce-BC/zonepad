@@ -16,7 +16,7 @@ public enum ErrorCode: String, CaseIterable, Sendable, Codable {
     // ZE3xx placement
     case ze301 = "ZE301", ze302 = "ZE302", ze303 = "ZE303", ze304 = "ZE304", ze305 = "ZE305", ze307 = "ZE307"
     // ZE4xx configuration
-    case ze401 = "ZE401", ze402 = "ZE402", ze403 = "ZE403"
+    case ze401 = "ZE401", ze402 = "ZE402", ze403 = "ZE403", ze404 = "ZE404", ze405 = "ZE405"
     // ZE5xx overlay · monitors
     case ze501 = "ZE501", ze502 = "ZE502"
     // ZE6xx license (dormant in the free build, §26.2)
@@ -49,6 +49,8 @@ public enum ErrorCode: String, CaseIterable, Sendable, Codable {
         case .ze401: return "config.toml syntax error"
         case .ze402: return "config.toml value out of range"
         case .ze403: return "config.toml key conflict"
+        case .ze404: return "saved state file unreadable; kept as .corrupt, started empty"
+        case .ze405: return "saved state file could not be written"
         case .ze501: return "session cancelled: the monitor setup changed"
         case .ze502: return "Mission Control accessibility tree did not settle in time"
         case .ze601: return "license key format"

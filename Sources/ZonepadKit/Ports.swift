@@ -152,7 +152,13 @@ public protocol AccessibilityPort: AnyObject {
     func window(for: WindowSnapshot) -> WindowPort?
     /// Visible windows, front-to-back.
     func visibleWindows() -> [WindowSnapshot]
+    /// §23.3: every window that exists, also on other Spaces and minimized ones (the lock scan after a restart).
+    func allWindows() -> [WindowSnapshot]
     func moveCursor(toX: Double, y: Double)
+}
+
+extension AccessibilityPort {
+    public func allWindows() -> [WindowSnapshot] { visibleWindows() }
 }
 
 public protocol DisplayPort: AnyObject {
@@ -170,6 +176,8 @@ public protocol WindowMover: AnyObject {
     /// Ends a running animation at its final state at once (the real frame is set). Call before reading
     /// window state that an animation may still change, and before quitting.
     func settleAll()
+    /// Like `settleAll`, only for an animation of `window` (another window's move runs on, DIRECTIVES §7 ②).
+    func settle(_ window: WindowPort)
     /// True while a move animation is still in flight (the window's real frame is not final yet).
     var isMoving: Bool { get }
     /// §16.22 해석 B: the refused window is pushed to `pushed` and comes back to `home` (its frame); movers without
@@ -179,6 +187,7 @@ public protocol WindowMover: AnyObject {
 
 extension WindowMover {
     public var isMoving: Bool { false }
+    public func settle(_ window: WindowPort) {}
     public func bounce(_ window: WindowPort, from home: Rect, to pushed: Rect) {}
     public func move(_ window: WindowPort, to target: Rect, from: Rect?) {
         move(window, to: target, from: from, visualFrom: nil)
