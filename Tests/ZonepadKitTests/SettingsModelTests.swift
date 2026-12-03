@@ -290,6 +290,67 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertTrue(fileText().contains("list = [\"1.3.2w\"]"), fileText())
     }
 
+    /// §16.24 (Task 3j review I1): entries the user did not touch are written back as the file has them — an old
+    /// digit address is never redrawn in the grid's letters (`1.3.24` → `1.3.2q`), and its warning stays.
+    func testUntouchedOldFavouritesStayVerbatimWhenOneIsAdded() throws {
+        try "[favorites]\nlist = [\"1.3.24\", \"1.3.4\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        let m = makeModel()
+        XCTAssertEqual(m.favorites, ["1.3.24", "1.3.4"], "shown as written")
+        XCTAssertEqual(m.warnings, [QuarterKeys.favouritesWarning])
+        focus(m, .field("favorites.list"))
+        m.handle(.down); m.handle(.down)  // 「Add…」
+        m.handle(.returnKey); type(m, "1.1.1"); m.handle(.returnKey)
+        XCTAssertTrue(fileText().contains("list = [\"1.3.24\", \"1.3.4\", \"1.1.1\"]"), fileText())
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings, [QuarterKeys.favouritesWarning])
+        XCTAssertEqual(m.warnings, [QuarterKeys.favouritesWarning])
+    }
+
+    func testUntouchedOldFavouritesStayVerbatimWhenMovedOrDeleted() throws {
+        try "[favorites]\nlist = [\"1.3.24\", \"1.3.4\", \"1.3.12\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        let m = makeModel()
+        focus(m, .field("favorites.list"))
+        XCTAssertEqual(m.favoriteIndex, 0)
+        m.handle(.down, .option)  // move 1.3.24 down
+        XCTAssertTrue(fileText().contains("list = [\"1.3.4\", \"1.3.24\", \"1.3.12\"]"), fileText())
+        XCTAssertEqual(m.favoriteIndex, 1)
+        m.handle(.delete)  // 1.3.24 goes
+        XCTAssertTrue(fileText().contains("list = [\"1.3.4\", \"1.3.12\"]"), fileText())
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings, [QuarterKeys.favouritesWarning])
+    }
+
+    /// The same for an old 6-way address (§16.20): `2.q.15` is not redrawn as `2.q.1w`.
+    func testUntouchedOldSixWayFavouriteStaysVerbatim() throws {
+        try "[favorites]\nlist = [\"2.q.15\", \"1.3.12\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        let m = makeModel()
+        focus(m, .field("favorites.list"))
+        m.handle(.down); m.handle(.down)
+        m.handle(.returnKey); type(m, "1.1.1"); m.handle(.returnKey)
+        XCTAssertTrue(fileText().contains("list = [\"2.q.15\", \"1.3.12\", \"1.1.1\"]"), fileText())
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings,
+                       ["favorites: q zones follow 123/qwe since v1.1"])
+    }
+
+    /// Only the entry the user edited is rebuilt (in the grid's letters); the others stay as written.
+    func testOnlyTheEditedFavouriteIsRebuilt() throws {
+        try "[favorites]\nlist = [\"1.3.24\", \"2.q.15\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        let m = makeModel()
+        focus(m, .field("favorites.list"))
+        m.handle(.returnKey); XCTAssertEqual(m.text, "1.3.24", "the field opens with the written text")
+        type(m, "1.3.2w"); m.handle(.returnKey)
+        XCTAssertTrue(fileText().contains("list = [\"1.3.2w\", \"2.q.15\"]"), fileText())
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings,
+                       ["favorites: q zones follow 123/qwe since v1.1"], "no old 4-way digit left")
+    }
+
+    /// M1: the window's warnings are judged after the layouts.toml merge too.
+    func testWindowFavouriteWarningAfterTheLayoutsMerge() throws {
+        try "[favorites]\nlist = [\"1.3.4\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        var c = LayoutsFile.Contents()
+        c.presets[.three] = try PresetGrid(name: "quarters", rows: ["12", "34"])
+        try LayoutsFile.save(c, url: layouts)
+        XCTAssertEqual(makeModel().warnings, [])
+    }
+
     func testFavouritesByKeyboard() throws {
         let m = makeModel()
         focus(m, .field("favorites.list"))

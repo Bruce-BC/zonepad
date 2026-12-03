@@ -205,7 +205,11 @@ public enum SettingsRegistry {
         },
         SettingEntry("favorites", "list", .addressList, .layouts, "Favourites",
                      "Zone addresses the grave key cycles through (monitor.preset.zones, e.g. 1.3.12).") {
-            c in .list(c.favorites.map { $0.text(using: c.presets[$0.preset]) })  // `2.q.1w`: the grid's letters
+            c in
+            // §16.24 (Task 3j review I1): as config.toml writes them, so an untouched entry goes back verbatim (an old
+            // digit address keeps its digits and its warning); the grid's letters only when no written form is kept
+            if let written = c.favoriteTexts, written.count == c.favorites.count { return .list(written) }
+            return .list(c.favorites.map { $0.text(using: c.presets[$0.preset]) })  // `2.q.1w`: the grid's letters
         },
 
         // Window modes

@@ -17,6 +17,31 @@ final class LayoutsFileTests: XCTestCase {
         try! PresetGrid(name: name, rows: rows, columnWeights: cols)
     }
 
+    /// §16.24 (Task 3j review M1): the favourites warnings are judged on the merged presets — a `layouts.toml`
+    /// preset 3 of `12/34` keeps the digits' old meaning, so `1.3.4` is no old address there.
+    func testFavouriteWarningsAfterTheLayoutsMerge() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "[favorites]\nlist = [\"1.3.4\", \"1.3.34\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings, [QuarterKeys.favouritesWarning],
+                       "no layouts.toml: the default 12/qw grid")
+        var c = LayoutsFile.Contents()
+        c.presets[.three] = grid(["12", "34"], name: "quarters")
+        try LayoutsFile.save(c, url: layouts)
+        let (merged, warnings) = try ConfigurationLoader.load(url: config, layoutsURL: layouts)
+        XCTAssertEqual(warnings, [], "layouts.toml sets preset 3 to 12/34: digits are its zones")
+        XCTAssertEqual(merged.presets[.three]?.zones, [1, 2, 3, 4])
+        c.presets[.three] = grid(["1 2 3"], name: "thirds")
+        try LayoutsFile.save(c, url: layouts)
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings, [], "not the default grid either")
+        // the 6-way warning too: layouts.toml's own q grid is no default 123/qwe
+        try "[favorites]\nlist = [\"2.q.12\"]\n".write(to: config, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings,
+                       ["favorites: q zones follow 123/qwe since v1.1"])
+        c.presets[.q] = grid(["1 2 5", "3 4 6"], name: "old six")
+        try LayoutsFile.save(c, url: layouts)
+        XCTAssertEqual(try ConfigurationLoader.load(url: config, layoutsURL: layouts).warnings, [])
+    }
+
     func testMissingFileIsEmpty() throws {
         let c = try LayoutsFile.load(url: layouts)
         XCTAssertEqual(c.presets, [:])

@@ -115,6 +115,9 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var labelAlpha: Double = 0.85
     /// §16.3: `[favorites] list`, in file order; the effect side filters them (automatic favourites were dropped).
     public var favorites: [ZoneAddress]
+    /// §16.24 (Task 3j review I1): each favourite as config.toml writes it, same order (nil = none written). The settings
+    /// window writes untouched entries back verbatim — an old digit address is never redrawn in the grid's letters.
+    public var favoriteTexts: [String]? = nil
     /// §16.6: lock zones overlapping windows zonepad placed.
     public var pinningEnabled: Bool
     /// §16.23 ZP-69: `[pinning] on_occupied` — what a placement onto a zone a pinned window holds does.
@@ -417,14 +420,15 @@ public struct ConfigurationLoader {
     public static func load(url: URL, layoutsURL: URL?) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
         var config = ZonepadConfiguration.defaults
         var warnings: [String] = []
-        if let text = try readText(url) { (config, warnings) = try parse(text) }
-        guard let layoutsURL else { return (config, warnings) }
-        do {
-            warnings += merge(try LayoutsFile.load(url: layoutsURL), into: &config)
-        } catch {
-            warnings.append("layouts.toml: \(error.message), ignored")
+        if let text = try readText(url) { (config, warnings) = try parseUnmerged(text) }
+        if let layoutsURL {
+            do {
+                warnings += merge(try LayoutsFile.load(url: layoutsURL), into: &config)
+            } catch {
+                warnings.append("layouts.toml: \(error.message), ignored")
+            }
         }
-        return (config, warnings)
+        return (config, warnings + favouritesWarnings(config))  // after the merge (Task 3j review M1)
     }
 
     /// `config.toml`'s text: nil = no file; a file that exists but cannot be read (not UTF-8, no permission) is
@@ -508,7 +512,30 @@ public struct ConfigurationLoader {
         return RawConfig.CodingKeys.allCases.flatMap { tables[$0.stringValue] ?? [$0.stringValue] }
     }()
 
+    /// `config.toml` alone: `parseUnmerged` and the favourites warnings judged on its own presets.
     public static func parse(_ text: String) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
+        let (c, warnings) = try parseUnmerged(text)
+        return (c, warnings + favouritesWarnings(c))
+    }
+
+    /// §16.20 / §16.24: favourites written for the old 6-split (125/346) or the old 4-way digits 3 · 4 now point at other
+    /// zones; warn, never convert. Judged on the presets in force — call it after the `layouts.toml` merge (Task 3j
+    /// review M1: a layouts.toml preset 3 of `12/34` keeps the digits' meaning, so no warning).
+    public static func favouritesWarnings(_ c: ZonepadConfiguration) -> [String] {
+        var warnings: [String] = []
+        if c.favorites.contains(where: { $0.preset == .q }), let q = c.presets[.q], let d = DefaultPresets.all[.q],
+           q.hasSameLayout(as: d) {
+            warnings.append("favorites: q zones follow 123/qwe since v1.1")
+        }
+        // only when written — `1.3.qw` is the new form
+        if (c.favoriteTexts ?? []).contains(where: { QuarterKeys.oldAddress($0, presets: c.presets) != nil }) {
+            warnings.append(QuarterKeys.favouritesWarning)
+        }
+        return warnings
+    }
+
+    /// `config.toml`'s text into a configuration, without the favourites warnings (they need the merged presets).
+    public static func parseUnmerged(_ text: String) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
         let raw: RawConfig
         do {
             raw = try TOMLDecoder().decode(RawConfig.self, from: text)
@@ -606,7 +633,6 @@ public struct ConfigurationLoader {
             }
         }
 
-        var favoriteTexts: [String] = []  // §16.24: the written form (digits) for the 4-way warning below
         if let f = raw.favorites {
             if let list = f.list {
                 var addresses: [ZoneAddress] = []
@@ -617,7 +643,7 @@ public struct ConfigurationLoader {
                     addresses.append(a)
                 }
                 c.favorites = addresses
-                favoriteTexts = list
+                c.favoriteTexts = list  // §16.24: the written form, for the warning and verbatim write-back
             }
         }
 
@@ -831,15 +857,6 @@ public struct ConfigurationLoader {
                     warnings.append("presets.\(name): invalid grid (\(error)), preset removed")
                 }
             }
-        }
-        // §16.20: favourites written for the old 6-split (125/346) now point at other zones; warn, never convert
-        if c.favorites.contains(where: { $0.preset == .q }), let q = c.presets[.q], let d = DefaultPresets.all[.q],
-           q.hasSameLayout(as: d) {
-            warnings.append("favorites: q zones follow 123/qwe since v1.1")
-        }
-        // §16.24 ZP-98: the same for the old 4-way digits 3 · 4 (only when written — `1.3.qw` is the new form)
-        if favoriteTexts.contains(where: { QuarterKeys.oldAddress($0, presets: c.presets) != nil }) {
-            warnings.append(QuarterKeys.favouritesWarning)
         }
         return (c, warnings)
     }

@@ -116,11 +116,11 @@ public final class SettingsModel: ObservableObject {
         do {
             // a file that exists but cannot be read is the loader's 「cannot read」, never a missing file (N1)
             configText = try ConfigurationLoader.readText(configURL) ?? ""
-            var (c, w) = try ConfigurationLoader.parse(configText)
+            var (c, w) = try ConfigurationLoader.parseUnmerged(configText)
             layouts = (try? LayoutsFile.load(url: layoutsURL)) ?? LayoutsFile.Contents()
             _ = ConfigurationLoader.merge(layouts, into: &c)
             configuration = c
-            warnings = w
+            warnings = w + ConfigurationLoader.favouritesWarnings(c)  // on the merged presets (Task 3j review M1)
             fileError = nil
         } catch {
             fileError = error  // the last good values stay on screen
