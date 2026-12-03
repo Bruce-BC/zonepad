@@ -86,6 +86,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var permissionPosts = ChangeFilter<PermissionState>()
     /// tap thread: ZE202 logged for the current run of failed tap creations (once until a start succeeds).
     private var tapCreateFailureLogged = false
+    /// tap thread: ZE101 / ZE203 once per change of their own state.
+    private var permissionLog = PermissionLogFilter()
+    /// §21.3 fix round 2: SIGTERM → the normal quit path (marker removed).
+    private var termSource: DispatchSourceSignal?
     /// §21.2 ZP-71 app log (thread-safe), §21.3 ZP-72 run marker (main) and hang watchdog (tap thread).
     private let appLog = AppLog(build: BuildInfo.current, unified: true)
     private let runMarker = RunMarker()
@@ -97,6 +101,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // a second instance quits before it prompts, takes the keyboard, adds a status item or starts timers
         guard startSocket() else { return }
+        // §21.3: `kill` / an installer's SIGTERM quits like the menu (applicationWillTerminate removes the marker)
+        termSource = TerminationSignal.install { NSApp.terminate(nil) }
         // §21.3: the marker of the previous run → how it ended; this run's marker is written now
         let previous = runMarker.begin(build: BuildInfo.current ?? "unknown", now: Date())
         let v = ProcessInfo.processInfo.operatingSystemVersion
@@ -235,7 +241,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         Task {
             let outcome = await service.activate(key: key)
             DispatchQueue.main.async {
-                LicenseDialogs.show(outcome, portal: ZonepadLicenseConfig.portalURL)
+                box.value?.showLicenseOutcome(outcome, portal: ZonepadLicenseConfig.portalURL)
                 box.value?.licenseDialogOpen = false
             }
         }
@@ -249,9 +255,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         Task {
             let outcome = await service.deactivate()
             DispatchQueue.main.async {
-                LicenseDialogs.show(outcome, portal: nil)
+                box.value?.showLicenseOutcome(outcome, portal: nil)
                 box.value?.licenseDialogOpen = false
             }
+        }
+    }
+
+    /// Main thread (inside a main-queue block): non-modal, so the queue keeps running (review I1 remainder).
+    private func showLicenseOutcome(_ outcome: LicenseOutcome, portal: URL?) {
+        let shown = LicenseDialogs.notice(outcome, portal: portal)
+        notices.show(shown.notice) { manage in
+            if manage, let url = shown.portal { NSWorkspace.shared.open(url) }
         }
     }
 
@@ -299,10 +313,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             rescheduleTick()
         }
         let secure = IsSecureEventInputEnabled()
+        for code in permissionLog.codes(trusted: trusted, secureInput: secure) {  // §21.1: once per state change
+            if code == .ze203 { appLog.warn(code, [("secure_input", "on")]) } else { appLog.error(code) }
+        }
         // idle: no main-thread wakeup unless something the menu shows has changed
         guard permissionPosts.changed(PermissionState(trusted: trusted, secureInput: secure)) else { return }
-        if secure { appLog.warn(.ze203, [("secure_input", "on")]) }  // §21.1: logged when it turns on (or at launch)
-        if !trusted { appLog.error(.ze101) }
         DispatchQueue.main.async { [weak self] in self?.refreshMenu(trusted: trusted, secureInput: secure) }
     }
 
@@ -414,7 +429,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 NSWorkspace.shared.activateFileViewerSelecting([r.zip])
                 return ZonepadResponse(ok: true, message: r.text)
             case .failure(let e):
-                return ZonepadResponse(ok: false, message: "report failed: \(e.message)")
+                return ZonepadResponse(ok: false, message: "report failed: \(e.message)", code: .ze999)
             }
         }
         return handler

@@ -113,6 +113,35 @@ final class ReportBuilderTests: XCTestCase {
         XCTAssertThrowsError(try builder.build(since: 3_600, out: blocked)) { XCTAssertTrue($0 is ReportError) }
     }
 
+    /// Fix round 2: a report made while the app is not running (the marker never `begin`s in this process) still
+    /// takes the crashed run's reports, even older than `--since`; one hang counts once in the top codes.
+    func testLocalReportTakesTheCrashedRunsReportsAndCountsAHangOnce() throws {
+        let diag = root.appendingPathComponent("Diag", isDirectory: true)
+        try FileManager.default.createDirectory(at: diag, withIntermediateDirectories: true)
+        let started = now.addingTimeInterval(-5 * 86_400)
+        // the crashed run's marker, left on disk
+        _ = RunMarker(directory: root.appendingPathComponent("AS"), diagnostics: diag).begin(build: "old", now: started)
+        let ips = diag.appendingPathComponent("zonepad-crash.ips")
+        try Data("{}".utf8).write(to: ips)
+        try FileManager.default.setAttributes([.modificationDate: started.addingTimeInterval(10)], ofItemAtPath: ips.path)
+        let local = RunMarker(directory: root.appendingPathComponent("AS"), diagnostics: diag)  // the CLI's: no begin
+        XCTAssertNil(local.previous)
+
+        let logs = root.appendingPathComponent("Logs", isDirectory: true)
+        let log = AppLog(directory: logs, clock: { [now] in now.addingTimeInterval(-60) }, build: "b", home: home)
+        log.error(.ze902, [("main", "unresponsive"), ("waited_ms", "3000")])
+        log.error(.ze902, [("main", "recovered"), ("duration_ms", "5000")])
+        log.error(.ze301)
+        log.error(.ze301)
+        let builder = ReportBuilder(log: log.url, placementLog: root.appendingPathComponent("none.log"),
+                                    configURL: root.appendingPathComponent("none.toml"), marker: local,
+                                    doctor: { "d" }, environment: env())
+        let r = try builder.build(since: 3_600, out: root.appendingPathComponent("out"))
+        XCTAssertTrue(r.files.contains { $0.hasSuffix("crash/zonepad-crash.ips") }, "\(r.files)")
+        XCTAssertEqual(ReportBuilder.topCodes(try String(contentsOf: log.url, encoding: .utf8).split(separator: "\n").map(String.init))
+                        .map { "\($0.code)×\($0.count)" }, ["ZE301×2", "ZE902×1"])
+    }
+
     func testIssueURLEncodesFields() throws {
         let url = try XCTUnwrap(IssueURL.make(repo: "someone/zonepad-issues", build: "abc1234+dirty", macOS: "15.2 (24C101)",
                                               code: .ze301))

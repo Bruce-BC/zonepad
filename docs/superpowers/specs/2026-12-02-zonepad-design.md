@@ -1820,6 +1820,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 알림 1회: 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901) — 보고서 만들기」 · 버튼 = §21.4 보고서 · 무시하면 다시 묻지 않음 (다음 비정상 종료 때 다시)
 - `zonepad doctor` 줄: `last_exit: abnormal 2026-12-02T23:01 (ZE901, crash report: found)` 또는 `last_exit: clean`
 - 앱 안 crash handler (signal 가로채기) 는 넣지 않음 [판정 — signal 안에서 안전하게 할 수 있는 일이 거의 없음 · macOS crash report (.ips) 가 이미 stack 을 남김]
+- SIGTERM 은 정상 종료 경로로 받음 (crash handler 아님): `DispatchSource` signal source → `NSApp.terminate` → 메뉴 종료와 같이 실행 표시 파일을 지움 · 설치 script (`install.sh` · `install-local.sh`) 는 먼저 `zonepad quit` 로 끄고 SIGTERM 은 대비책으로만 — 업데이트 뒤 거짓 ZE901 방지 [Task 9 검토 I2]
 - 멈춤 감지: event tap thread 가 1 초마다 main thread 응답 확인 · 2 초 넘게 응답 없으면 ZE902 를 tap thread 에서 기록 (main 을 기다리지 않음) · 응답이 돌아오면 멈춘 시간 기록
 - 오동작 (종료 아님 · 예: 배치 어긋남) 은 해당 영역 코드로 log 에 남고, 사용자가 이상하다고 느끼면 §21.4 보고서로 묶음
 

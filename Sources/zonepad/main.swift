@@ -33,6 +33,22 @@ func localDoctor() -> Never {
     exit(2)
 }
 
+/// `open -R <file>`: selects it in Finder; nil = done, else why not.
+func revealInFinder(_ url: URL) -> String? {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    p.arguments = ["-R", url.path]
+    let errPipe = Pipe()
+    p.standardError = errPipe
+    do { try p.run() } catch { return error.localizedDescription }
+    p.waitUntilExit()
+    guard p.terminationStatus == 0 else {
+        let text = String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return text.isEmpty ? "open -R exited \(p.terminationStatus)" : text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return nil
+}
+
 /// §21.4: `zonepad report` while the app is not running (e.g. after it crashed) — the same zip, built here.
 func localReport(since: TimeInterval, out: String?) -> Never {
     let builder = ReportBuilder(log: AppLog.defaultDirectory.appendingPathComponent(AppLog.fileName),
@@ -42,6 +58,8 @@ func localReport(since: TimeInterval, out: String?) -> Never {
     do {
         let result = try builder.build(since: since, out: out.map { URL(fileURLWithPath: $0, isDirectory: true) })
         print(result.text)
+        // §21.4: shown in Finder like the app's report (fix round 2); a failure here is reported, not fatal
+        if let why = revealInFinder(result.zip) { err("zonepad: could not show the zip in Finder: \(why)") }
         exit(0)
     } catch {
         err(CLIFailure(code: .ze999, message: "report failed: \((error as? ReportError)?.message ?? "\(error)")", exitCode: 1).stderrLine)
@@ -83,13 +101,10 @@ case .success(.request(var request, let json)):
     if CommandHandler.repliesLater(request) { timeout = CLIParser.lateReplyTimeout }  // §18: license calls wait for the provider
     do {
         let resp = try SocketTransport.send(request, path: path, timeoutSeconds: timeout)
-        // §21.1: a failure with a code goes to stderr as `zonepad: <code> <message>` (with --json, the JSON on stdout too)
-        if let line = resp.stderrLine {
-            if json { print(resp.jsonOutput) }
-            err(line)
-        } else {
-            print(json ? resp.jsonOutput : resp.message)
-        }
+        // §21.1: failures to stderr (`zonepad: [<code> ]<message>`), with --json also their JSON on stdout
+        let output = resp.cliOutput(json: json)
+        if let out = output.stdout { print(out) }
+        if let line = output.stderr { err(line) }
         exit(resp.processExitCode)  // 3 = license required (§18.8)
     } catch {
         if case .notRunning = error {

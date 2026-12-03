@@ -77,6 +77,52 @@ check "running Zonepad inside dest quit" '! kill -0 $RUNNING 2>/dev/null'
 check "unrelated process untouched" 'kill -0 $SLEEPER 2>/dev/null'
 check "replaced after quit" '[ "$("$D7/Zonepad.app/Contents/MacOS/Zonepad")" = NEW ]'
 
+# 7b. (spec §21.3, Task 9 fix round 2) a running app is quit through its own `quit` first, so it quits normally
+# and removes its run marker; SIGTERM is only the fallback. The fake app (C) writes a marker while it runs: `quit`
+# (the socket path's stand-in) removes it and exits; plain SIGTERM kills it and leaves the marker (old AppKit app).
+D7B="$WORK/d7b"; mkdir -p "$D7B/Zonepad.app/Contents/MacOS"
+cat > "$WORK/fakeapp.c" <<'C'
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static char marker[1024], pidfile[1024];
+static void normal_quit(int s) { (void)s; unlink(marker); _exit(0); }
+int main(int argc, char **argv) {
+  const char *dir = getenv("FAKE_ZP_DIR");
+  if (!dir) return 3;
+  snprintf(marker, sizeof marker, "%s/running.json", dir);
+  snprintf(pidfile, sizeof pidfile, "%s/pid", dir);
+  if (argc > 1 && strcmp(argv[1], "quit") == 0) {
+    FILE *f = fopen(pidfile, "r"); int pid = 0;
+    if (!f || fscanf(f, "%d", &pid) != 1) return 2;
+    fclose(f);
+    return kill(pid, SIGUSR1) == 0 ? 0 : 2;
+  }
+  if (argc > 1 && strcmp(argv[1], "serve") == 0) {
+    FILE *f = fopen(pidfile, "w"); fprintf(f, "%d\n", getpid()); fclose(f);
+    f = fopen(marker, "w"); fputs("{}", f); fclose(f);
+    signal(SIGUSR1, normal_quit);
+    for (;;) pause();
+  }
+  return 0;
+}
+C
+if cc -o "$D7B/Zonepad.app/Contents/MacOS/Zonepad" "$WORK/fakeapp.c" 2>"$WORK/cc.err"; then
+  export FAKE_ZP_DIR="$WORK/fz"; mkdir -p "$FAKE_ZP_DIR"
+  "$D7B/Zonepad.app/Contents/MacOS/Zonepad" serve & RUNNING=$!
+  for _ in $(seq 1 30); do [ -f "$FAKE_ZP_DIR/running.json" ] && break; sleep 0.1; done
+  check "fake app running with its marker" '[ -f "$FAKE_ZP_DIR/running.json" ]'
+  "$INSTALL" --url "$URL" --dest "$D7B" --no-open >"$WORK/o7b" 2>&1; rc=$?
+  check "replace of a running app exits 0" '[ $rc -eq 0 ]'
+  check "running app quit normally: no marker left" '[ ! -f "$FAKE_ZP_DIR/running.json" ] && ! kill -0 $RUNNING 2>/dev/null'
+  check "replaced after the normal quit" '[ "$("$D7B/Zonepad.app/Contents/MacOS/Zonepad")" = NEW ]'
+  unset FAKE_ZP_DIR
+else
+  fail "cc builds the fake app ($(cat "$WORK/cc.err"))"
+fi
+
 # 8. failure during replace restores the old app
 D8="$WORK/d8"; mkdir -p "$D8"; mkapp "$D8" OLD
 ZONEPAD_INSTALL_FAIL_AFTER_SWAP=1 "$INSTALL" --url "$URL" --dest "$D8" --no-open >/dev/null 2>&1; rc=$?

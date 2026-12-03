@@ -274,19 +274,14 @@ public enum LicenseDialogs {
         return key.isEmpty ? nil : key
     }
 
-    /// The result of an activation or a release; at the Mac limit, 「기기 관리」 opens the customer portal.
-    public static func show(_ outcome: LicenseOutcome, portal: URL?) {
-        let alert = NSAlert()
-        alert.messageText = outcome.ok ? "zonepad 라이선스" : "라이선스 처리 실패"
-        alert.informativeText = outcome.message
-        alert.alertStyle = outcome.ok ? .informational : .warning
+    /// The result of an activation or a release (it arrives later, from the provider): shown through
+    /// `NoticePresenting`, never a modal (Task 9 fix round 2). At the Mac limit with a portal, the primary choice
+    /// 「기기 관리」 opens `portal`; otherwise `portal` is nil and both choices just close it.
+    public static func notice(_ outcome: LicenseOutcome, portal: URL?) -> (notice: Notice, portal: URL?) {
         let offerPortal = outcome.limitReached && portal != nil
-        if offerPortal { alert.addButton(withTitle: "기기 관리") }
-        let close = alert.addButton(withTitle: offerPortal ? "닫기" : "확인")
-        if offerPortal { close.keyEquivalent = "\u{1b}" }
-        NSApp.activate()
-        let answer = alert.runModal()
-        if offerPortal, answer == .alertFirstButtonReturn, let portal { NSWorkspace.shared.open(portal) }
+        let n = Notice(title: outcome.ok ? "zonepad 라이선스" : "라이선스 처리 실패", message: outcome.message,
+                       primary: offerPortal ? "기기 관리" : "확인", secondary: "닫기")
+        return (n, offerPortal ? portal : nil)
     }
 
     /// §18.8: a zonepad chord pressed after the trial (licensed variant only); primary = 「라이선스…」. Shown through

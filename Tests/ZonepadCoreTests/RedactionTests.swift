@@ -44,4 +44,43 @@ final class RedactionTests: XCTestCase {
         XCTAssertTrue(out.contains("[overlay]\ndim = 0.3"), out)
         XCTAssertTrue(Redaction.config("license.key = \"k\"").contains("<redacted>"))
     }
+
+    /// Fix round 2 (reused by the opt-in crash auto-send, §21.9): multi-line strings, arrays, inline tables, quoted
+    /// keys and headers under `[license]` are blanked whole; tables after it are untouched.
+    func testConfigLicenseMultiLineArrayInlineAndQuotedKeys() {
+        let toml = #"""
+        license = {key = "ZP-INLINE-1", email = "x@y.zz"}
+        "license".token = "QUOTED-ROOT"
+        [ "license" ]
+        note = """
+        SECRET-ML-1
+        [not-a-header]
+        """
+        lit = '''
+        SECRET-ML-2'''
+        keys = [
+          "SECRET-ARR-1",
+          ["SECRET-ARR-2"],
+        ]
+        "quoted key" = "SECRET-QK"
+        inline = { a = "SECRET-IN", b = [1, 2] }
+        [overlay]
+        list = [
+          "keep-1",
+          ["keep-2"],
+        ]
+        dim = 0.3
+        [debug]
+        license.key = "not-the-license-table"
+        """#
+        let out = Redaction.config(toml)
+        for secret in ["ZP-INLINE-1", "x@y.zz", "QUOTED-ROOT", "SECRET-ML-1", "not-a-header", "SECRET-ML-2",
+                       "SECRET-ARR-1", "SECRET-ARR-2", "SECRET-QK", "SECRET-IN"] {
+            XCTAssertFalse(out.contains(secret), "\(secret) left in:\n\(out)")
+        }
+        XCTAssertTrue(out.contains("[overlay]\nlist = [\n  \"keep-1\",\n  [\"keep-2\"],\n]\ndim = 0.3"), out)
+        XCTAssertTrue(out.contains("license.key = \"not-the-license-table\""), "a dotted key under [debug] is not [license]: \(out)")
+        XCTAssertTrue(out.contains("\"quoted key\" = \"<redacted>\""), out)
+        XCTAssertTrue(out.contains("[ \"license\" ]"), "headers stay")
+    }
 }

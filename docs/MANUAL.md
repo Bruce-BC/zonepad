@@ -465,7 +465,7 @@ grid = ["123",
 ## 22. 문제가 생겼을 때 — 오류 코드 · 보고서 (예정, 설치본에 없음 — 구현 Task 9 · 설치 전)
 
 - 오류 코드 `ZE` + 3자리 (spec §21.1) — 첫 자리 = 영역: 1 권한 · 2 입력 · 3 배치 · 4 설정 · 5 overlay · 모니터 · 6 라이선스 · 7 CLI · 9 비정상 종료 · 내부
-  - CLI 실패는 stderr 첫 줄 `zonepad: ZE701 app is not running (socket …)` · 종료 코드는 그대로 (0 성공 · 1 실패 · 2 앱 실행 중 아님 · 64 사용법)
+  - CLI 실패는 코드가 있든 없든 전부 stderr — 첫 줄 `zonepad: ZE701 app is not running (socket …)` 또는 `zonepad: <내용>` · 성공만 stdout (이전 판은 실패 문구도 stdout) · 종료 코드는 그대로 (0 성공 · 1 실패 · 2 앱 실행 중 아님 · 3 · 64 사용법)
   - `--json` 실패 응답에 `"code"` 필드 · `zonepad doctor` 의 설정 오류 줄에도 코드 (`config error (line 4) ZE402: …`)
 - 앱 log `~/Library/Logs/Zonepad/zonepad.log` (Console.app 에서도 `app.zonepad`) — 한 줄 예: `2026-12-02T23:10:04.512+09:00 ERROR ZE301 placement=- pid=… app="Brave Browser" target=… actual=… retries=3 build=…`
   - 창 제목 · 입력한 키 · 라이선스 키 · 이메일은 기록 안 함 · 홈 폴더는 `~`
@@ -479,7 +479,8 @@ grid = ["123",
 - 보고서 `zonepad report [--since 24h|7d] [--out <폴더>]` · menu 「버그 보고…」 · 비정상 종료 알림 버튼 — 셋 다 같은 zip
   - 결과 `~/Library/Logs/Zonepad/reports/zonepad-report-<build>-<시각>.zip` · Finder 에서 선택된 상태 · 안의 파일 목록 출력
   - 내용: `summary.md` (build · macOS · 모니터 크기와 배율 · 기간 안 오류 코드 상위 10개 · issue 초안) · `doctor.txt` · `zonepad.log` · `placement.log` (있으면) · `config.toml` (`[license]` 값 가림) · `crash/*.ips` (최근 3개)
-  - 네트워크 전송 · 자동 업로드 없음 · 앱이 꺼져 있어도 `zonepad report` 동작
+  - 네트워크 전송 · 자동 업로드 없음 · 앱이 꺼져 있어도 `zonepad report` 동작 (Finder 표시 · 지난 비정상 실행의 crash report 는 `--since` 보다 오래돼도 포함)
+  - 업데이트 (`install.sh` · `install-local.sh`) 는 실행 중인 앱을 `zonepad quit` 로 정상 종료 → 업데이트 뒤 거짓 「비정상 종료」 알림 없음
   - 못 넣은 파일은 `summary.md` 「not included」 에 이유와 함께 · zip 자체를 못 쓰면 이유 출력 · 종료 코드 1
 - issue 올리기: `docs/BUG_REPORTING.md` (검색 → 보고서 → 내용 확인 → 「버그 보고」 양식 · 제목 `[ZE301] …` / `[no-code] …`)
   - issue 를 받을 공개 저장소는 미정 (spec §21.6) — 그동안 menu 「버그 보고…」 는 zip 과 이 가이드만 엶 · `[report] issues_repo = "owner/name"` 를 넣으면 양식 화면을 build · macOS · 오류 코드가 채워진 채 엶

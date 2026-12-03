@@ -169,11 +169,12 @@ public final class ReportBuilder {
         return ReportResult(zip: zip, files: files.map { "\(name)/\($0)" }, missing: missing)
     }
 
-    /// The previous run's crash reports plus any written in the period, newest first, at most 3.
+    /// The previous (crashed) run's crash reports, even older than the period, plus any written in the period, newest first, at most 3.
     func crashReports(since cutoff: Date) -> [URL] {
         guard let marker else { return [] }
         var all: [URL] = []
-        if case .abnormal(_, _, let reports) = marker.previous { all = reports }
+        // the app: what its launch found; the CLI while the app is not running: the marker on disk (the crashed run)
+        if case .abnormal(_, _, let reports) = marker.previous ?? marker.peek() { all = reports }
         for u in marker.crashReports(since: cutoff) where !all.contains(u) { all.append(u) }
         let fm = FileManager.default
         func modified(_ u: URL) -> Date { ((try? fm.attributesOfItem(atPath: u.path)[.modificationDate]) as? Date) ?? .distantPast }
@@ -197,13 +198,15 @@ public final class ReportBuilder {
         return out
     }
 
-    /// The most frequent codes (ERROR / WARN lines), most first, at most 10.
+    /// The most frequent codes (ERROR / WARN lines), most first, at most 10; one hang (two ZE902 lines) counts once.
     static func topCodes(_ lines: [String]) -> [(code: String, count: Int)] {
         var counts: [String: Int] = [:]
         for l in lines {
             let parts = l.split(separator: " ", maxSplits: 3)
             guard parts.count >= 3, parts[1] == "ERROR" || parts[1] == "WARN", ErrorCode(rawValue: String(parts[2])) != nil
             else { continue }
+            // a hang writes two ZE902 lines (detected · recovered): count it once
+            if parts[2] == "ZE902", l.contains(" main=recovered") { continue }
             counts[String(parts[2]), default: 0] += 1
         }
         return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(10)

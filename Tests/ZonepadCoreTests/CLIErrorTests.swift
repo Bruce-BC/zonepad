@@ -20,6 +20,25 @@ final class CLIErrorTests: XCTestCase {
         XCTAssertEqual(ZonepadResponse(ok: true, message: "x", json: "[]").jsonOutput, "[]")
     }
 
+    /// Fix round 2: every failure goes to stderr (with or without a code); success to stdout; `--json` keeps JSON on
+    /// stdout. Exit codes unchanged.
+    func testFailuresGoToStderrWithOrWithoutCode() {
+        let coded = ZonepadResponse(ok: false, message: "no focused window", code: .ze103).cliOutput(json: false)
+        XCTAssertNil(coded.stdout)
+        XCTAssertEqual(coded.stderr, "zonepad: ZE103 no focused window")
+        let plain = ZonepadResponse(ok: false, message: "target monitor 2 is showing a full-screen app").cliOutput(json: false)
+        XCTAssertNil(plain.stdout)
+        XCTAssertEqual(plain.stderr, "zonepad: target monitor 2 is showing a full-screen app")
+        let ok = ZonepadResponse(ok: true, message: "placed 2.3.12").cliOutput(json: false)
+        XCTAssertEqual(ok.stdout, "placed 2.3.12")
+        XCTAssertNil(ok.stderr)
+        let jsonFail = ZonepadResponse(ok: false, message: "m", code: .ze101).cliOutput(json: true)
+        XCTAssertTrue(jsonFail.stdout?.contains(#""code":"ZE101""#) == true, jsonFail.stdout ?? "")
+        XCTAssertEqual(jsonFail.stderr, "zonepad: ZE101 m")
+        XCTAssertEqual(ZonepadResponse(ok: true, message: "x", json: "[]").cliOutput(json: true).stdout, "[]")
+        XCTAssertEqual(ZonepadResponse(ok: false, message: "m", exitCode: 3, code: .ze604).processExitCode, 3)
+    }
+
     func testSocketFailuresMapToCodesAndKeepExitCodes() {
         XCTAssertEqual(CLIFailure.socket(.notRunning(path: "/s")).stderrLine, "zonepad: ZE701 app is not running (socket /s)")
         XCTAssertEqual(CLIFailure.socket(.notRunning(path: "/s")).exitCode, 2)

@@ -101,11 +101,18 @@ public struct ZonepadResponse: Codable, Equatable, Sendable {
     /// The CLI's stderr line for a response with a code (`zonepad: ZE101 Accessibility permission …`); nil = none.
     public var stderrLine: String? { code.map { "zonepad: \($0) \(message)" } }
 
-    /// `--json` output: the list JSON when there is one, else (a failure with a code) the whole response as JSON,
-    /// else the message.
+    /// What the CLI prints (Task 9 fix round 2): a failure always goes to stderr — `zonepad: <code> <message>`, or
+    /// `zonepad: <message>` without a code — and, with `--json`, its JSON to stdout as well; a success goes to stdout.
+    public func cliOutput(json: Bool) -> (stdout: String?, stderr: String?) {
+        if ok { return (json ? jsonOutput : message, nil) }
+        return (json ? jsonOutput : nil, stderrLine ?? "zonepad: \(message)")
+    }
+
+    /// `--json` output: the list JSON when there is one, else (a failure, with or without a code) the whole response
+    /// as JSON, else the message.
     public var jsonOutput: String {
         if let json { return json }
-        guard code != nil, let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8)
+        guard !ok || code != nil, let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8)
         else { return message }
         return text
     }

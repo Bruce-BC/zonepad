@@ -130,6 +130,10 @@ jobs:
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # one job per branch at a time (open / close never race); the issue is found by its label, not the search index
+    concurrency:
+      group: ci-failure-issue-${{ github.ref_name }}
+      cancel-in-progress: false
     permissions:
       issues: write
       actions: read  # the failed step's name and the job log
@@ -157,16 +161,21 @@ jobs:
             echo
             echo "last 50 log lines:"
             echo
-            echo '```'
-            echo "${LOG:-(log not available)}"
-            echo '```'
+            # the log can hold ``` and @names (Swift @MainActor): a fence longer than any backtick run in it, and a
+            # zero-width joiner after every @ so nobody is mentioned
+            printf '%s' "${LOG:-(log not available)}" | python3 -c '
+          import re, sys
+          t = sys.stdin.read().replace("@", "@\u200d")
+          fence = "`" * (max([len(r) for r in re.findall(r"`+", t)] + [2]) + 1)
+          print(fence); print(t); print(fence)'
           } > "$BODY"
-          NUM="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+          gh label create ci-failure --color B60205 --description "build-dmg failed (spec §21.7)" --force >/dev/null
+          NUM="$(gh issue list --state open --label ci-failure --limit 100 --json number,title \
                  | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)"
           if [ -n "$NUM" ]; then
             gh issue comment "$NUM" --body-file "$BODY"
           else
-            gh issue create --title "$TITLE" --body-file "$BODY"
+            gh issue create --title "$TITLE" --label ci-failure --body-file "$BODY"
           fi
 
   # spec §21.7: the next successful run on the branch closes its open failure issue
@@ -175,6 +184,9 @@ jobs:
     if: success()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: ci-failure-issue-${{ github.ref_name }}
+      cancel-in-progress: false
     permissions:
       issues: write
     env:
@@ -188,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           TITLE="[CI] build-dmg failed on $BRANCH"
-          for NUM in $(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+          for NUM in $(gh issue list --state open --label ci-failure --limit 100 --json number,title \
                        | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number'); do
             gh issue close "$NUM" --comment "build-dmg passed again: $RUN_URL ($SHA)"
           done

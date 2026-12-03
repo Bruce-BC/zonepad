@@ -40,7 +40,7 @@ APP="$DEST/Zonepad.app"
 echo "Zonepad install plan:"
 echo "  download  $URL"
 echo "  verify    SHA-256 ${SHA:-from $URL.sha256}"
-echo "  quit      a running Zonepad whose executable is inside $APP"
+echo "  quit      a running Zonepad whose executable is inside $APP (its own quit, then SIGTERM)"
 echo "  replace   $APP (the old copy is restored if anything fails)"
 [ $OPEN -eq 1 ] && echo "  open      $APP" || echo "  open      (skipped: --no-open)"
 if [ $DRY -eq 1 ]; then echo "dry run: nothing was changed"; exit 0; fi
@@ -76,13 +76,19 @@ running_pids() {
   ps -axo pid=,comm= | awk -v pre="$APP/Contents/MacOS/" '
     { pid=$1; sub(/^[ \t]*[0-9]+[ \t]+/, ""); if (index($0, pre) == 1) print pid }'
 }
+wait_quit() { for _ in $(seq 1 50); do [ -z "$(running_pids)" ] && return 0; sleep 0.1; done; return 1; }
 PIDS="$(running_pids)"
 if [ -n "$PIDS" ]; then
   echo "quitting the running Zonepad"
-  # shellcheck disable=SC2086
-  kill -TERM $PIDS 2>/dev/null || true
-  for _ in $(seq 1 50); do [ -z "$(running_pids)" ] && break; sleep 0.1; done
-  [ -z "$(running_pids)" ] || die "the running Zonepad did not quit; nothing was changed"
+  # spec §21.3: its own `quit` first — the normal quit removes the run marker, so the new app reports no false
+  # abnormal exit (ZE901); SIGTERM only as the fallback (apps from fix round 2 on also quit normally on SIGTERM)
+  OLD_EXE="$APP/Contents/MacOS/zonepad"; [ -x "$OLD_EXE" ] || OLD_EXE="$APP/Contents/MacOS/Zonepad"
+  "$OLD_EXE" quit >/dev/null 2>&1 || true
+  if ! wait_quit; then
+    # shellcheck disable=SC2086
+    kill -TERM $(running_pids) 2>/dev/null || true
+    wait_quit || die "the running Zonepad did not quit; nothing was changed"
+  fi
 fi
 
 if [ -e "$APP" ]; then

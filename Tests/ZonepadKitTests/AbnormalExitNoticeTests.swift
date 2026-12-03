@@ -91,6 +91,21 @@ final class AbnormalExitNoticeTests: XCTestCase {
         XCTAssertEqual(buttons.first { $0.title == "닫기" }?.keyEquivalent, "\u{1b}")
     }
 
+    /// Fix round 2 (review I1 remainder): a license result arrives later from the provider — shown through the
+    /// non-modal presenter, never `runModal` inside a main-queue block. 「기기 관리」 only at the Mac limit with a portal.
+    func testLicenseOutcomeIsANoticeWithThePortalChoice() {
+        let portal = URL(string: "https://example.org/portal")!
+        let limit = LicenseDialogs.notice(LicenseOutcome(ok: false, message: "2 Macs", limitReached: true), portal: portal)
+        XCTAssertEqual(limit.notice.primary, "기기 관리")
+        XCTAssertEqual(limit.notice.secondary, "닫기")
+        XCTAssertEqual(limit.portal, portal)
+        let plain = LicenseDialogs.notice(LicenseOutcome(ok: true, message: "activated"), portal: portal)
+        XCTAssertEqual(plain.notice.title, "zonepad 라이선스")
+        XCTAssertEqual(plain.notice.primary, "확인")
+        XCTAssertNil(plain.portal)
+        XCTAssertNil(LicenseDialogs.notice(LicenseOutcome(ok: false, message: "x", limitReached: true), portal: nil).portal)
+    }
+
     private func allButtons(_ v: NSView) -> [NSButton] {
         ((v as? NSButton).map { [$0] } ?? []) + v.subviews.flatMap(allButtons)
     }
