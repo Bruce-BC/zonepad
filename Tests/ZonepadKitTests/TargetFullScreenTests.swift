@@ -394,8 +394,11 @@ extension MultiMappingSessionTests {
         XCTAssertFalse(s.isIdle)
         tap(s, .escape); tap(s, .escape)
         tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
-        XCTAssertEqual(w[0].setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertTrue(w[0].setFrameCalls.isEmpty, "§17.8 (2026-12-03): a place only")
         XCTAssertEqual(deck(o)?.cards.map(\.id), [2])
+        tap(s, .f)  // the finish key: the windows with a place move now
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("1.3.1")])
+        XCTAssertTrue(s.isIdle)
         r.sched.runAll()
         XCTAssertEqual(fs.exitFullScreenCalls, 0)
     }
@@ -434,34 +437,36 @@ extension MultiMappingSessionTests {
         pick(s, [.digit1, .digit2])
         tap(s, .digit3); tap(s, .digit3)
         tap(s, .digit1)
-        XCTAssertEqual(w[0].setFrameCalls, [r.expected("3.3.1")])
         XCTAssertEqual(deck(o)?.cards.map(\.id), [2])
+        tap(s, .f)
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("3.3.1")])
         XCTAssertEqual(r.fb.beeps, 0)
         XCTAssertEqual(cover.exitFullScreenCalls, 0)
     }
 
-    /// Important 2 (b): the monitor turned full screen after the zone screen was read — the machine let the head
-    /// through, the service refuses it, and the head goes back to the top of the deck (not dropped).
-    func testServiceRefusedHeadReturnsToDeck() {
+    /// Important 2 (b), §17.8 (2026-12-03): the monitor turned full screen after the zone screen was read — the machine
+    /// let the place through; when the batch lands the service refuses that window (beep, it stays where it is), the
+    /// other windows of the batch still move.
+    func testServiceRefusedAtLandingLeavesThatWindow() {
         var c = ZonepadConfiguration.defaults
         c.targetFullScreen = .refuse
         let r = Rig(config: c); let o = FakeOverlay(); let s = makeSession(r, o, config: c)
-        let w = windows(r, 2)
-        pick(s, [.digit1, .digit2])
-        tap(s, .digit3); tap(s, .digit3)  // builtin's zone screen: no full-screen app yet
-        let fs = fullScreenOnBuiltin(r)  // a full-screen app appears on builtin
-        tap(s, .digit1)
-        XCTAssertFalse(w[0].touched)
+        let w = windows(r, 3)
+        pick(s, [.digit1, .digit2, .digit3])
+        tap(s, .digit2); tap(s, .digit3)
+        tap(s, .digit1)                                   // window 1 → 2.3.1
+        tap(s, .escape); tap(s, .escape)
+        tap(s, .digit3); tap(s, .digit3)                  // builtin's zone screen: no full-screen app yet
+        let fs = fullScreenOnBuiltin(r)                   // a full-screen app appears on builtin
+        tap(s, .digit1)                                   // window 2 → 3.3.1 (the machine read no full screen)
+        XCTAssertTrue(w.allSatisfy { !$0.touched }, "places only")
+        XCTAssertEqual(r.fb.beeps, 0)
+        tap(s, .f)                                        // the batch lands
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertFalse(w[1].touched, "refused at the landing")
+        XCTAssertFalse(w[2].touched, "no place, stays")
         XCTAssertEqual(fs.exitFullScreenCalls, 0)
         XCTAssertEqual(r.fb.beeps, 1)
-        XCTAssertFalse(s.isIdle)
-        XCTAssertEqual(deck(o)?.cards.map(\.id), [1, 2], "the refused head is the head again")
-        tap(s, .escape); tap(s, .escape)
-        tap(s, .digit1); tap(s, .digit3); tap(s, .digit1)
-        XCTAssertEqual(w[0].setFrameCalls, [r.expected("1.3.1")])
-        XCTAssertEqual(deck(o)?.cards.map(\.id), [2])
-        tap(s, .digit2)
-        XCTAssertEqual(w[1].setFrameCalls, [r.expected("1.3.2")])
         XCTAssertTrue(s.isIdle)
         XCTAssertEqual(w[0].focusCalls, 1, "the batch ends on its first window")
     }

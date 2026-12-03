@@ -14,14 +14,18 @@ public struct MultiSettings: Equatable, Sendable {
     public var enabled: Bool
     /// `[multi] skip_key`: physical key on the zone screen that drops the deck's head (default `x`).
     public var skipKey: PhysicalKey
+    /// `[multi] finish_key` (2026-12-03): physical key on the zone and preset screens that moves the windows placed so
+    /// far, all at once, and ends the batch (default `f`).
+    public var finishKey: PhysicalKey
     /// `[multi] allow_same_zone`: a zone already filled in this batch may take another window.
     public var allowSameZone: Bool
     /// `[multi] visible_cards`: cards shown in the right-edge deck (1…8); the rest are a `+N` badge.
     public var visibleCards: Int
     public static let visibleCardsRange = 1...8
-    public init(enabled: Bool = true, skipKey: PhysicalKey = .x, allowSameZone: Bool = false, visibleCards: Int = 5) {
+    public init(enabled: Bool = true, skipKey: PhysicalKey = .x, allowSameZone: Bool = false, visibleCards: Int = 5,
+                finishKey: PhysicalKey = .f) {
         self.enabled = enabled; self.skipKey = skipKey; self.allowSameZone = allowSameZone
-        self.visibleCards = visibleCards
+        self.visibleCards = visibleCards; self.finishKey = finishKey
     }
 }
 
@@ -341,11 +345,13 @@ private struct RawMulti: Decodable {
     var enabled: Bool?
     var key: String?
     var skipKey: String?
+    var finishKey: String?
     var allowSameZone: Bool?
     var visibleCards: Int?
     enum CodingKeys: String, CodingKey, CaseIterable {
         case enabled, key
         case skipKey = "skip_key"
+        case finishKey = "finish_key"
         case allowSameZone = "allow_same_zone"
         case visibleCards = "visible_cards"
     }
@@ -731,6 +737,7 @@ public struct ConfigurationLoader {
             // §20.1: `[multi] key` is the old name of `[keys] multi`
             if let s = m.key { c.keys.multi = try key(s, "key") }
             if let s = m.skipKey { c.multi.skipKey = try key(s, "skip_key") }
+            if let s = m.finishKey { c.multi.finishKey = try key(s, "finish_key") }
             if let n = m.visibleCards {
                 guard MultiSettings.visibleCardsRange.contains(n) else {
                     throw err("multi.visible_cards must be within 1...8", "multi", "visible_cards")
@@ -986,6 +993,8 @@ struct ScreenKeys {
         presetKeys.append(KeyBinding(key: KeyMap.splitEditorAlias, action: "the split editor"))
         presetKeys.append(contentsOf: confirm)
         presetKeys.append(keyed(k.splitEditor, "the split editor", "split_editor"))
+        presetKeys.append(KeyBinding(key: c.multi.finishKey, action: "the multi finish",
+                                     source: KeySource(name: "multi.finish_key", table: "multi", key: "finish_key")))
         let preset = ScreenKeys(name: "preset screen", bindings: presetKeys)
 
         // §16.20: every grid character names a zone (1 2 3 q w e a s d, digits 4–9 the same slots)
@@ -997,6 +1006,8 @@ struct ScreenKeys {
         zoneBindings.append(contentsOf: confirm)
         zoneBindings.append(KeyBinding(key: c.multi.skipKey, action: "the multi skip",
                                        source: KeySource(name: "multi.skip_key", table: "multi", key: "skip_key")))
+        zoneBindings.append(KeyBinding(key: c.multi.finishKey, action: "the multi finish",
+                                       source: KeySource(name: "multi.finish_key", table: "multi", key: "finish_key")))
         let zone = ScreenKeys(name: "zone screen", bindings: zoneBindings)
 
         let labelSource = KeySource(name: "focus_control.labels", table: "focus_control", key: "labels")

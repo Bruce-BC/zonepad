@@ -31,6 +31,7 @@ final class SettingsRegistryTests: XCTestCase {
         "keys.notice": [.text("n"), .text("")],
         "keys.unlock": [.text("u")],
         "multi.skip_key": [.text("v")],
+        "multi.finish_key": [.text("b")],
         "focus_control.labels": [.text("asdf")],
         "reserved": [.list(["ctrl+b"]), .list([])],
         "favorites.list": [.list(["1.3.12", "2.1.1"])],

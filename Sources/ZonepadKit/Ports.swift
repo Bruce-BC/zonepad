@@ -195,6 +195,15 @@ public protocol WindowMover: AnyObject {
     /// §16.22 해석 B: the refused window is pushed to `pushed` and comes back to `home` (its frame); movers without
     /// an animation do nothing.
     func bounce(_ window: WindowPort, from home: Rect, to pushed: Rect)
+    /// §17.8 (2026-12-03): moves between `beginGroup` and `endGroup` start together (a multi-mapping batch lands all
+    /// its windows at once). Movers without an animation move each window at once anyway.
+    func beginGroup()
+    func endGroup()
+}
+
+public extension WindowMover {
+    func beginGroup() {}
+    func endGroup() {}
 }
 
 extension WindowMover {

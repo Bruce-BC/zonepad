@@ -25,7 +25,7 @@ extension InputMachineTests {
     }
 
     func batchPlaced(_ zones: Set<Int>, monitor: MonitorChoice = .index(2), preset: PresetKey = .three) -> InputEffect {
-        .placeBatchHead(ZoneAddress(monitor: monitor, preset: preset, zones: zones))
+        .assignBatchHead(ZoneAddress(monitor: monitor, preset: preset, zones: zones))
     }
 
     func testMultiKeyOpensPicker() {
@@ -134,7 +134,7 @@ extension InputMachineTests {
         // every key restarts the timeout while a batch runs, a rejected one too
         XCTAssertEqual(fx(down(.space, 100)), [.reject(.unexpectedKey)])
         XCTAssertEqual(m.deadline, 100 + 3000)
-        XCTAssertEqual(zoneTap(.w, 110), [batchPlaced([5]), .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(zoneTap(.w, 110), [batchPlaced([5]), .commitBatch, .focusBatchFirst, .endSession(.placed)])
         XCTAssertEqual(m.stage, .idle)
         XCTAssertTrue(m.batch.isEmpty)
     }
@@ -173,7 +173,7 @@ extension InputMachineTests {
         XCTAssertEqual(zoneTap(.digit1, 80), [batchPlaced([1], preset: .two), .batchState(remaining: [2], filled: [1]),
                                               .showZones(.index(2), .two)], "stacked on the same zone")
         XCTAssertEqual(fx(down(.tab, 90)), [.preview(.index(2), .two, zones: [1], pending: [])], "the cursor does not skip it")
-        XCTAssertEqual(zoneTap(.digit2, 100), [batchPlaced([2], preset: .two), .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(zoneTap(.digit2, 100), [batchPlaced([2], preset: .two), .commitBatch, .focusBatchFirst, .endSession(.placed)])
     }
 
     func testSkipKeyDropsHead() {
@@ -183,7 +183,7 @@ extension InputMachineTests {
         XCTAssertEqual(zoneTap(.digit1, 80), [batchPlaced([1]), .batchState(remaining: [2], filled: [1]),
                                               .showZones(.index(2), .three)])
         // skipping the last window ends the batch; something was placed → focus the first selected window
-        XCTAssertEqual(fx(down(.x, 90)), [.focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(fx(down(.x, 90)), [.commitBatch, .focusBatchFirst, .endSession(.placed)])
         // nothing placed at all → cancelled, no focus change
         pickBatch([.digit1, .digit2])
         send(down(.digit2, 150)); send(down(.digit3, 160))
@@ -259,7 +259,7 @@ extension InputMachineTests {
         XCTAssertEqual(zoneTap(.digit1, 130), [batchPlaced([1], monitor: .index(1), preset: .two),
                                                .batchState(remaining: [5], filled: [1]), .showZones(.index(1), .two)])
         XCTAssertEqual(zoneTap(.digit2, 140), [batchPlaced([2], monitor: .index(1), preset: .two),
-                                               .focusBatchFirst, .endSession(.placed)])
+                                               .commitBatch, .focusBatchFirst, .endSession(.placed)])
         // the preset tab (recent split) and the wildcard tab work as in a single placement
         pickBatch([.digit1, .digit2])
         ctx.lastPreset = .w
@@ -275,7 +275,7 @@ extension InputMachineTests {
                                          .showZones(.index(1), .three)])
         // the last one through the cursor + return
         send(down(.tab, 80))
-        XCTAssertEqual(fx(down(.returnKey, 90)), [batchPlaced([1], monitor: .index(1)), .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(fx(down(.returnKey, 90)), [batchPlaced([1], monitor: .index(1)), .commitBatch, .focusBatchFirst, .endSession(.placed)])
         XCTAssertEqual(m.stage, .idle)
         XCTAssertNil(m.deadline)
         // the effect side found every remaining window closed: the batch ends at once
@@ -284,7 +284,7 @@ extension InputMachineTests {
         _ = zoneTap(.digit1, 170)
         XCTAssertEqual(m.dropFromBatch([2]), [.batchState(remaining: [1], filled: [1]), .showZones(.index(2), .three)])
         XCTAssertEqual(m.dropFromBatch([7]), [], "not in the batch: nothing changes")
-        XCTAssertEqual(m.dropFromBatch([1]), [.focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(m.dropFromBatch([1]), [.commitBatch, .focusBatchFirst, .endSession(.placed)])
         XCTAssertEqual(m.stage, .idle)
     }
 
@@ -351,22 +351,82 @@ extension InputMachineTests {
                                                .showZones(.index(2), .three)])
     }
 
-    /// §16.22 review round 1: the effect side refused a head the machine let through — it is the head again, its
-    /// zones are free again and the zone screen is shown again; after the last window (the session ended) nothing.
-    func testReturnedHeadIsTheHeadAgain() {
-        pickBatch([.digit1, .digit2, .digit3])
+    /// §17.8 (2026-12-03 사용자 지시): a zone key only sets the head's place — the windows move together at the end.
+    /// Nothing is placed while places are set; the last place gives one `.commitBatch` (all windows at once).
+    func testPlacesAreSetThenCommittedTogether() {
+        pickBatch([.digit1, .digit2, .q])
+        send(down(.digit2, 50)); send(down(.digit3, 60))
+        let first = zoneTap(.digit1, 70)
+        XCTAssertFalse(first.contains(.commitBatch), "the first place moves nothing")
+        XCTAssertFalse(first.contains { if case .place = $0 { return true }; return false })
+        let second = zoneTap(.digit2, 80)
+        XCTAssertFalse(second.contains(.commitBatch))
+        let last = zoneTap(.q, 90)
+        XCTAssertEqual(last, [batchPlaced([4]), .commitBatch, .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(last.filter { $0 == .commitBatch }.count, 1, "one commit for every window")
+    }
+
+    /// §17.8 (2026-12-03): the finish key (`[multi] finish_key`, default `f`) moves the windows placed so far and ends,
+    /// on the zone screen and on the preset screen; with nothing placed it beeps; never while a zone key is held.
+    func testFinishKeyCommitsWhatWasPlaced() {
+        XCTAssertEqual(ZonepadConfiguration.defaults.multi.finishKey, .f)
+        pickBatch([.digit1, .digit2, .q])
+        send(down(.digit2, 50)); send(down(.digit3, 60))
+        XCTAssertEqual(fx(down(.f, 70)), [.reject(.nothingSelected)], "nothing placed yet")
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
+        _ = zoneTap(.digit1, 80)
+        send(down(.digit2, 90))
+        XCTAssertEqual(fx(down(.f, 91)), [.reject(.unexpectedKey)], "a zone key is held")
+        send(up(.digit2, 92))  // window 2 → zone 2
+        XCTAssertEqual(fx(down(.f, 100)), [.commitBatch, .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(m.stage, .idle)
+        XCTAssertTrue(m.batch.isEmpty)
+        // on the preset screen too (after esc, or a full screen sent back there)
+        pickBatch([.digit1, .digit2, .q])
+        send(down(.digit2, 150)); send(down(.digit3, 160))
+        _ = zoneTap(.digit1, 170)
+        XCTAssertEqual(fx(down(.escape, 180)), [.showPresets(.index(2))])
+        XCTAssertEqual(fx(down(.f, 190)), [.commitBatch, .focusBatchFirst, .endSession(.placed)])
+        // outside a batch `f` is no key of the zone screen
+        enterZones()
+        XCTAssertEqual(fx(down(.f, 200)), [.reject(.unexpectedKey)])
+        // configured
+        var c = ZonepadConfiguration.defaults
+        c.multi.finishKey = .v
+        m = InputMachine(configuration: c)
+        pickBatch([.digit1, .digit2])
+        send(down(.digit2, 250)); send(down(.digit3, 260))
+        _ = zoneTap(.digit1, 270)
+        XCTAssertEqual(fx(down(.f, 280)), [.reject(.unexpectedKey)])
+        XCTAssertEqual(fx(down(.v, 290)), [.commitBatch, .focusBatchFirst, .endSession(.placed)])
+    }
+
+    /// §17.8 (2026-12-03): cancelling the session (the last esc, the timeout) drops every place set — no commit.
+    func testCancelDropsPlaces() {
+        pickBatch([.digit1, .digit2, .q])
         send(down(.digit2, 50)); send(down(.digit3, 60))
         _ = zoneTap(.digit1, 70)
-        XCTAssertEqual(m.batch, [1, 2]); XCTAssertEqual(m.filled, [1])
-        let a = ZoneAddress(monitor: .index(2), preset: .three, zones: [1])
-        XCTAssertEqual(m.returnBatchHead(0, from: a), [.batchState(remaining: [0, 1, 2], filled: []), .showZones(.index(2), .three)])
-        XCTAssertEqual(m.returnBatchHead(0, from: a), [], "already in the batch")
-        XCTAssertEqual(zoneTap(.digit1, 80), [batchPlaced([1]), .batchState(remaining: [1, 2], filled: [1]),
-                                              .showZones(.index(2), .three)], "zone 1 is free again")
-        // the last window ended the session: nothing to return to
-        _ = zoneTap(.digit2, 90)
-        XCTAssertEqual(zoneTap(.q, 100), [batchPlaced([4]), .focusBatchFirst, .endSession(.placed)])
-        XCTAssertEqual(m.returnBatchHead(2, from: ZoneAddress(monitor: .index(2), preset: .three, zones: [4])), [])
-        XCTAssertEqual(m.stage, .idle)
+        send(down(.escape, 80)); send(down(.escape, 90))
+        XCTAssertEqual(fx(down(.escape, 100)), [.endSession(.cancelled)])
+        // the timeout
+        pickBatch([.digit1, .digit2, .q])
+        send(down(.digit2, 150)); send(down(.digit3, 160))
+        _ = zoneTap(.digit1, 170)
+        XCTAssertEqual(fx(.tick(at: 171 + 3000)), [.endSession(.timedOut)])
+        XCTAssertTrue(m.batch.isEmpty)
+    }
+
+    /// §17.8 (2026-12-03): places set on two monitors stay set and move in the same single commit.
+    func testPlacesOnTwoMonitorsCommitOnce() {
+        pickBatch([.digit1, .digit2, .q])
+        send(down(.digit2, 50)); send(down(.digit3, 60))
+        let a = zoneTap(.digit1, 70)
+        XCTAssertEqual(a.first, batchPlaced([1]))
+        send(down(.escape, 80)); send(down(.escape, 90))
+        send(down(.digit1, 100)); send(down(.digit2, 110))
+        XCTAssertEqual(zoneTap(.digit1, 120), [batchPlaced([1], monitor: .index(1), preset: .two),
+                                               .batchState(remaining: [5], filled: [1]), .showZones(.index(1), .two)])
+        XCTAssertEqual(zoneTap(.digit2, 130), [batchPlaced([2], monitor: .index(1), preset: .two),
+                                               .commitBatch, .focusBatchFirst, .endSession(.placed)])
     }
 }

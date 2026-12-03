@@ -142,7 +142,8 @@ extension DemoScene {
     }
 
     /// §11.2 ZP-55 `multi.gif`: prefix → `g` (several windows at once) → labels `1` `2` `3` → `space` → monitor `2` →
-    /// thirds `a` → zones `1` `2` `3`: the deck on the right edge is placed head first, one zone per key.
+    /// thirds `a` → zones `1` `2` `3`: each zone key gives the deck's head its place (nothing moves); after the last
+    /// one the three windows move together (§17.8, 2026-12-03).
     static let multi = DemoScene(
         name: "multi",
         displays: [display("A", x: 0), display("B", x: 1440)],

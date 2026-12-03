@@ -1404,21 +1404,22 @@ final class MultiMappingSessionTests: XCTestCase {
         XCTAssertNil(d0.badge)
         XCTAssertNil(d0.departing)
         XCTAssertEqual(d0.filled, [])
-        // zone 1: the head (window 3) goes there, its card flies to the zone, the next card is the head
+        // zone 1: the head (window 3) gets its place there — §17.8 (2026-12-03) nothing moves and no card flies; the
+        // zone is filled, the next card is the head
         tap(s, .digit1)
-        XCTAssertEqual(w[2].setFrameCalls, [r.expected("2.3.1")])
-        XCTAssertFalse(w[0].touched)
+        XCTAssertTrue(w.allSatisfy { $0.setFrameCalls.isEmpty }, "a place only: no window moves yet")
         guard let d1 = deck(o) else { return XCTFail() }
         XCTAssertEqual(d1.cards.map(\.id), [1, 2, 4])
         XCTAssertEqual(d1.cards.map(\.frame), DeckLayout.layout(count: 3, visible: 5, in: mid.visibleFrame).cards)
-        XCTAssertEqual(d1.departing?.id, 3)
-        XCTAssertEqual(d1.departing?.frame, zoneFrames(mid)[1], "the flight ends on the zone's frame")
-        XCTAssertEqual(d1.departing?.from, g4.cards[0], "…and starts where the head card was")
+        XCTAssertNil(d1.departing, "no card flight")
         XCTAssertEqual(d1.filled, [1])
         XCTAssertFalse(s.isIdle)
         tap(s, .digit2)
-        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.2")], "the next head")
-        tap(s, .q); tap(s, .w)  // §16.24: the bottom zones are q w
+        tap(s, .q)  // §16.24: the bottom zones are q w
+        XCTAssertTrue(w.allSatisfy { $0.setFrameCalls.isEmpty }, "still nothing moves")
+        tap(s, .w)  // the last place: all four windows move now
+        XCTAssertEqual(w[2].setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.2")])
         XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.q")])
         XCTAssertEqual(w[3].setFrameCalls, [r.expected("2.3.w")])
         XCTAssertTrue(s.isIdle)
@@ -1468,9 +1469,10 @@ final class MultiMappingSessionTests: XCTestCase {
         // window 2 is closed (or minimized: off the on-screen list) while the batch waits
         r.ax.windows.removeAll { $0.snapshot.id == 2 }
         tap(s, .digit1)
-        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertTrue(w[0].setFrameCalls.isEmpty, "a place only")
         XCTAssertEqual(deck(o)?.cards.map(\.id), [3], "its card is dropped quietly")
         tap(s, .digit2)
+        XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.1")])
         XCTAssertEqual(w[2].setFrameCalls, [r.expected("2.3.2")], "the next live window takes the zone")
         XCTAssertFalse(w[1].touched)
         XCTAssertTrue(s.isIdle)
@@ -1495,11 +1497,12 @@ final class MultiMappingSessionTests: XCTestCase {
         pick(s, [.digit1, .digit2])
         tap(s, .digit2); tap(s, .digit3)
         tap(s, .digit1)
-        XCTAssertEqual(w[0].exitFullScreenCalls, 1)
-        XCTAssertTrue(w[0].setFrameCalls.isEmpty, "placed only once full screen has ended")
-        XCTAssertEqual(deck(o)?.cards.map(\.id), [2], "the deck does not wait for it")
+        XCTAssertEqual(w[0].exitFullScreenCalls, 0, "a place only: full screen ends when the batch lands")
+        XCTAssertEqual(deck(o)?.cards.map(\.id), [2])
         XCTAssertFalse(s.isIdle)
         tap(s, .digit2)
+        XCTAssertEqual(w[0].exitFullScreenCalls, 1)
+        XCTAssertTrue(w[0].setFrameCalls.isEmpty, "placed only once full screen has ended")
         XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.2")])
         XCTAssertTrue(s.isIdle)
         r.sched.runAll()
@@ -1594,7 +1597,9 @@ final class MultiMappingSessionTests: XCTestCase {
         XCTAssertEqual(r.fb.beeps, 1)
         XCTAssertEqual(deck(o)?.cards.map(\.id), [2, 3], "it left the batch")
         tap(s, .digit2)
+        tap(s, .f)  // §17.8 (2026-12-03): the finish key lands the places set so far
         XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.2")])
+        XCTAssertTrue(w[2].setFrameCalls.isEmpty, "no place: it stays")
         XCTAssertEqual(r.fb.beeps, 1)
     }
 }
@@ -1796,8 +1801,9 @@ final class MissionControlSessionTests: XCTestCase {
         guard case .zones(_, _, _, _, _, _, _, _, let deck?, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
         XCTAssertEqual(deck.cards.map(\.id), [2, 3], "selection order, head first")
         tap(s, .digit1)
-        XCTAssertEqual(b.setFrameCalls, [r.expected("2.3.1")])
+        XCTAssertTrue(b.setFrameCalls.isEmpty, "a place only")
         tap(s, .digit2)
+        XCTAssertEqual(b.setFrameCalls, [r.expected("2.3.1")])
         XCTAssertEqual(c.setFrameCalls, [r.expected("2.3.2")])
         XCTAssertTrue(s.isIdle)
         XCTAssertFalse(a.touched)
@@ -1878,8 +1884,8 @@ final class MissionControlSessionTests: XCTestCase {
         tap(s, .digit2); tap(s, .digit1); tap(s, .space)  // right half, then left half
         tap(s, .digit2); tap(s, .digit3)
         tap(s, .digit1)
-        XCTAssertEqual(rt.setFrameCalls, [r.expected("2.3.1")], "label 2 = the right thumbnail = the right half")
         tap(s, .digit2)
+        XCTAssertEqual(rt.setFrameCalls, [r.expected("2.3.1")], "label 2 = the right thumbnail = the right half")
         XCTAssertEqual(l.setFrameCalls, [r.expected("2.3.2")])
         XCTAssertTrue(s.isIdle)
         XCTAssertEqual(r.fb.beeps, 0)

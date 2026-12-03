@@ -196,6 +196,10 @@ public enum SettingsRegistry {
                      "On the monitor numbers: release the window from the locked mode.") { .text($0.keys.unlock?.name ?? "") },
         SettingEntry("multi", "skip_key", .key(optional: false), .keys, "Multi: skip key",
                      "On the zone screen: drop the deck's top window.") { .text($0.multi.skipKey.name) },
+        SettingEntry("multi", "finish_key", .key(optional: false), .keys, "Multi: finish key",
+                     "On the zone or preset screen: move the windows placed so far, all at once, and end.") {
+            .text($0.multi.finishKey.name)
+        },
         SettingEntry("focus_control", "labels", .text, .keys, "Window labels",
                      "Label keys of the window picker and hints, front to back (1–20 distinct keys).") {
             .text($0.focusControlLabels.map(\.name).joined())

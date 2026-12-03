@@ -248,6 +248,7 @@ public enum L10n {
         "keys.notice": ("알림 답 키", "모니터 번호 화면: 떠 있는 알림 선택"),
         "keys.unlock": ("고정 풀기 키", "모니터 번호 화면: 창을 고정 모드에서 풀기"),
         "multi.skip_key": ("다중: 건너뛰기 키", "구역 화면: 덱 맨 위 창 빼기"),
+        "multi.finish_key": ("다중: 끝내기 키", "구역 · 프리셋 화면: 지금까지 자리 정한 창을 한꺼번에 배치하고 끝내기"),
         "focus_control.labels": ("창 label", "창 선택 화면 · hint 의 label 키 · 앞 → 뒤 순서 (서로 다른 키 1–20개)"),
         "reserved": ("예약 chord", "doctor 가 zonepad chord 와 겹치는지 확인하는 chord"),
         "multi.key": ("다중 매핑 키 (옛 이름)", "옛 파일 호환용 · Keys 탭은 keys.multi 를 쓰고 이 줄 삭제"),

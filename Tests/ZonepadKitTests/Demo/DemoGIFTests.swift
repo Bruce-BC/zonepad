@@ -76,7 +76,7 @@ final class DemoGIFTests: XCTestCase {
         return out
     }
 
-    func testMultiPlacesThreePickedWindowsOneByOne() throws {
+    func testMultiLandsThreePickedWindowsTogether() throws {
         let scene = DemoScene.multi
         let run = DemoRecorder.run(scene)
         XCTAssertEqual(run.beeps, 0)
@@ -91,6 +91,17 @@ final class DemoGIFTests: XCTestCase {
         XCTAssertEqual(decks.first, [DemoScene.editor, DemoScene.browser, DemoScene.terminal], "the deck, head first")
         XCTAssertTrue(decks.contains([DemoScene.terminal]), "one card left before the last zone")
         XCTAssertTrue((9_000...11_000).contains(run.duration))
+        // §17.8 (2026-12-03): zone keys only set places — no window moves before the last one (8 800 ms) — then the
+        // three ghost plates set off together
+        let start = try XCTUnwrap(run.timeline.first?.frames)
+        for snap in run.timeline where snap.at < 8_800 { XCTAssertEqual(snap.frames, start, "nothing moves at \(snap.at)") }
+        XCTAssertEqual(run.extraPlates.count, 2, "one more plate per further window")
+        let departures = ([run.plate] + run.extraPlates).compactMap { p in
+            // the last move of each plate is its ghost travel (the main plate showed the zone preview before)
+            p.events.compactMap { e -> Millis? in if case .move(let m) = e, m.from != nil, m.at >= 8_800 { return m.at }; return nil }.last
+        }
+        XCTAssertEqual(departures.count, 3)
+        XCTAssertEqual(Set(departures).count, 1, "all three start at the same moment")
     }
 
     func testPickerPicksTheTerminalAndPlacesIt() throws {

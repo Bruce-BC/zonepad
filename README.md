@@ -42,11 +42,11 @@
 
 ### Multi-mapping (several windows at once)
 
-- `alt+tab` → `g` → labels `1` `2` `3` → `space` → monitor `2` → thirds `a` → zones `1` `2` `3` — the picked windows wait in a deck on the right edge and go one per zone key (MANUAL §11.2)
+- `alt+tab` → `g` → labels `1` `2` `3` → `space` → monitor `2` → thirds `a` → zones `1` `2` `3` — each zone key gives the next window in the right-edge deck its place; after the last one all picked windows move together (`f` lands the ones placed so far, MANUAL §11.2)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/multi-still.png">
-  <img src="docs/media/multi.gif" width="800" alt="alt+tab, then g opens the window picker; 1, 2 and 3 pick the Editor, the Browser and the Terminal, space ends the picking; monitor 2, thirds, and the zone keys 1, 2, 3 place the three windows side by side one after another from a deck on the right edge.">
+  <img src="docs/media/multi.gif" width="800" alt="alt+tab, then g opens the window picker; 1, 2 and 3 pick the Editor, the Browser and the Terminal, space ends the picking; monitor 2, thirds, and the zone keys 1, 2, 3 give the three windows of the right-edge deck their places, then all three move side by side at the same time.">
 </picture>
 
 ### Window picker

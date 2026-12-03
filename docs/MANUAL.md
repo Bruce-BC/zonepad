@@ -220,17 +220,21 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - `return`: 0개 = 경고음 · 1개 = 일반 단일 배치 · 2개 이상 = 묶음
 - 창 카드 화면 `esc` = 종료 (선택 버림)
 - 묶음 뒤 모니터 번호 → 프리셋 → 구역 화면 · 오른쪽 가장자리에 고른 창 카드 묶음 (맨 위 = 지금 놓을 창 · 밝은 테두리 · 최대 5장 + `+N`)
-- 구역 키 (병합 · `tab` · 화살표 + `return` 포함) = 맨 위 창 배치 · 카드는 구역으로 날아감 · 다음 카드가 맨 위 · 같은 구역 화면 유지
+- 구역 키 (병합 · `tab` · 화살표 + `return` 포함) = 맨 위 창의 자리만 정함 · 창은 아직 안 움직임 · 그 구역 = 어둡게 + 앱 아이콘 · 다음 카드가 맨 위 · 같은 구역 화면 유지
+- 마지막 카드의 자리를 정하면 = 고른 창 전부가 한꺼번에 동시에 움직임 (animation 이 모든 창에서 같이 시작 · `animation = none` 이면 모두 즉시) · 여러 모니터에 나눠 정한 자리도 이때 함께
+- `f` (`[multi] finish_key`) = 구역 · 프리셋 화면에서 지금까지 자리 정한 창만 한꺼번에 배치하고 끝 · 남은 창은 그대로 · 정한 창 0개 = 경고음
+- 취소 (모니터 번호 화면의 마지막 `esc` · 무입력 시간 초과) = 정한 자리 버림 · 아무 창도 안 움직임
 - 이번 묶음에서 채운 구역 = 어둡게 + 앱 아이콘 · 다시 누르면 경고음 · 커서 건너뜀
 - `x` (`[multi] skip_key`) = 맨 위 창 건너뛰기 (그 창은 그대로)
 - 구역이 모자람 = 경고음 + 프리셋 화면 자동 복귀 · 다른 분할 선택 가능
-- `esc` = 프리셋 화면 · 남은 묶음 유지 · 다시 `esc` = 모니터 번호 → 다른 모니터에서 이어서 배치
+- `esc` = 프리셋 화면 · 정한 자리 + 남은 묶음 유지 · 다시 `esc` = 모니터 번호 → 다른 모니터에서 이어서 자리 정함
 - `0` = 맨 위 창이 있는 모니터 (그 번호로 고정)
-- 마지막 창 배치 = 세션 종료 · 처음 고른 창 focus
-- 닫히거나 최소화된 창 = 조용히 빠짐 · 전체 화면 창 = 해제 뒤 배치 (묶음은 기다리지 않음)
+- 한꺼번에 배치 = 세션 종료 · 처음 고른 창 focus
+- 닫히거나 최소화된 창 = 조용히 빠짐 · 전체 화면 창 = 한꺼번에 배치할 때 해제 뒤 배치 (다른 창은 기다리지 않음)
+- 고정 구역 · 전체 화면 앱 모니터 규칙 (20 · 12절) = 한꺼번에 배치할 때 창마다 적용 · 묶음 창끼리는 맞바꾸지 않음 · `refuse` 로 거절된 창만 제자리
 - 묶음 중 즐겨찾기 순환 (`` ` ``) 없음 · 키를 누를 때마다 무입력 시간 다시 시작
-- 와일드카드 빈 모니터 = 아직 놓지 않은 묶음 창 전부 제외
-- 설정: `[multi] enabled = true` · `key = "g"` · `skip_key = "x"` · `allow_same_zone = false` · `visible_cards = 5` (1–8) · 화면 키와 겹치면 설정 오류 (줄 번호)
+- 와일드카드 빈 모니터 = 묶음 창 전부 제외
+- 설정: `[multi] enabled = true` · `key = "g"` · `skip_key = "x"` · `finish_key = "f"` · `allow_same_zone = false` · `visible_cards = 5` (1–8) · 화면 키와 겹치면 설정 오류 (줄 번호)
 - 창 카드 화면 보완: 다시 열 때 카드가 창 자리에서 다시 날아옴 · 미리보기 카드 아이콘 64 pt + 어두운 띠 · 아주 작은 창도 카드 최소 160 × 120 pt
 
 ## 12. 배치 구역 고정
@@ -323,6 +327,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `keys.notice` | keys | b | one key · "" = off | On the monitor numbers: select a pending notice. |
 | `keys.unlock` | keys | (off) | one key · "" = off | On the monitor numbers: release the window from the locked mode. |
 | `multi.skip_key` | keys | x | one key | On the zone screen: drop the deck's top window. |
+| `multi.finish_key` | keys | f | one key | On the zone or preset screen: move the windows placed so far, all at once, and end. |
 | `focus_control.labels` | keys | 12345qwertasdfgzxcvb | text | Label keys of the window picker and hints, front to back (1–20 distinct keys). |
 | `reserved` | keys | ctrl+a, ctrl+space, ctrl+alt+space, cmd+space, alt+space | chords | Chords doctor checks zonepad's own chords against. |
 | `multi.key` | — | g | old name of keys.multi | Read for older files; the Keys tab writes keys.multi and removes this line. |

@@ -17,6 +17,8 @@ struct DemoRun {
     let scene: DemoScene
     let timeline: [DemoSnapshot]
     let plate: DemoPlate
+    /// §17.8 (2026-12-03): the ghost plates of a multi-mapping batch's further windows (they travel beside `plate`).
+    var extraPlates: [DemoPlate] = []
     let configuration: ZonepadConfiguration
     let beeps: Int
     /// The focused window at the start and after every focus change.
@@ -87,6 +89,9 @@ final class DemoPlate: PlatePort {
         pending = nil
         events.append(.hide(at: clock(), fade: fade))
     }
+
+    /// When the running ghost travel ends; nil = none.
+    var travelEnd: Millis? { pending?.end }
 
     /// Ends a travel whose spring is over by `t`; returns its end time.
     func finishTravel(by t: Millis) -> Millis? {
@@ -165,8 +170,13 @@ enum DemoRecorder {
             scheduler.runAll()
         }
         let ghost = GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate)
+        var extraPlates: [DemoPlate] = []  // §17.8: a batch lands every window at once, each on its own plate
         service.mover = AnimationCoordinator(mode: c.animationMode, motion: StillMotion(), immediate: ImmediateMover(),
-                                             ghost: ghost, live: ghost)
+                                             ghost: ghost, live: ghost, makeAnimator: { _ in
+            let extra = DemoPlate(clock: { clock.now })
+            extraPlates.append(extra)
+            return GhostWindowAnimator(durationMs: c.animationDurationMs, plate: extra)
+        })
         var focused = scene.focused
         ax.focused = windows[focused]
         let overlay = FakeOverlay()
@@ -184,7 +194,13 @@ enum DemoRecorder {
             timeline.append(DemoSnapshot(at: t, overlay: shown, frames: windows.compactMapValues(\.frame), focused: focused))
         }
         func settleTravel(by t: Millis) {
-            if let end = plate.finishTravel(by: t) { scheduler.runAll(); snapshot(end) }
+            // each travel ends at its own spring's end (the plate fades from there), not at the next event's time
+            let ends = ([plate] + extraPlates).compactMap { p -> Millis? in
+                guard let end = p.travelEnd, end <= t else { return nil }
+                clock.now = end
+                return p.finishTravel(by: t)
+            }
+            if let end = ends.max() { scheduler.runAll(); snapshot(end) }
         }
         snapshot(0)
         for event in scene.events {
@@ -202,7 +218,9 @@ enum DemoRecorder {
             snapshot(event.at)
         }
         settleTravel(by: scene.duration)
-        return DemoRun(scene: scene, timeline: timeline, plate: plate, configuration: c, beeps: feedback.beeps,
-                       focusHistory: history)
+        var run = DemoRun(scene: scene, timeline: timeline, plate: plate, configuration: c, beeps: feedback.beeps,
+                          focusHistory: history)
+        run.extraPlates = extraPlates
+        return run
     }
 }

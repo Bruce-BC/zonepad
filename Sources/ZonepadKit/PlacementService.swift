@@ -67,6 +67,12 @@ public final class PlacementService {
     static let maxCorrections = 3
     /// Placements whose final frame is on its way (moving, or applied and not yet verified), oldest first.
     private var landings: [Landing] = []
+    /// §17.8 (2026-12-03): true while `placeTogether` places its windows — each placement ends only its own window's
+    /// earlier work (DIRECTIVES §7 ②) instead of every animation, so the group's moves start together.
+    private var grouping = false
+    /// §17.8: the group's windows (their frames before and after the move) do not count as pinned windows while the
+    /// group is placed — a batch never swaps with nor is blocked by its own windows.
+    private var groupExcluded: [PinStore.Pin] = []
     /// §16.21 fix 1: apps whose `AXEnhancedUserInterface` zonepad turned off, and how many landings still need it off
     /// (windows of one app placed together, e.g. a §17.8 batch, share one bypass).
     private var enhancedUIBypass: [Int32: (count: Int, window: WindowPort)] = [:]
@@ -150,7 +156,7 @@ public final class PlacementService {
     /// §16.22 ZP-59: the target monitor is judged first — a monitor showing another window's full-screen app is
     /// popped out of full screen (`exit`) or refused (`refuse`); a window is never sent behind a full-screen app.
     public func place(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
-        mover.settleAll()  // a window still animating has a stale frame (CLI place, incl. --app)
+        settleBefore(window)  // a window still animating has a stale frame (CLI place, incl. --app)
         guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
         endWaits(for: window)  // a newer command for this window: an older full-screen wait never moves it later
         let ordered = orderedDisplays()
@@ -238,7 +244,85 @@ public final class PlacementService {
         var all = pins.pins(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
                             excludingFrame: excludingFrame, isMoving: moving)
         for l in locked where !all.contains(where: { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }) { all.append(l) }
+        if !groupExcluded.isEmpty {
+            all.removeAll { p in groupExcluded.contains { $0.pid == p.pid && PinStore.near($0.frame, p.frame) } }
+        }
         return all
+    }
+
+    /// Every animation ends before a placement reads frames; inside `placeTogether` only `window`'s own.
+    private func settleBefore(_ window: WindowPort?) {
+        if grouping, let window { mover.settle(window) } else { mover.settleAll() }
+    }
+
+    /// §17.8 (2026-12-03) multi-mapping: places every `(address, window)` of a finished batch at once — the moves start
+    /// together (one mover group: with an animation all windows travel side by side, with `none` all jump at once).
+    /// - The OS state is read once before anything moves (DIRECTIVES §7 ①): each window's frame, the pins, and from
+    ///   them what each placement does under `on_occupied` (`block` refuses it with a beep, `swap` swaps, else place).
+    /// - The batch's own windows never count as pinned for each other (no swap with, no block by, a batch window).
+    /// - Each window then goes through the single-placement path (ZP-45 / ZP-59 full screen, ZP-58 landing verify,
+    ///   §23.3 locks), ending only its own earlier work (§7 ②), so no window's verify pulls another one back.
+    /// Returns one outcome per item; a window that is gone is `.noWindow` (no beep: the deck already let it go).
+    @discardableResult
+    public func placeTogether(_ items: [(address: ZoneAddress, window: WindowPort)]) -> [PlacementOutcome] {
+        mover.settleAll()
+        let ordered = orderedDisplays()
+        var excluded: [PinStore.Pin] = []
+        var frames: [Rect?] = []
+        for item in items {
+            let current = item.window.frame
+            frames.append(current)
+            guard let current else { continue }
+            excluded.append(PinStore.Pin(pid: item.window.pid, frame: current))
+            let index = MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered)
+            if let planned = try? PlacementPlanner.target(for: item.address, displays: ordered, currentIndex: index,
+                                                          configuration: configuration).frame {
+                excluded.append(PinStore.Pin(pid: item.window.pid, frame: planned))
+            }
+        }
+        groupExcluded = excluded
+        defer { groupExcluded = [] }
+        let actions = zip(items, frames).map { item, current in
+            current.map { occupiedAction(item.address, window: item.window, current: $0, displays: ordered) }
+        }
+        grouping = true
+        mover.beginGroup()
+        var outcomes: [PlacementOutcome] = []
+        for (item, action) in zip(items, actions) {
+            switch action {
+            case nil: outcomes.append(.noWindow)
+            case .refuse?: feedback.beep(); outcomes.append(.failed("zone locked"))
+            case .swap?: outcomes.append(swap(item.address, window: item.window))
+            case .place?: outcomes.append(place(item.address, window: item.window))
+            }
+        }
+        grouping = false
+        mover.endGroup()
+        return outcomes
+    }
+
+    private enum GroupAction { case place, swap, refuse }
+
+    /// What `on_occupied` does to one window of a group: the pins its zones hit (the group's own left out).
+    private func occupiedAction(_ address: ZoneAddress, window: WindowPort, current: Rect,
+                                displays: [DisplayInfo]) -> GroupAction {
+        guard pins.isEnabled(configuration) else { return .place }
+        let index = MonitorOrdering.index(containing: (current.midX, current.midY), in: displays)
+        var zoneFrames: [Int: Rect] = [:]
+        for zone in address.zones {
+            let single = ZoneAddress(monitor: address.monitor, preset: address.preset, zones: [zone])
+            zoneFrames[zone] = try? PlacementPlanner.target(for: single, displays: displays, currentIndex: index,
+                                                            configuration: configuration).frame
+        }
+        let plan = OccupiedPlacement.plan(policy: pins.occupiedPolicy(configuration), zones: address.zones,
+                                          zoneFrames: zoneFrames,
+                                          pinned: pins(excludingPid: window.pid, excludingFrame: current).map(\.frame),
+                                          previous: current)
+        switch plan.action {
+        case .refuse: return .refuse
+        case .swap: return .swap
+        default: return .place
+        }
     }
 
     /// `swap`: places `window` at `address` and sends the window pinned there to the moving window's previous frame.
@@ -256,7 +340,7 @@ public final class PlacementService {
     /// - Both pin records follow: the moving window's at its zone (`place`), the other's at the frame it lands on.
     @discardableResult
     public func swap(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
-        mover.settleAll()
+        settleBefore(window)
         guard let window, window.frame != nil else { feedback.beep(); return .noWindow }
         endWaits(for: window)
         stopLandings(window)

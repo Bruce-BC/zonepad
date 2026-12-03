@@ -218,8 +218,12 @@ public enum InputEffect: Equatable, Sendable {
     case beginBatch([WindowRef])
     /// §17.8: the batch still to place (head first) and the zones of the shown zone screen this batch filled.
     case batchState(remaining: [WindowRef], filled: Set<Int>)
-    /// §17.8: place the batch's head (the first of the last `.beginBatch` / `.batchState`) at the address.
-    case placeBatchHead(ZoneAddress)
+    /// §17.8 (2026-12-03): the batch's head (the first of the last `.beginBatch` / `.batchState`) gets its place at the
+    /// address — nothing moves yet; every window with a place moves together at `.commitBatch`.
+    case assignBatchHead(ZoneAddress)
+    /// §17.8 (2026-12-03): the batch is over (the last place set, the finish key, the skip key emptied the deck):
+    /// every window with a place moves to it at once, all moves starting together.
+    case commitBatch
     /// §17.8: the batch is done: focus its first selected window.
     case focusBatchFirst
     /// §16.17: the preset card asking which slot to edit, on `MonitorChoice`.
@@ -276,8 +280,8 @@ public struct InputMachine: Sendable {
     public private(set) var batch: [WindowRef] = []
     /// §17.8: zones this batch filled, per zone screen (monitor choice + preset).
     private var filledByScreen: [ZoneScreen: Set<Int>] = [:]
-    /// §17.8: windows of the running batch placed so far.
-    private var batchPlaced = 0
+    /// §17.8: windows of the running batch that got a place so far (they move together at the end).
+    private var batchAssigned = 0
     /// §16.17 / §16.18: the open editor's state; nil outside its stage.
     private var splitEditor: SplitEditor?
     private var orderEditor: MonitorOrderEditor?
@@ -502,6 +506,8 @@ public struct InputMachine: Sendable {
             if key == .tab || confirm {
                 return presetAdvance(monitor, backwards: key == .tab && backwards, at: t, context: context)
             }
+            // §17.8 (2026-12-03): the finish key here too (the zone screen sends a full deck back to this screen)
+            if !batch.isEmpty, key == configuration.multi.finishKey { return finishEarly() }
             if let dir = SpatialCursor.direction(of: key) { return presetCursorArrow(dir, monitor: monitor, at: t, context: context) }
             if keys.isSplitEditor(key) {  // §16.17: which slot first
                 guard batch.isEmpty else { return [.reject(.unexpectedKey)] }
@@ -513,6 +519,11 @@ public struct InputMachine: Sendable {
             return enterZones(monitor, preset, at: t)
         case .choosingZones(let monitor, let preset):
             // §17.8: the skip key drops the deck's head (it stays where it is)
+            // §17.8 (2026-12-03): the finish key moves the windows placed so far and ends (the rest stay where they are)
+            if !batch.isEmpty, key == configuration.multi.finishKey {
+                guard gesture.held.isEmpty else { return [.reject(.unexpectedKey)] }
+                return finishEarly()
+            }
             if !batch.isEmpty, key == configuration.multi.skipKey {
                 guard gesture.held.isEmpty else { return [.reject(.unexpectedKey)] }
                 batch.removeFirst()
@@ -996,11 +1007,11 @@ public struct InputMachine: Sendable {
             return [.reject(.zoneFilled(hit)), .showZones(address.monitor, address.preset)]
         }
         batch.removeFirst()
-        batchPlaced += 1
+        batchAssigned += 1
         let now = done.union(address.zones)
         filledByScreen[screen] = now
-        if batch.isEmpty { return [.placeBatchHead(address)] + finishBatch() }
-        let effects: [InputEffect] = [.placeBatchHead(address), .batchState(remaining: batch, filled: now)]
+        if batch.isEmpty { return [.assignBatchHead(address)] + finishBatch() }
+        let effects: [InputEffect] = [.assignBatchHead(address), .batchState(remaining: batch, filled: now)]
         if let grid = configuration.presets[address.preset],
            freeZones(grid, locked: context.locked, filled: now.union(context.batchCovered)).isEmpty {
             enter(.choosingPreset(address.monitor), at: t)
@@ -1026,26 +1037,17 @@ public struct InputMachine: Sendable {
         return effects
     }
 
-    /// §16.22 해석 B: the effect side refused the head placed at `address` (its monitor turned full screen after the
-    /// context was read): it is the head again and its zones are free again; the zone screen is shown again when no
-    /// zone key is held. Nothing once the batch is over (the last window ended the session).
-    public mutating func returnBatchHead(_ ref: WindowRef, from address: ZoneAddress) -> [InputEffect] {
-        guard !batch.isEmpty, stage != .idle, !batch.contains(ref) else { return [] }
-        batch.insert(ref, at: 0)
-        batchPlaced -= 1
-        // without `allow_same_zone` no other window of the batch filled these zones on this screen
-        filledByScreen[ZoneScreen(monitor: address.monitor, preset: address.preset)]?.subtract(address.zones)
-        var effects: [InputEffect] = [.batchState(remaining: batch, filled: filled)]
-        if case .choosingZones(let monitor, let preset) = stage, gesture.held.isEmpty, gesture.decision == nil {
-            zoneCursor = nil
-            effects.append(.showZones(monitor, preset))
-        }
-        return effects
+    /// The batch ran out: the windows with a place move together and its first window gets the focus; nothing
+    /// placed = just the end.
+    private mutating func finishBatch() -> [InputEffect] {
+        batchAssigned > 0 ? [.commitBatch, .focusBatchFirst] + end(.placed) : end(.cancelled)
     }
 
-    /// The batch ran out: focus its first window when something was placed, else just end.
-    private mutating func finishBatch() -> [InputEffect] {
-        batchPlaced > 0 ? [.focusBatchFirst] + end(.placed) : end(.cancelled)
+    /// §17.8 (2026-12-03): the finish key — the windows placed so far move together and the session ends; the deck's
+    /// rest stays where it is. Nothing placed yet: a beep (esc or the timeout end a batch without moving anything).
+    private mutating func finishEarly() -> [InputEffect] {
+        guard batchAssigned > 0 else { return [.reject(.nothingSelected)] }
+        return finishBatch()
     }
 
     /// Zones of the shown screen a batch window may not take — filled on this screen earlier in this batch, or
@@ -1062,7 +1064,7 @@ public struct InputMachine: Sendable {
     private mutating func clearBatch() {
         batch = []
         filledByScreen = [:]
-        batchPlaced = 0
+        batchAssigned = 0
     }
 
     // MARK: - zone gesture (§5.4)

@@ -192,8 +192,9 @@ public final class SessionController {
     private var batchTargetRef: WindowRef?
     /// App icon of the window placed in each zone, per zone screen (`"<monitor>|<preset>"`).
     private var batchIcons: [String: [Int: CGImage]] = [:]
-    /// Frames the batch placed windows at: their pins do not lock zones for the next heads (they are `filled`).
-    private var batchPlacedFrames: [(frame: Rect, ref: WindowRef)] = []
+    /// §17.8 (2026-12-03): the places the batch set so far, in order — nothing moved yet; `.commitBatch` moves them
+    /// all together. `frame` = the planned frame (zones it covers are filled on every split of that monitor).
+    private var batchAssigned: [(ref: WindowRef, address: ZoneAddress, frame: Rect)] = []
     /// The card of the window just placed, flying to its zone on screen `screen`; nil once another screen is shown.
     private var departing: (card: PickerCardView, screen: String)?
 
@@ -296,7 +297,6 @@ public final class SessionController {
         batchConfiguration = configuration
         var rejected: Set<Int>?
         var dropRest = false  // the session was abandoned mid-batch: later effects must not show anything again
-        var refusedHead: (ref: WindowRef, address: ZoneAddress)?  // §16.22: goes back to the deck after this batch
         for effect in effects {
             if dropRest { break }
             switch effect {
@@ -410,8 +410,10 @@ public final class SessionController {
                 retargetBatchHead(configuration)
                 pruneBatch(session: serial)
                 if !inSession { dropRest = true }  // every remaining window was gone: the session ended inside
-            case .placeBatchHead(let address):
-                if let ref = placeBatchHead(address, configuration: configuration) { refusedHead = (ref, address) }
+            case .assignBatchHead(let address):
+                assignBatchHead(address, configuration: configuration)
+            case .commitBatch:
+                commitBatch(configuration: configuration)
             case .focusBatchFirst:
                 if let ref = batchFirst, let window = batchPorts[ref] { service.focus(window: window) }
             case .pickWindow(let index):
@@ -486,13 +488,6 @@ public final class SessionController {
             pendingCapture = false
             captureTarget(configuration)
         }
-        // §16.22 해석 B: the service refused a head the machine had let through (the monitor turned full screen after
-        // the context was read): the machine puts it back on top of the deck, after this batch of effects
-        if let refusedHead, !dropRest {
-            performOnInputThread { [weak self] in
-                self?.returnBatchHead(refusedHead.ref, address: refusedHead.address, session: serial)
-            }
-        }
         // the red mark lands on the scene shown after the reject (the machine re-emits `.showZones`)
         if let rejected, case .zones(let d, let g, let f, let lit, let pending, _, let locked, let caption, let deck, let mark) = scene {
             show(.zones(display: d, grid: g, frames: f, lit: lit, pending: pending, rejected: rejected,
@@ -530,10 +525,11 @@ public final class SessionController {
     func refreshWildcard(_ configuration: ZonepadConfiguration, displays: [DisplayInfo], pid: Int32?, frame: Rect?,
                                  current: Int?) {
         refreshDisplayContext(displays)
-        // §17.8: every window still in the batch is left out of the empty-monitor test, not only the head
+        // §17.8: every window of the batch is left out of the empty-monitor test, not only the head (a window with a
+        // place has not moved yet, but it will leave)
         let wildcard = inSession && configuration.wildcardEnabled
             ? service.emptyMonitorIndex(pid: pid, frame: frame, displays: displays, currentIndex: current,
-                                        excluding: batchRemaining.compactMap { batchWindows[$0] }) : nil
+                                        excluding: batchWindows.values.map { $0 }) : nil
         wildcardMonitor = wildcard
         context.update { $0.wildcardMonitor = wildcard }
         refreshFullScreenMonitors(configuration, displays: displays, pid: pid, frame: frame)
@@ -873,16 +869,6 @@ public final class SessionController {
     }
 
     /// Input thread: drops closed batch windows from the machine's batch of session `serial`.
-    /// Input thread: the head `ref` the service refused at `address` goes back on top of session `serial`'s batch.
-    private func returnBatchHead(_ ref: WindowRef, address: ZoneAddress, session serial: Int) {
-        guard serial == sessionSerial else { return }
-        let effects = machine.returnBatchHead(ref, from: address)
-        guard !effects.isEmpty else { return }
-        let config = machine.configuration
-        let at = clock()
-        schedule { [weak self] in self?.run(effects, configuration: config, session: serial, at: at) }
-    }
-
     private func dropFromBatch(_ refs: Set<WindowRef>, session serial: Int) {
         guard serial == sessionSerial else { return }
         let effects = machine.dropFromBatch(refs)
@@ -892,49 +878,41 @@ public final class SessionController {
         schedule { [weak self] in self?.run(effects, configuration: config, session: serial, at: at) }
     }
 
-    /// Places the head at `address`: immediately (the head's card flies to the zone instead of a ghost), except the
-    /// last window, which ends the session and moves like a single placement. A native full-screen head leaves full
-    /// screen and is placed later (§16.15); the deck does not wait. A head whose window went away is skipped quietly.
-    /// Returns the head when the service refused it (§16.22 `refuse`): it goes back to the deck.
-    private func placeBatchHead(_ address: ZoneAddress, configuration: ZonepadConfiguration) -> WindowRef? {
-        guard let ref = batchRemaining.first else { return nil }
-        let last = batchRemaining.count == 1
-        let visualFrom = plateTarget == nil ? nil : plate?.plateFrame
+    /// §17.8 (2026-12-03): the head gets its place at `address` — the window does not move (no card flight either);
+    /// the zone shows as filled with the window's icon and the next card comes up. A head whose window went away, or
+    /// whose zone a pin took since the screen was drawn (`block`), beeps and gets no place.
+    private func assignBatchHead(_ address: ZoneAddress, configuration: ZonepadConfiguration) {
+        guard let ref = batchRemaining.first else { return }
         hidePlate(configuration)
-        // review fix 1 (minor): the machine already dropped the head; beep so the user notices it left the batch
-        // (`.noWindow` / `.failed` below beep inside the service; a fresh lock beeps here)
-        guard let window = batchPorts[ref], window.frame != nil else { feedback.beep(); return nil }
-        // §16.23: the same rule as a single placement; a window this batch placed is never swapped (not in `pins`)
-        let occupied = occupiedPlan(address, configuration: configuration, fresh: true)
-        if occupied.plan.action == .refuse { feedback.beep(); return nil }
-        let ordered = service.orderedDisplays()
-        let planned = try? PlacementPlanner.target(for: address, displays: ordered,
-                                                   currentIndex: service.currentMonitorIndex(of: window),
-                                                   configuration: configuration).frame
-        let headCard = display(for: address.monitor).flatMap {
-            DeckLayout.layout(count: batchRemaining.count, visible: configuration.multi.visibleCards, in: $0.visibleFrame).cards.first
+        guard let window = batchPorts[ref], window.frame != nil else { feedback.beep(); return }
+        if occupiedPlan(address, configuration: configuration, fresh: true).plan.action == .refuse { feedback.beep(); return }
+        guard let planned = try? PlacementPlanner.target(for: address, displays: service.orderedDisplays(),
+                                                         currentIndex: service.currentMonitorIndex(of: window),
+                                                         configuration: configuration).frame else {
+            feedback.beep(); return
         }
-        if last { service.plateReservedBySession = false }  // the session ends: the last move may travel (§5.10)
-        let outcome = occupied.swapWith != nil
-            ? service.swap(address, window: window, visualFrom: last ? visualFrom : nil)
-            : service.place(address, window: window, visualFrom: last ? visualFrom : nil)
-        switch outcome {
-        case .placed(let r), .movedOnly(let r): batchPlacedFrames.append((r, ref))
-        case .exitingFullScreen, .exitingTargetFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
-        case .refusedTargetFullScreen: return ref  // the service beeped and bounced it
-        case .noWindow, .failed: return nil
-        }
+        batchAssigned.append((ref, address, planned))
+        lockCache = [:]  // the planned frame fills zones on the other splits of that monitor
         let screen = Self.screenKey(address.monitor, address.preset)
         if let icon = batchViews[ref]?.icon {
             for zone in address.zones { batchIcons[screen, default: [:]][zone] = icon }
         }
-        if let zone = planned, let base = batchViews[ref] {
-            departing = (PickerCardView(id: base.id, frame: zone, from: headCard ?? zone, label: nil, title: base.title,
-                                        icon: base.icon, preview: base.preview, alpha: 0, solid: true), screen)
+    }
+
+    /// §17.8 (2026-12-03): the batch is over — every window with a place moves there now, all moves starting together
+    /// (`placeTogether`: one read of the OS state, then each window through the single-placement rules). A window
+    /// that closed meanwhile is left out quietly.
+    private func commitBatch(configuration: ZonepadConfiguration) {
+        hidePlate(configuration)
+        service.plateReservedBySession = false  // the session ends: the moves may animate (§5.10)
+        let items = batchAssigned.compactMap { a -> (address: ZoneAddress, window: WindowPort)? in
+            guard let window = batchPorts[a.ref], window.frame != nil else { return nil }
+            return (a.address, window)
         }
+        guard !items.isEmpty else { return }
+        service.placeTogether(items)
         refreshRecentPresets()
         refreshFavorites(configuration)
-        return nil
     }
 
     /// The right-edge deck for the zone screen of `preset` on `display` (§17.8); nil outside a batch.
@@ -975,7 +953,7 @@ public final class SessionController {
         batchFilled = []
         batchTargetRef = nil
         batchIcons = [:]
-        batchPlacedFrames = []
+        batchAssigned = []
         departing = nil
         context.update { $0.batchCovered = [] }
     }
@@ -1107,20 +1085,18 @@ public final class SessionController {
     /// machine unless `allow_same_zone` (the machine ignores `batchCovered` then, as it ignores `filled`).
     private func zoneLocks(display: DisplayInfo, preset: PresetKey, frames: [Int: Rect],
                            configuration: ZonepadConfiguration, fresh: Bool) -> ZoneLocks {
-        guard service.pins.isEnabled(configuration) else { return ZoneLocks() }
         let key = "\(display.id)|\(preset.rawValue)"
         if !fresh, let cached = lockCache[key] { return cached }
-        var pins = service.pins(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
-        var placed: [(frame: Rect, ref: WindowRef)] = []
-        if !batchPlacedFrames.isEmpty {
-            pins.removeAll { p in
-                guard let hit = batchPlacedFrames.first(where: { PinStore.near($0.frame, p.frame) }) else { return false }
-                placed.append((p.frame, hit.ref))
-                return true
-            }
+        var locks = ZoneLocks()
+        if service.pins.isEnabled(configuration) {
+            var pins = service.pins(excludingPid: target?.pid, excludingFrame: geometry()?.frame)
+            // §17.8 (2026-12-03): a window with a place has not moved yet; its pin where it still is will leave
+            let leaving = batchAssigned.compactMap { a in batchPorts[a.ref].flatMap { w in w.frame.map { (w.pid, $0) } } }
+            pins.removeAll { p in leaving.contains { $0.0 == p.pid && PinStore.near($0.1, p.frame) } }
+            locks = ZoneLocks(locked: ZoneLocking.locked(zoneFrames: frames, pinned: pins.map(\.frame)), pins: pins)
         }
-        var locks = ZoneLocks(locked: ZoneLocking.locked(zoneFrames: frames, pinned: pins.map(\.frame)), pins: pins)
-        for entry in placed {
+        // the places set so far fill the zones their planned frames cover (pinning on or off)
+        for entry in batchAssigned {
             let zones = ZoneLocking.locked(zoneFrames: frames, pinned: [entry.frame])
             locks.covered.formUnion(zones)
             if let icon = batchViews[entry.ref]?.icon {

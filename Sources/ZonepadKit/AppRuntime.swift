@@ -75,6 +75,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var overlay: OverlayController!
     /// The preview / ghost plate; outlives window-mover rebuilds (main thread).
     private let plate = PlateController()
+    /// §17.8 (2026-12-03): one more ghost plate for each further window of a multi-mapping batch that moves together.
+    private var extraPlates: [PlateController] = []
     private var session: SessionController!
     private var tap: EventTapController!
     private var listener: SocketListener?
@@ -232,6 +234,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.overlay.screensChanged()
             self?.overlay.prepare()
             self?.plate.screensChanged()
+            self?.extraPlates.forEach { $0.screensChanged() }
             self?.session.refreshDisplayCount()
             self?.service.modes.displaysChanged()  // §23.3: a detached monitor's locks go, the others move along
             self?.appLog.info([("event", "monitors-changed"), ("count", String(NSScreen.screens.count))])
@@ -492,6 +495,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         service?.mover.settleAll()  // a placement in flight still lands (`zonepad quit` / menu Quit mid-animation)
         service?.endLandings()  // §16.21: no correction after quit; enhanced UI turned back on where zonepad turned it off
         plate.hidePlate(fade: 0)
+        extraPlates.forEach { $0.hidePlate(fade: 0) }
         tap?.stop()
         tap?.setMouseListening(false)
         if displayCallbackRegistered {
@@ -566,7 +570,15 @@ final class AppController: NSObject, NSApplicationDelegate {
                                              immediate: ImmediateMover(),
                                              ghost: GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate),
                                              live: LiveWindowAnimator(durationMs: c.animationDurationMs),
-                                             bounce: LiveWindowAnimator(durationMs: RefusalBounce.legSpringMs))
+                                             bounce: LiveWindowAnimator(durationMs: RefusalBounce.legSpringMs),
+                                             makeAnimator: { [weak self] mode in
+            // §17.8: a batch's second, third … window travel beside the first (each its own ghost plate / frame clock)
+            guard mode == .ghost, let self else { return LiveWindowAnimator(durationMs: c.animationDurationMs) }
+            if self.extraPlates.count > 16 { self.extraPlates.removeFirst() }
+            let plate = PlateController()
+            self.extraPlates.append(plate)
+            return GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate)
+        })
     }
 
     /// Main thread.

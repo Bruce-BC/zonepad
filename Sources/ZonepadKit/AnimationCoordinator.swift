@@ -34,8 +34,21 @@ public final class AnimationCoordinator: WindowMover {
     private let live: Animator
     /// §16.22 해석 B: drives the refused window's push and return (two legs); nil = no bounce.
     private let bouncer: Animator?
-    private var running: Run?
+    /// §17.8 (2026-12-03): builds one more animator of a mode for a group's second, third … window (one animator
+    /// drives one window); nil = those windows move at once.
+    private let makeAnimator: ((AnimationMode) -> Animator)?
+    /// Animators built for groups, reused by the next group (index = the window's place in the group − 1).
+    private var extras: [Animator] = []
+    /// Moves in flight: one outside a group, one per moving window after a group started.
+    private var runs: [Run] = []
+    /// §17.8: moves collected between `beginGroup` and `endGroup`; nil = no group open.
+    private var pending: [Pending]?
     private var bouncing: Bounce?
+
+    private struct Pending {
+        let window: WindowPort
+        let start: Rect, visual: Rect, target: Rect, from: Rect
+    }
 
     private final class Run {
         let animator: Animator
@@ -56,13 +69,46 @@ public final class AnimationCoordinator: WindowMover {
     }
 
     public init(mode: AnimationMode, motion: MotionSettings, immediate: WindowMover, ghost: Animator, live: Animator,
-                bounce: Animator? = nil) {
+                bounce: Animator? = nil, makeAnimator: ((AnimationMode) -> Animator)? = nil) {
         self.mode = mode; self.motion = motion; self.immediate = immediate; self.ghost = ghost; self.live = live
         self.bouncer = bounce
+        self.makeAnimator = makeAnimator
+    }
+
+    /// §17.8 (2026-12-03): moves until `endGroup` start together there. Every running animation settles first.
+    public func beginGroup() {
+        settleAll()
+        pending = []
+    }
+
+    /// Starts every move collected since `beginGroup` in this same main-thread turn, each window with its own
+    /// animator (the first with the mode's own, the others with built ones).
+    public func endGroup() {
+        guard let group = pending else { return }
+        pending = nil
+        let primary: Animator? = switch mode {
+        case .none: nil
+        case .ghost: ghost
+        case .live: live
+        }
+        for (i, p) in group.enumerated() {
+            guard let animator = i == 0 ? primary : extra(i - 1) else {
+                immediate.move(p.window, to: p.target, from: p.from)
+                continue
+            }
+            start(animator, window: p.window, from: p.start, visual: p.visual, target: p.target, realFrom: p.from)
+        }
+    }
+
+    private func extra(_ index: Int) -> Animator? {
+        guard let makeAnimator else { return nil }
+        while extras.count <= index { extras.append(makeAnimator(mode)) }
+        return extras[index]
     }
 
     public func move(_ window: WindowPort, to target: Rect, from: Rect?, visualFrom: Rect?) {
-        settleAll()
+        // DIRECTIVES §7 ②: in a group only this window's own earlier work ends; the group's other windows move on
+        if pending == nil { settleAll() } else { settle(window) }
         let animator: Animator?
         switch mode {
         case .none: animator = nil
@@ -77,22 +123,36 @@ public final class AnimationCoordinator: WindowMover {
         let visual = window.isResizable ? target : Rect(x: target.x, y: target.y, width: from.width, height: from.height)
         let start = (mode == .ghost ? visualFrom : nil) ?? from
         guard !Self.nearlyEqual(visual, start) else { immediate.move(window, to: target, from: from); return }
+        if pending != nil {
+            pending?.append(Pending(window: window, start: start, visual: visual, target: target, from: from))
+            return
+        }
+        self.start(animator, window: window, from: start, visual: visual, target: target, realFrom: from)
+    }
+
+    private func start(_ animator: Animator, window: WindowPort, from start: Rect, visual: Rect, target: Rect, realFrom: Rect) {
         let immediate = self.immediate
-        let run = Run(animator: animator, window: window) { immediate.move(window, to: target, from: from) }
-        running = run
+        let run = Run(animator: animator, window: window) { immediate.move(window, to: target, from: realFrom) }
+        runs.append(run)
         animator.animate(window: window, from: start, to: visual) { [weak self, weak run] in
             guard let run else { return }
             self?.complete(run)
         }
     }
 
-    public var isMoving: Bool { running != nil || bouncing != nil }
+    public var isMoving: Bool { !runs.isEmpty || !(pending ?? []).isEmpty || bouncing != nil }
 
     public func settleAll() {
         settleBounce()
-        guard let run = running else { return }
-        run.animator.finishNow()
-        complete(run)  // guarantees the final frame even if the animator did not call back
+        // a group still collecting: its moves land at once (nothing animates any more)
+        if let group = pending {
+            pending = []
+            for p in group { immediate.move(p.window, to: p.target, from: p.from) }
+        }
+        for run in runs {
+            run.animator.finishNow()
+            complete(run)  // guarantees the final frame even if the animator did not call back
+        }
     }
 
     /// §16.22 해석 B: `home` → `pushed` → `home` with the bounce animator; the window ends exactly at `home`'s origin.
@@ -115,9 +175,15 @@ public final class AnimationCoordinator: WindowMover {
     /// Settles only an animation (move or bounce) of `window`; another window's keeps running.
     public func settle(_ window: WindowPort) {
         if let b = bouncing, b.window.isSameWindow(as: window) { settleBounce() }
-        guard let run = running, run.window.isSameWindow(as: window) else { return }
-        run.animator.finishNow()
-        complete(run)
+        if let group = pending, let i = group.firstIndex(where: { $0.window.isSameWindow(as: window) }) {
+            let p = group[i]
+            pending?.remove(at: i)
+            immediate.move(p.window, to: p.target, from: p.from)
+        }
+        for run in runs where run.window.isSameWindow(as: window) {
+            run.animator.finishNow()
+            complete(run)
+        }
     }
 
     private func settleBounce() {
@@ -140,7 +206,7 @@ public final class AnimationCoordinator: WindowMover {
     }
 
     private func complete(_ run: Run) {
-        if running === run { running = nil }
+        runs.removeAll { $0 === run }
         guard let finish = run.finish else { return }
         run.finish = nil
         finish()

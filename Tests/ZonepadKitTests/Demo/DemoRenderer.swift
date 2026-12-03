@@ -68,7 +68,9 @@ enum DemoRenderer {
             let frame = snap?.frames[w.id] ?? w.frame
             drawWindow(title: w.title, kind: w.id, frame: canvas.rect(frame), active: w.id == focused, ctx: ctx)
         }
-        if let plate = run.plate.state(at: t) { drawPlate(plate.frame, opacity: plate.opacity, canvas: canvas, ctx: ctx) }
+        for p in [run.plate] + run.extraPlates {  // §17.8: a batch's windows travel side by side
+            if let plate = p.state(at: t) { drawPlate(plate.frame, opacity: plate.opacity, canvas: canvas, ctx: ctx) }
+        }
         if let overlay = snap?.overlay {
             for d in scene.displays { drawOverlay(overlay, on: d, configuration: run.configuration, canvas: canvas, ctx: ctx) }
         }

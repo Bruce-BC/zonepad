@@ -64,6 +64,7 @@ final class SettingsModelTests: XCTestCase {
         "keys.notice": [(.n, [])],
         "keys.unlock": [(.u, [])],
         "multi.skip_key": [(.v, [])],
+        "multi.finish_key": [(.b, [])],
     ]
     /// Typed values for the text fields.
     static let typed: [String: String] = [
