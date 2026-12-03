@@ -123,7 +123,7 @@ final class SettingsModelTests: XCTestCase {
         let m = makeModel()
         focus(m, .field("keys.multi"))
         m.handle(.space)
-        m.handle(.a)  // session focus west
+        m.handle(.f)  // window hints
         XCTAssertEqual(m.fieldErrors[.field("keys.multi")]?.code, .ze403)
         XCTAssertTrue(m.message?.contains("ZE403") == true, m.message ?? "")
         XCTAssertFalse(FileManager.default.fileExists(atPath: config.path), "invalid result → nothing written")

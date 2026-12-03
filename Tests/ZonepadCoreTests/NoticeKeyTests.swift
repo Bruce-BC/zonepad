@@ -72,10 +72,9 @@ final class NoticeKeyConfigTests: XCTestCase {
         XCTAssertNoThrow(try ConfigurationLoader.parse(""))
     }
 
-    func testNoticeKeyClashesAreConfigErrors() {
+    func testNoticeKeyClashesAreConfigErrors() throws {
         for (text, clash) in [("[keys]\nnotice = \"g\"\n", "multi-mapping"),
                               ("[keys]\nnotice = \"f\"\n", "window hints"),
-                              ("[keys]\nnotice = \"a\"\n", "focus west"),
                               ("[keys]\nnotice = \"1\"\n", "monitor numbers"),
                               ("[keys]\nnotice = \"b\"\norder = \"b\"\n", "the order editor")] {
             do {
@@ -87,6 +86,11 @@ final class NoticeKeyConfigTests: XCTestCase {
                 XCTAssertEqual(error.line, 2, text)
             }
         }
+        // a session alias steps aside for the written key (§20.3, Task 11d fix round 1): a warning, not an error
+        let (c, w) = try ConfigurationLoader.parse("[keys]\nnotice = \"a\"\n")
+        XCTAssertEqual(c.keys.notice, .a)
+        XCTAssertEqual(c.keys.offAliases, [.west])
+        XCTAssertTrue(w.contains { $0.hasPrefix("keys.session_focus:") && $0.contains("'a'") }, w.description)
         // an unknown key name
         XCTAssertThrowsError(try ConfigurationLoader.parse("[keys]\nnotice = \"bee\"\n"))
         // existing configs that put another monitor-screen action on n keep loading (n is not taken by default)

@@ -111,6 +111,20 @@ extension InputMachineTests {
         }
     }
 
+    /// §20.3 (Task 11d review M1): with `prefix = "alt+a"` the `a` on the monitor numbers repeats the prefix (nothing),
+    /// never focus west; `h` still focuses west.
+    func testPrefixLetterOnAnAliasStaysThePrefix() throws {
+        let c = try ConfigurationLoader.parse("prefix = \"alt+a\"\n").0
+        m = InputMachine(configuration: c)
+        send(down(.a, 0, .option)); send(up(.a, 1)); send(.modifiers([], at: 2))
+        XCTAssertEqual(m.stage, .observing)
+        XCTAssertEqual(fx(down(.a, 10)), [], "the prefix key again: no focus")
+        send(up(.a, 11))
+        XCTAssertEqual(fx(down(.a, 20, .option)), [], "with alt too")
+        send(up(.a, 21))
+        XCTAssertEqual(fx(down(.h, 30)), [.focus(.west)])
+    }
+
     /// §20.3: `a s w d` stay as in-session aliases (left-hand path).
     func testAliasSessionFocusASWD() {
         openNumbers()

@@ -51,6 +51,9 @@ public struct KeyMap: Equatable, Sendable {
     /// `mode_cycle` (§23.1 ZP-80): the idle chord that cycles every monitor normal → magnet → locked (+ a short HUD).
     /// Default none; a global chord like the prefix (ctrl, alt or cmd), never equal to another zonepad chord.
     public var modeCycle: KeyChord?
+    /// §20.3 (Task 11d review I1): the directions whose alias (`a s w d`) is off — it stepped aside for a key the user
+    /// wrote on the monitor numbers (the written key wins; a warning says so). Set by the parser only.
+    public var offAliases: Set<Direction> = []
 
     public init(confirm: PhysicalKey = .space, multi: PhysicalKey = .g, order: PhysicalKey = .r,
                 splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.h, .j, .k, .l], notice: PhysicalKey? = .b,
@@ -80,7 +83,7 @@ public struct KeyMap: Equatable, Sendable {
     public func sessionDirection(for key: PhysicalKey) -> Direction? {
         let directions = Direction.allCases
         if let j = sessionFocus.firstIndex(of: key), j < directions.count { return directions[j] }
-        if let j = Self.sessionFocusAliases.firstIndex(of: key) { return directions[j] }
+        if let j = Self.sessionFocusAliases.firstIndex(of: key), !offAliases.contains(directions[j]) { return directions[j] }
         return nil
     }
 }
@@ -798,6 +801,20 @@ public struct ConfigurationLoader {
                                   code: .ze403)
             }
         }
+        // §20.3 (Task 11d review I1 · M1): the fixed aliases a s w d came after configs that wrote those keys on the
+        // monitor numbers (session_focus in other directions, multi, order, notice, unlock, confirm, the prefix key) —
+        // an alias another binding there has steps aside: only that direction's alias goes off, with a warning; the
+        // written key wins (a prefix letter repeats the prefix), never an error
+        for (j, d) in Direction.allCases.enumerated() {
+            let alias = KeyMap.sessionFocusAliases[j]
+            var without = c
+            without.keys.offAliases.insert(d)
+            let monitor = ScreenKeys.all(without, multiSource: KeySource(name: "keys.multi", table: "keys", key: "multi"))[0]
+            guard let taken = monitor.bindings.first(where: { $0.key == alias && $0.action != "focus \(d.rawValue)" }) else { continue }
+            c.keys.offAliases.insert(d)
+            warnings.append("keys.session_focus: the alias '\(alias.name)' is already used on the monitor numbers for "
+                            + "\(taken.action); focus \(d.rawValue) there is '\(c.keys.sessionFocus[j].name)' only")
+        }
         // §20.3 ZP-100: the session_focus default (h j k l) came after configs that bound those keys on the monitor
         // numbers (h j k l were fixed aliases then: a prefix on them loaded) — a default key another binding there
         // already has steps aside: that direction keeps its alias (a s w d) only, with a warning, never an error
@@ -925,7 +942,8 @@ struct ScreenKeys {
         let back = fixed([.escape, .delete], "back (esc, delete)")
         let confirm = [KeyBinding(key: KeyMap.confirmAlias, action: "confirm")] + [keyed(k.confirm, "confirm", "confirm")]
         let directions = Direction.allCases
-        var focus: [KeyBinding] = zip(KeyMap.sessionFocusAliases, directions).map { KeyBinding(key: $0, action: "focus \($1.rawValue)") }
+        var focus: [KeyBinding] = zip(KeyMap.sessionFocusAliases, directions).filter { !k.offAliases.contains($1) }
+            .map { KeyBinding(key: $0, action: "focus \($1.rawValue)") }
         focus += zip(k.sessionFocus, directions).map { keyed($0, "focus \($1.rawValue)", "session_focus") }
 
         // §25.9 ZP-102: each table is built with append(contentsOf:) — one long `+` chain here made the CI compiler

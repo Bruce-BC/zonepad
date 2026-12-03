@@ -105,7 +105,7 @@ final class ConfigEditorTests: XCTestCase {
         guard case .failure(let e) = r else { return XCTFail("must fail") }
         XCTAssertEqual(e.code, .ze402); XCTAssertEqual(e.line, 2)
         // a key clash is ZE403
-        let clash = ConfigEditor.edit(sample, [.set(table: "keys", key: "multi", literal: "\"a\"")], validate: valid)
+        let clash = ConfigEditor.edit(sample, [.set(table: "keys", key: "multi", literal: "\"f\"")], validate: valid)
         guard case .failure(let e2) = clash else { return XCTFail("must fail") }
         XCTAssertEqual(e2.code, .ze403)
         // a valid edit returns the text

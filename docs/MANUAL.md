@@ -82,7 +82,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | 화면 | 키 | 동작 |
 |---|---|---|
 | 평소 | `alt+tab` | 세션 시작, 모니터 번호 표시 |
-| 평소 | `alt+h` `alt+j` `alt+k` `alt+l` | 서 · 남 · 북 · 동 방향 창으로 focus (기본값, 예정 · Task 11d — 설치본 `4f48bd5` 기본 = `alt+a s w d`) |
+| 평소 | `alt+h` `alt+j` `alt+k` `alt+l` | 서 · 남 · 북 · 동 방향 창으로 focus (기본값, 예정 · Task 11d — 설치본 `a10b67b` 기본 = `alt+a s w d`) |
 | 평소 | ``alt+` `` | 창 선택 화면 (11.1절) |
 | 모니터 번호 | `1`–`9` · `0` | 모니터 선택 (`0` = 현재 모니터) |
 | 모니터 번호 | `tab` · `shift+tab` | 모니터 커서 다음 · 이전 번호 (끝에서 처음으로 순환) · 첫 `tab` = 빈 모니터 (9절) |
@@ -243,7 +243,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 
 ## 14. 설정
 
-### 14.1 설정 창 — 주 경로 (예정, 설치본에 없음 — 구현 Task 11 · 설치 전)
+### 14.1 설정 창 — 주 경로 (설치본 `a10b67b` 에 있음 · 「예정」 표시 줄만 아직 없음)
 
 - 열기: 메뉴 막대 「설정…」 (`cmd+,`) · CLI `zonepad settings`
 - 원칙: 모든 option 을 파일을 열지 않고 키보드만으로 변경 · 파일 (`config.toml` · `layouts.toml`) 은 저장 형식 · 아래 14.3 은 고급 사용자용
@@ -265,14 +265,17 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - 메뉴 · CLI 로 바꾼 값 (배치 구역 고정 on/off · `pin mode` · 창 모드 `modes.json`) 은 그 칸에 주황 안내 · 설정 창에서 값을 바꾸면 그 key 의 메뉴 · CLI 값만 버림 (안내 문구도 그 범위를 표시) · `cmd+z` 로 되돌리면 메뉴 · CLI 값도 복귀
 - Layouts 탭: 12칸 (`1 2 3 / q w e / a s d / z x c`) 그림 · 화살표 (`w a s d`) 로 칸 선택 · `return` = 창 안 분할 편집기 (overlay 편집기와 같은 키 · 같은 `layouts.toml`) · `r` 이름 · `v` 빈 `z x c` 칸으로 복사 · `x` 지우기 (`z x c` = 비움 · 9칸 = 기본값) · `config.toml` 의 `[presets.<칸>]` 이 정한 칸은 자물쇠 표시 · `x` = 그 table 삭제
 - Layouts 탭 즐겨찾기: `↑` `↓` (`w` `s`) 선택 · `alt+↑/↓` 이동 · `delete` (`x`) 삭제 · `return` = 수정 또는 「Add favourite…」 에 주소 입력
-- Window modes 탭: 창 모드 하나 (`←` `→` = Normal · Magnet · Locked · 모든 모니터에 적용 — 모니터별 모드 없음, 예정 · Task 10b) · 고정 구역 재할당 (`on_occupied`)
+- Window modes 탭: 창 모드 하나 (`←` `→` = Normal · Magnet · Locked · 모든 모니터에 적용 — 모니터별 모드 없음) · 고정 구역 재할당 (`on_occupied`)
 - Monitors 탭: 모니터 번호 규칙 (Custom · Left to right · Top to bottom) · 실제 배치 그림 + 순서 목록 (`alt+↑/↓` 이동 즉시 저장 · `x` 자동 순서) · 고정 규칙이면 목록 잠김 → Custom 선택으로 풀기 · 「Show」 = 모니터 번호 잠깐 표시
 - Advanced 탭: 배치 구역 고정 · placement trace · log 수준 · issue 저장소 · 보고서 만들기 · 설정 파일 Finder 에서 보기
 - Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
 - `zonepad doctor` 에 `settings: prefix … · animation … · window mode … · on_occupied …` 한 줄
-- 바뀌는 규칙: `config.toml` 이 있어도 빠진 key = 기본값 (지금 설치본은 `[focus]` table 이 없으면 전역 focus 단축키가 꺼짐) · 이 판을 설치하면 `[focus]` 없는 config 에서 `alt+h/j/k/l` 전역 focus 단축키가 켜짐 (§20.3 ZP-100 · `˙ ∆ ˚ ¬` 입력 불가 · 대신 `å ß ∑ ∂` 입력은 돌아옴 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
-- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+j"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
-- 세션 안 focus 키 기본값 `h j k l` 도 비켜섬 (§20.3): `[keys] session_focus` 를 적지 않았는데 모니터 번호 화면에서 사용자가 쓴 키 (prefix 키 · `multi` · `order` …) 와 같으면 그 방향은 별칭 (`a s w d`) 만 + 경고 · 오류 아님
+- 빠진 key = 기본값: `config.toml` 이 있어도 적지 않은 key 는 기본값 · 설치본 `a10b67b` 은 `[focus]` 없는 config 에서 `alt+a/s/w/d` 전역 focus 단축키가 켜짐 (`å ß ∑ ∂` 입력 불가 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
+  - Task 11d 설치 뒤 (예정, §20.3 ZP-100): 그 기본이 `alt+h/j/k/l` (`˙ ∆ ˚ ¬` 입력 불가 · 대신 `å ß ∑ ∂` 입력은 돌아옴)
+- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: 설치본 `a10b67b` 에서 `[focus_control] prefix = "alt+s"` → south 꺼짐 · Task 11d 뒤 `"alt+j"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
+- 세션 안 focus 키도 비켜섬 (예정 · Task 11d · fix round 1, §20.3) — 오류 아님 · 경고 한 줄씩
+  - 기본 `h j k l`: `[keys] session_focus` 를 적지 않았는데 모니터 번호 화면에서 사용자가 쓴 키 (prefix 키 · `multi` · `order` …) 와 같으면 그 방향은 별칭 (`a s w d`) 만
+  - 별칭 `a s w d`: 사용자가 적은 키 (`session_focus` 의 다른 방향 · `multi` · `order` · `notice` · `unlock` · `confirm` · prefix 키) 와 같으면 그 방향의 별칭만 꺼짐 · 적은 값이 이김 · prefix 글자 (`prefix = "alt+a"`) 면 모니터 번호 화면의 `a` = prefix 반복 (focus 아님)
 
 ### 14.2 설정 표 (설정 등록부에서 생성 — 손으로 고치지 않음)
 
@@ -516,7 +519,7 @@ grid = ["123",
   - 다중 매핑 도중에는 열리지 않음 (경고음) · 무입력 60초 = 종료
 - 왼손 키 (§20.1 ZP-56, 구현 Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음
   - `space` = 세션 안 확정 (`return` 과 같음) — 모니터 커서 · 프리셋 커서 · 구역 커서 · 즐겨찾기 순환 · 다중 선택 끝 · 세션 밖 `space` 는 그대로 입력
-  - focus 키 `h j k l` (§20.3 ZP-100 · 예정 · Task 11d — 설치본 `4f48bd5` 은 아래 `a s w d` 기본) — 왼손 원칙의 예외 (사용자 지시)
+  - focus 키 `h j k l` (§20.3 ZP-100 · 예정 · Task 11d — 설치본 `a10b67b` 은 세션 `a s w d` (별칭 `h j k l`) · 전역 `alt+a s w d` 기본) — 왼손 원칙의 예외 (사용자 지시)
   - 세션 안 방향 focus: 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · `a s w d` 는 별칭
   - 평소 방향 focus 기본값: `alt+h` `alt+j` `alt+k` `alt+l` · 별칭 없음 (설정 파일 `[focus]` 표를 직접 적었으면 그 값 유지 · 예전 `alt+a s w d` 도 그대로)
   - 주의: `alt+h` · `alt+j` · `alt+k` · `alt+l` 은 macOS 특수 문자 (˙ · ∆ · ˚ · ¬) 자리 → 켜 두면 그 문자 입력 불가 (`å ß ∑ ∂` 는 다시 입력됨) · 설정 창 Keys 탭에서 그 칸 `x` 로 끄거나 `[focus]` 표에서 바꿈 · `zonepad doctor` 충돌 목록 아래 경고 한 줄
@@ -598,7 +601,7 @@ grid = ["123",
   - 재시작 몇 초 뒤 이미 닫힌 창의 기억만 정리
   - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 놓는 순간 확인 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
   - 앱이 스스로 바꾼 frame 도 1 초 안에 되돌림 · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305`
-  - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101, 예정 · Task 10c · 설치본 `4f48bd5` 은 타일 도중 여러 번 되돌리며 버벅임): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
+  - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101, 예정 · Task 10c · 설치본 `a10b67b` 은 타일 도중 여러 번 되돌리며 버벅임): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
   - 마그넷 모드도 같음: 놓은 뒤 창이 자리를 잡으면 구역에 한 번 붙임 (예정 · Task 10c)
   - 진단: `[debug] log_level = "debug"` 이면 `zonepad.log` 에 `trace=lock event=change|echo|burst-end|restore|ze305|reconfigure-hold|reconfigure-end` 줄 (pid · 앱 이름 · frame 숫자 · 창 제목 없음)
   - 키보드로 다시 배치 · 맞바꿈 (12절 `swap`) = 새 자리를 기억

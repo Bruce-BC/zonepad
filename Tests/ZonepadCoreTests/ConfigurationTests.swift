@@ -330,13 +330,16 @@ final class ConfigurationTests: XCTestCase {
         func error(_ text: String) -> ConfigError? {
             do { _ = try ConfigurationLoader.parse(text); return nil } catch { return error as ConfigError }
         }
-        // keys the monitor numbers already use (digits, tab, arrows, grave, the a s w d aliases, return, esc, delete, f, o)
-        for k in ["1", "0", "tab", "left", "grave", "a", "d", "return", "esc", "delete", "f", "o"] {
+        // keys the monitor numbers already use (digits, tab, arrows, grave, return, esc, delete, f, o)
+        for k in ["1", "0", "tab", "left", "grave", "return", "esc", "delete", "f", "o"] {
             let e = error("gap = 1\n[multi]\nkey = \"\(k)\"\n")
             XCTAssertEqual(e?.line, 3, k)
             XCTAssertTrue(e?.message.contains("multi.key") == true, e?.message ?? k)
         }
-        // §20.3: a session_focus default (h j k l) steps aside for the written key — a warning, no error
+        // §20.3: a session_focus alias (a s w d) and default (h j k l) step aside for the written key — a warning, no error
+        let a = try ConfigurationLoader.parse("[multi]\nkey = \"a\"\n")
+        XCTAssertEqual(a.0.keys.multi, .a); XCTAssertEqual(a.0.keys.offAliases, [.west])
+        XCTAssertTrue(a.warnings.contains { $0.hasPrefix("keys.session_focus:") }, a.warnings.description)
         let h = try ConfigurationLoader.parse("[multi]\nkey = \"h\"\n")
         XCTAssertEqual(h.0.keys.multi, .h)
         XCTAssertEqual(h.0.keys.sessionFocus, [.a, .j, .k, .l])
@@ -440,7 +443,6 @@ final class ConfigurationTests: XCTestCase {
         let cases: [(String, Int, String)] = [
             ("gap = 1\n[keys]\nconfirm = \"1\"\n", 3, "keys.confirm"),          // monitor number
             ("gap = 1\n[keys]\nconfirm = \"f\"\n", 3, "keys.confirm"),          // window hints
-            ("gap = 1\n[keys]\nmulti = \"a\"\n", 3, "keys.multi"),              // the session focus alias a (§20.3)
             ("gap = 1\n[keys]\norder = \"o\"\nmulti = \"o\"\n", 4, "keys.multi"),
             ("gap = 1\n[keys]\nsession_focus = [\"a\", \"s\", \"w\", \"g\"]\n", 3, "keys.session_focus"),  // multi
             ("gap = 1\n[keys]\nsession_focus = [\"a\", \"a\", \"w\", \"d\"]\n", 3, "keys.session_focus"),
@@ -460,6 +462,7 @@ final class ConfigurationTests: XCTestCase {
         }
         // the same action twice is no clash: a key equal to its own alias, or the a s w d aliases as session_focus
         for ok in ["[keys]\nconfirm = \"return\"\n", "[keys]\nsession_focus = [\"a\", \"s\", \"w\", \"d\"]\n",
+                   "[keys]\nmulti = \"a\"\n",  // §20.3: the alias a steps aside (a warning)
                    "[keys]\norder = \"o\"\nsplit_editor = \"=\"\n",
                    "[keys]\nconfirm = \"b\"\n[focus_control]\nlabels = \"12345qwe\"\n",  // b is no label then
                    "[keys]\nmulti = \"n\"\nsession_focus = [\"a\", \"s\", \"w\", \"g\"]\n"] {
@@ -476,7 +479,7 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(both.0.keys.multi, .v)
         XCTAssertEqual(both.warnings, ["multi.key is the old name of keys.multi; keys.multi = \"v\" is used"])
         // the old name still gets the clash check, under its own name
-        let e = keysError("gap = 1\n[multi]\nkey = \"s\"\n")
+        let e = keysError("gap = 1\n[multi]\nkey = \"f\"\n")  // window hints
         XCTAssertEqual(e?.line, 3)
         XCTAssertTrue(e?.message.contains("multi.key") == true, e?.message ?? "")
     }
@@ -506,6 +509,49 @@ final class ConfigurationTests: XCTestCase {
         let spec = try ConfigurationLoader.parse(specExample).0.focus
         XCTAssertEqual(spec[.west]?.text, "alt+h")
         XCTAssertEqual(spec[.east]?.text, "alt+l")
+    }
+
+    /// §20.3 (Task 11d review I1): the fixed aliases a s w d step aside for a key the user wrote on the monitor numbers —
+    /// only that direction's alias goes off, with a warning; the written value wins; configs that loaded before load.
+    func testSessionAliasesStepAsideForWrittenKeys() throws {
+        // (가) vim keys written + a left-hand key on an alias
+        var (c, w) = try ConfigurationLoader.parse("[keys]\nsession_focus = [\"h\", \"j\", \"k\", \"l\"]\nmulti = \"a\"\n")
+        XCTAssertEqual(c.keys.multi, .a)
+        XCTAssertEqual(c.keys.offAliases, [.west])
+        XCTAssertNil(c.keys.sessionDirection(for: .a), "a is the multi key")
+        XCTAssertEqual(c.keys.sessionDirection(for: .h), .west)
+        XCTAssertEqual(c.keys.sessionDirection(for: .s), .south, "the other aliases stay")
+        XCTAssertEqual(w.filter { $0.hasPrefix("keys.session_focus:") }.count, 1, w.description)
+        XCTAssertTrue(w.contains { $0.contains("'a'") && $0.contains("multi-mapping") }, w.description)
+
+        (c, w) = try ConfigurationLoader.parse("[keys]\nsession_focus = [\"h\", \"j\", \"k\", \"l\"]\nnotice = \"s\"\norder = \"d\"\n")
+        XCTAssertEqual(c.keys.offAliases, [.south, .east])
+        XCTAssertEqual(c.keys.notice, .s); XCTAssertEqual(c.keys.order, .d)
+        XCTAssertEqual(w.filter { $0.hasPrefix("keys.session_focus:") }.count, 2, w.description)
+
+        // (나) a s w d written in other directions
+        (c, w) = try ConfigurationLoader.parse("[keys]\nsession_focus = [\"s\", \"a\", \"w\", \"d\"]\n")
+        XCTAssertEqual(c.keys.sessionDirection(for: .s), .west, "the written key wins")
+        XCTAssertEqual(c.keys.sessionDirection(for: .a), .south)
+        XCTAssertEqual(c.keys.sessionDirection(for: .w), .north)
+        XCTAssertEqual(c.keys.offAliases, [.west, .south])
+        XCTAssertEqual(w.filter { $0.hasPrefix("keys.session_focus:") }.count, 2, w.description)
+
+        (c, w) = try ConfigurationLoader.parse("[keys]\nsession_focus = [\"x\", \"c\", \"v\", \"a\"]\nmulti = \"d\"\n")
+        XCTAssertEqual(c.keys.sessionDirection(for: .a), .east)
+        XCTAssertEqual(c.keys.sessionDirection(for: .x), .west)
+        XCTAssertEqual(c.keys.sessionDirection(for: .s), .south, "an alias nobody took stays")
+        XCTAssertEqual(c.keys.offAliases, [.west, .east])
+        XCTAssertEqual(c.keys.multi, .d)
+    }
+
+    /// §20.3 (review M1): a prefix on an alias letter — that key repeats the prefix; the alias is off, with a warning.
+    func testPrefixOnAnAliasLetterTurnsTheAliasOff() throws {
+        let (c, w) = try ConfigurationLoader.parse("prefix = \"alt+a\"\n")
+        XCTAssertEqual(c.keys.offAliases, [.west])
+        XCTAssertNil(c.keys.sessionDirection(for: .a))
+        XCTAssertEqual(c.keys.sessionDirection(for: .h), .west)
+        XCTAssertTrue(w.contains { $0.hasPrefix("keys.session_focus:") && $0.contains("'a'") && $0.contains("prefix") }, w.description)
     }
 
     /// §20.3: a session_focus default (h j k l) a key the user wrote on the monitor numbers already has steps aside —
