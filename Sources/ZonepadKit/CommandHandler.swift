@@ -40,6 +40,8 @@ public final class CommandHandler {
     public var makeReport: ((TimeInterval, URL?) -> ZonepadResponse)?
     /// §24.1 ZP-85: opens the settings window (main); nil = not wired.
     public var openSettings: (() -> Void)?
+    /// §25.4 ZP-93: `zonepad debug qc-windows` — the app's runner (main; replies when done); nil = not wired.
+    public var qcWindows: (([QCKind], @escaping (ZonepadResponse) -> Void) -> Void)?
     /// §26.6: `zonepad support ko-fi` opens this page; nil = `ko-fi link not set`.
     public var koFiURL: URL? = ZonepadSupportConfig.koFiURL
     /// §24.5 ZP-89: `config.toml`, where `zonepad language en|ko` writes `[general] language`; nil = cannot set.
@@ -64,7 +66,7 @@ public final class CommandHandler {
     /// the socket answers them via `handle(_:reply:)`.
     public static func repliesLater(_ request: ZonepadRequest) -> Bool {
         switch request {
-        case .debugMissionControlDump, .license(.activate), .license(.deactivate): return true
+        case .debugMissionControlDump, .license(.activate), .license(.deactivate), .debugQCWindows: return true
         default: return false
         }
     }
@@ -80,6 +82,12 @@ public final class CommandHandler {
                 let response = ZonepadResponse(ok: outcome.ok, message: message)
                 DispatchQueue.main.async { reply(response) }
             }
+            return
+        }
+        if case .debugQCWindows(let kinds) = request {  // §25.4: opens, places and compares, then replies
+            guard let run = qcWindows else { reply(ZonepadResponse(ok: false, message: "qc-windows needs the running app")); return }
+            guard service.accessibility.isTrusted() else { reply(Self.notTrusted); return }
+            run(kinds, reply)
             return
         }
         guard case .debugMissionControlDump(let options) = request, let probe = missionControlDump else {
@@ -239,6 +247,8 @@ public final class CommandHandler {
         case .list(let kind):
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             return list(kind)
+        case .debugQCWindows:  // §25.4: answered by `handle(_:reply:)` once the run is done
+            return ZonepadResponse(ok: false, message: "qc-windows needs the running app")
         case .debugMissionControlDump:  // answered by `handle(_:reply:)`; here only when no probe is wired
             return ZonepadResponse(ok: false, message: "debug mc-dump is not available in this build")
         case .editPreset(let key):

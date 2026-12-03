@@ -46,6 +46,8 @@ enum SettingsText {
         case .revealConfig: return L10n.t("settings.button.revealConfig.title")
         case .sponsors: return L10n.t("settings.button.sponsors.title")
         case .koFi: return L10n.t("settings.button.koFi.title")
+        case .checkConflicts: return L10n.t("settings.button.checkConflicts.title")
+        case .testPrefix: return L10n.t("settings.button.testPrefix.title")
         }
     }
 
@@ -56,6 +58,8 @@ enum SettingsText {
         case .revealConfig: return L10n.t("settings.button.revealConfig.label")
         case .sponsors: return L10n.t("settings.button.sponsors.label")
         case .koFi: return L10n.t("settings.button.koFi.label")
+        case .checkConflicts: return L10n.t("settings.button.checkConflicts.label")
+        case .testPrefix: return L10n.t("settings.button.testPrefix.label")
         }
     }
 
@@ -66,6 +70,35 @@ enum SettingsText {
         case .revealConfig: return L10n.t("settings.button.revealConfig.help")
         case .sponsors: return L10n.t("settings.button.sponsors.help")
         case .koFi: return L10n.t("settings.button.koFi.help")
+        case .checkConflicts: return L10n.t("settings.button.checkConflicts.help")
+        case .testPrefix: return L10n.t("settings.button.testPrefix.help")
+        }
+    }
+
+    // §25.5 ZP-94: the conflict check and the prefix test (Advanced)
+    static var conflictsUnavailable: String { L10n.t("settings.conflicts.unavailable") }
+    static var probeUnavailable: String { L10n.t("settings.probe.unavailable") }
+
+    /// A summary, then `<risk> · <source> <chord> — <advice>` per finding, in `language` (nil = the one in effect).
+    static func conflictLines(_ findings: [ConflictFinding], in language: Language? = nil) -> [String] {
+        guard !findings.isEmpty else { return [L10n.t("conflict.none", in: language)] }
+        let n = { (r: ConflictRisk) in findings.filter { $0.risk == r }.count }
+        let summary = L10n.t("conflict.summary", findings.count, n(.high), n(.medium), n(.info), in: language)
+        return [summary] + findings.map { f in
+            "\(f.risk.title(in: language)) · \(f.source)" + (f.chord.map { " \($0.text)" } ?? "")
+                + " — \(f.advice.text(f.source, in: language))"
+        }
+    }
+
+    static func probeWaiting(_ prefix: KeyChord) -> String {
+        L10n.t("settings.probe.waiting", prefix.text, Int(PrefixProbe.timeout))
+    }
+
+    static func probeResult(_ result: PrefixProbe.Result, expected: KeyChord) -> String {
+        switch result {
+        case .received(let chord) where chord == expected: return L10n.t("settings.probe.ok", chord.text)
+        case .received(let chord): return L10n.t("settings.probe.different", chord.text, expected.text)
+        case .nothing: return L10n.t("settings.probe.nothing", Int(PrefixProbe.timeout), expected.text)
         }
     }
 

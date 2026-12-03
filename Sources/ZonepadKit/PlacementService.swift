@@ -42,6 +42,8 @@ public final class PlacementService {
     public var log: AppLog?
     /// The app name a log line carries (never a window title).
     public var appName: (Int32) -> String = PlacementTrace.runningAppName
+    /// §25.5 step 5 (ZP-94): the running tools that move windows too (K3), named in a ZE306 line; [] = none known.
+    public var foreignWindowTools: () -> [String] = { [] }
     private var traceSerial = 0
     /// Traced placements from their start until their landing ends (or until they give up), by serial.
     private var tracedInFlight: [Int: WindowPort] = [:]
@@ -410,6 +412,10 @@ public final class PlacementService {
         /// The off-target frame read just before the last correction (fix round 1: a correction that changes
         /// nothing ends the landing).
         var lastOffRead: Rect?
+        /// §25.5 ZE306: a verify read found it in place (a later read off = moved by something else), and the
+        /// fight was logged (once per landing).
+        var wasReached = false
+        var fightLogged = false
         var bypass = false
         var active = true
         init(window: WindowPort, final: Rect, resizable: Bool, order: FrameOrder, traceID: Int?, mover: WindowMover) {
@@ -470,7 +476,9 @@ public final class PlacementService {
         }
         guard let frame, let reached else { end(l, event: "gone", frame: nil, updatePin: false); return }
         // no beep on giving up: the window stays where it is
+        if !reached, l.wasReached, !l.mover.isMoving { logFight(l, frame: frame) }
         if reached {
+            l.wasReached = true
             l.lastOffRead = nil
             if index + 1 < Self.verifyReads.count { scheduleVerify(l, index: index + 1) }
             else { end(l, event: "settled", frame: frame, updatePin: true) }
@@ -526,6 +534,17 @@ public final class PlacementService {
                   logFields(l.window.pid, placement: l.traceID)
                       + [("target", AppLog.frame(l.final)), ("actual", AppLog.frame(frame)),
                          ("retries", String(l.corrections)), ("reason", reason ?? "-")])
+    }
+
+    /// §25.5 step 5: the window was in place, then moved off by another process — WARN ZE306 once per landing with
+    /// the running K3 tools (the corrections go on as before; a lock fight is ZE305's, §23.3).
+    private func logFight(_ l: Landing, frame: Rect) {
+        guard !l.fightLogged, let log else { return }
+        l.fightLogged = true
+        let tools = foreignWindowTools()
+        log.warn(.ze306, logFields(l.window.pid, placement: l.traceID)
+                     + [("target", AppLog.frame(l.final)), ("actual", AppLog.frame(frame)),
+                        ("tools", tools.isEmpty ? "-" : tools.joined(separator: ","))])
     }
 
     /// `placement=<serial|-> pid=<pid> app=<name>` — the fields every placement log line starts with.

@@ -53,7 +53,7 @@ public enum L10n {
     // swiftlint:disable line_length
     static let table: [String: (en: String, ko: String)] = {
         var t: [String: (en: String, ko: String)] = [:]
-        for part in [general, menu, notices, overlay, license, settings] {
+        for part in [general, menu, notices, overlay, license, settings, conflicts] {
             t.merge(part) { a, _ in a }
         }
         // the settings registry: English where the registry keeps it (MANUAL table), Korean below
@@ -74,6 +74,52 @@ public enum L10n {
         "mode.normal": ("Normal", "일반"),
         "mode.magnet": ("Magnet", "마그넷"),
         "mode.locked": ("Locked", "고정"),
+    ]
+
+    /// spec §25.5 ZP-94: the conflict check (doctor --conflicts in English; the settings window in either).
+    private static let conflicts: [String: (en: String, ko: String)] = [
+        "conflict.advice.changeChord": ("Change zonepad's chord in Settings → Keys, or turn it off in {0}.",
+                                        "설정 창 Keys 에서 zonepad chord 변경 또는 {0} 에서 끄기"),
+        "conflict.advice.checkRemap": ("{0} rewrites a key zonepad uses — check that rule.",
+                                       "{0} 가 zonepad 키를 바꿈 — 그 규칙 확인"),
+        "conflict.advice.oneWindowTool": ("{0} moves windows too — let one tool manage windows (quit or pause {0}).",
+                                          "{0} 도 창을 옮김 — 창 관리 도구는 하나만 ({0} 종료 또는 일시 중지)"),
+        "conflict.advice.watchKeys": ("{0} also intercepts keys — if a chord goes missing, check it first.",
+                                      "{0} 도 키를 가로챔 — 키가 안 먹으면 먼저 확인"),
+        "conflict.advice.secureInput": ("While {0} turns on Secure Input, zonepad receives no keys.",
+                                        "{0} 가 Secure Input 을 켜는 동안 zonepad 키 받지 못함"),
+        "conflict.advice.systemShortcut": ("Turn it off in System Settings → Keyboard → Keyboard Shortcuts, or change zonepad's chord.",
+                                           "시스템 설정 → 키보드 → 키보드 단축키에서 끄기 또는 zonepad chord 변경"),
+        "conflict.advice.edgeTiling": ("macOS edge tiling and the magnet mode both snap windows — turn one off (System Settings → Desktop & Dock).",
+                                       "macOS 가장자리 타일 · 마그넷 모드가 함께 창을 붙임 — 하나 끄기 (시스템 설정 → 데스크탑 및 Dock)"),
+        "conflict.advice.installedOnly": ("Installed, not running — nothing to do now.", "설치만 됨 · 실행 안 함 — 지금 할 일 없음"),
+        "conflict.advice.notRunning": ("The tool that reads {0} is not running — this matters only when it runs.",
+                                       "{0} 를 읽는 도구 실행 안 함 — 실행할 때만 해당"),
+        "conflict.advice.checkHotkeys": ("{0} has hotkeys of its own — check that none is a zonepad chord.",
+                                         "{0} 자체 단축키 있음 — zonepad chord 와 겹치는지 확인"),
+        "conflict.risk.high": ("High", "높음"),
+        "conflict.risk.medium": ("Medium", "중간"),
+        "conflict.risk.info": ("Info", "정보"),
+        "conflict.none": ("No conflicts found.", "충돌 없음"),
+        "conflict.summary": ("{0} found — high {1} · medium {2} · info {3}", "{0}건 — 높음 {1} · 중간 {2} · 정보 {3}"),
+        "settings.button.checkConflicts.title": ("Conflict check", "충돌 검사"),
+        "settings.button.checkConflicts.label": ("Check now", "지금 검사"),
+        "settings.button.checkConflicts.help": ("Other key remappers and window managers on this Mac (read only, nothing sent).",
+                                                "이 Mac 의 다른 키 매핑 · 창 관리 도구 확인 (읽기만 · 전송 없음)"),
+        "settings.button.testPrefix.title": ("Prefix test", "prefix 시험"),
+        "settings.button.testPrefix.label": ("Press the prefix…", "prefix 눌러 보기…"),
+        "settings.button.testPrefix.help": ("Then press the prefix: shows whether zonepad receives it as it is.",
+                                            "누른 뒤 prefix 입력: zonepad 가 그대로 받는지 표시"),
+        "settings.probe.waiting": ("Press {0} now ({1} s)…", "지금 {0} 누르기 ({1}초)…"),
+        "settings.probe.ok": ("Received {0} — the prefix reaches zonepad.", "{0} 받음 — prefix 가 zonepad 에 닿음"),
+        "settings.probe.different": ("Received {0} instead of {1} — a remapper may rewrite keys (K2).",
+                                     "{1} 대신 {0} 받음 — 키 매핑 도구가 키를 바꾸는 중일 수 있음 (K2)"),
+        "settings.probe.nothing": ("Nothing reached zonepad in {0} s — another app may take {1} first (K1 · K4).",
+                                   "{0}초 동안 받은 키 없음 — 다른 앱이 {1} 를 먼저 가져가는 중일 수 있음 (K1 · K4)"),
+        "settings.probe.unavailable": ("The key test needs the running app.",
+                                       "키 시험은 실행 중인 앱에서만 가능"),
+        "settings.conflicts.unavailable": ("The conflict check needs the running app.",
+                                           "충돌 검사는 실행 중인 앱에서만 가능"),
     ]
 
     private static let menu: [String: (en: String, ko: String)] = [

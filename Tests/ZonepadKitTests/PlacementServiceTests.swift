@@ -325,6 +325,42 @@ final class PlacementServiceTests: XCTestCase {
         m.move(w, to: Rect(x: 0, y: 0, width: 10, height: 10), from: w.frame)
         XCTAssertEqual(w.setFrameCalls.count, 1)
     }
+
+    /// §25.5 step 5 (ZP-94): a landing that reached its target and is then moved off by another process logs one
+    /// WARN ZE306 naming the running window tools; zonepad corrects as before. A window that is still on its way
+    /// (an app applying its frame late) is no fight and logs nothing.
+    func testForeignMoveAfterLandingLogsZE306() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-ze306-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = AppLog(directory: dir, build: "b")
+        let r = Rig()
+        r.service.log = log
+        r.service.appName = { _ in "Notes" }
+        r.service.foreignWindowTools = { ["Rectangle", "yabai"] }
+        let w = win(100, 100)
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        let target = w.frame!
+        // after the first read (0.15 s) found it in place, another tool moves it — twice
+        r.sched.schedule(0.3) { w.frame = Rect(x: target.x + 40, y: target.y, width: target.width, height: target.height) }
+        r.sched.schedule(0.6) { w.frame = Rect(x: target.x + 80, y: target.y, width: target.width, height: target.height) }
+        r.sched.runAll()
+        let text = (try? String(contentsOf: log.url, encoding: .utf8)) ?? ""
+        let fights = text.split(separator: "\n").filter { $0.contains(" WARN ZE306 ") }
+        XCTAssertEqual(fights.count, 1, text)
+        XCTAssertTrue(fights[0].contains("app=Notes") && fights[0].contains("tools=Rectangle,yabai"), String(fights[0]))
+        XCTAssertTrue(fights[0].contains("target=") && fights[0].contains("actual="), String(fights[0]))
+        XCTAssertEqual(w.frame, target, "corrected back as before")
+        XCTAssertEqual(ErrorCode.ze306.summary, "window moved by another tool after it landed")
+
+        // late but never off after reaching: no ZE306
+        let late = win(300, 300); late.applyDelay = 0.3; late.scheduler = r.sched
+        r.service.foreignWindowTools = { [] }
+        _ = r.service.place(.parse("2.3.2")!, window: late)
+        r.sched.runAll()
+        let after = (try? String(contentsOf: log.url, encoding: .utf8)) ?? ""
+        XCTAssertEqual(after.components(separatedBy: " WARN ZE306 ").count - 1, 1, after)
+    }
+
 }
 
 // MARK: - §16.19 ZP-48 step 0 / §16.21 ZP-58: placement trace

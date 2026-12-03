@@ -43,6 +43,9 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case debugMissionControlDump(MCDumpOptions)
     /// §16.21 ZP-58 step 0: what AX says about the focused window (no title).
     case debugWindow
+    /// §25.4 ZP-93: `zonepad debug qc-windows [--kinds free,fixed,min,cells,async]` — zonepad's own test windows,
+    /// placed through the normal path and compared (the app replies when done).
+    case debugQCWindows([QCKind])
     /// §18: license activation, status and this Mac's seat; works without a license.
     case license(LicenseCommand)
     /// §16.17: `zonepad preset edit <key>` — open the split editor for that slot.
@@ -166,6 +169,8 @@ public struct CLIFailure: Equatable {
 
 public enum CLICommand: Equatable {
     case help, version, runApp
+    /// §25.5 ZP-94: `zonepad doctor --conflicts` — runs in the CLI process (read only, no app needed).
+    case conflicts(json: Bool)
     case request(ZonepadRequest, json: Bool)
 }
 
@@ -196,6 +201,7 @@ public enum CLIParser {
       language <en|ko|status>                       interface language of menus, overlay and settings (CLI stays English)
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission, license
+      doctor --conflicts                            other key remappers / window managers on this Mac (read only)
       license <activate <key>|status|deactivate>    license commands (the free build answers: not required)
       support [ko-fi]                               open GitHub Sponsors (or Ko-fi) in the browser (optional; zonepad is free)
       report [--out <dir>] [--since <24h|7d>]       bug-report zip (logs, doctor, config; nothing is sent)
@@ -206,6 +212,7 @@ public enum CLIParser {
     debug:
       debug mc-dump [--out <path>] [--overlay] [--titles]   probe Mission Control's Dock AX tree and overlay level
       debug window                                  focused window: AX focus / main window, settable, enhanced UI
+      debug qc-windows [--kinds free,fixed,min,cells,async]   QC test windows placed and compared (moves them on screen)
     """
 
     /// Arguments that mean "run the menu bar app" when the binary runs inside a `.app` bundle: none, or only
@@ -239,11 +246,12 @@ public enum CLIParser {
         case "--version", "-v", "version": return a.isEmpty ? .success(.version) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "app": return a.isEmpty ? .success(.runApp) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "support" where a == ["ko-fi"]: return req(.supportKoFi)  // §26.6
+        case "doctor" where a == ["--conflicts"]: return .success(.conflicts(json: json))
         case "reload", "doctor", "quit", "support", "unlock", "settings":
             guard a.isEmpty else { return fail("unexpected arguments: \(a.joined(separator: " "))") }
             switch cmd {
             case "reload": return req(.reload)
-            case "doctor": return req(.doctor)
+            case "doctor": return req(.doctor)  // `doctor --conflicts` is matched above
             case "support": return req(.support)
             case "unlock": return req(.unlock)
             case "settings": return req(.settings)
@@ -347,7 +355,15 @@ public enum CLIParser {
                 guard a.count == 1 else { return fail("unexpected arguments: \(a.dropFirst().joined(separator: " "))") }
                 return req(.debugWindow)
             }
-            guard a.first == "mc-dump" else { return fail("debug needs a subcommand: mc-dump | window") }
+            if a.first == "qc-windows" {  // §25.4
+                let rest = Array(a.dropFirst())
+                if rest.isEmpty { return req(.debugQCWindows(QCKind.allCases)) }
+                guard rest.count == 2, rest[0] == "--kinds", let kinds = QCCheck.parseKinds(rest[1]) else {
+                    return fail("debug qc-windows takes --kinds <\(QCKind.allCases.map(\.rawValue).joined(separator: ","))>")
+                }
+                return req(.debugQCWindows(kinds))
+            }
+            guard a.first == "mc-dump" else { return fail("debug needs a subcommand: mc-dump | window | qc-windows") }
             var options = MCDumpOptions()
             var tail = Array(a.dropFirst())[...]
             while let flag = tail.popFirst() {

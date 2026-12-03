@@ -110,6 +110,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// §24 ZP-85: the settings window (main); `recording` lets zonepad's chords through while one is recorded.
     private var settings: SettingsWindowController?
     private let recording = LockedFlag()
+    /// §25.5 step 4: 「prefix 눌러 보기」 — the tap hands it the next key press while armed.
+    private let prefixProbe = PrefixProbe()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // a second instance quits before it prompts, takes the keyboard, adds a status item or starts timers
@@ -142,6 +144,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         service = PlacementService(accessibility: accessibility, displays: SystemDisplays(), feedback: SystemFeedback(),
                                    mover: ImmediateMover(), configuration: config)
         service.log = appLog  // §21.1: ZE103 · ZE301–304 · ZE307
+        service.foreignWindowTools = { ConflictScanner.runningWindowTools() }  // §25.5: named in ZE306
         applyAnimation(config)
         overlay = OverlayController(configuration: config)
         overlay.prepare()  // §16.2: panels exist before the first prefix
@@ -169,6 +172,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         tap = EventTapController { [weak self] event in  // tap thread
             guard let self else { return false }
+            if self.prefixProbe.intercept(event) { return true }  // §25.5: the settings window's prefix test
             let swallow = self.session.handle(event)
             self.rescheduleTick()
             return swallow
@@ -246,6 +250,29 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - conflict check (§25.5 ZP-94)
+
+    /// This Mac's sources with the window mode in effect (main thread: the mode is read here).
+    private func conflictScanner() -> ConflictScanner {
+        var s = ConflictScanner.live()
+        let mode = service?.modes.mode
+        s.windowMode = { mode }
+        return s
+    }
+
+    /// Off main: one `conflict-check` line, and one line per high finding (source, kind, chord — nothing else).
+    private func logConflicts(_ configuration: ZonepadConfiguration) {
+        let scanner = conflictScanner(), log = appLog
+        DispatchQueue.global(qos: .utility).async {
+            let report = scanner.scan(configuration)
+            log.info([("event", "conflict-check"), ("summary", report.summary)])
+            for f in report.findings where f.risk == .high {
+                log.info([("event", "conflict"), ("source", f.source), ("kind", f.kind.rawValue),
+                          ("chord", f.chord?.text ?? "-"), ("binding", f.binding ?? "-")])
+            }
+        }
+    }
+
     // MARK: - settings window (§24)
 
     /// Main thread, at launch: the window is made when first opened (menu 「설정…」 `cmd+,`, `zonepad settings`).
@@ -267,6 +294,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         env.makeReport = { [weak self] in self?.bugReport(code: nil) }
         env.previewNumbers = { [weak self] in self?.previewMonitorNumbers() }
         env.setRecording = { flag.value = $0 }
+        env.checkConflicts = { [weak self] in self?.conflictScanner().scan(self?.store.current ?? .defaults).findings ?? [] }
+        env.testPrefix = { [weak self] done in self?.prefixProbe.arm(done) }
         env.beep = { NSSound.beep() }
         env.buildCommit = BuildInfo.current
         let model = SettingsModel(configURL: store.url, layoutsURL: store.layoutsURL, environment: env)
@@ -518,6 +547,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             abnormalExitNotice?.languageChanged()  // a notice on screen: title, text and buttons (review M3)
         }
         if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
+        if case .success(let c) = result { logConflicts(c) }  // §25.5: at launch and after a settings change
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
         settings?.refresh()  // §24.4: a hand edit shows in the open window (its error too)
     }
@@ -604,6 +634,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         handler.lastExit = { [weak self] in self?.runMarker.previous }  // §21.3 doctor `last_exit:`
         handler.openSettings = { [weak self] in self?.settings?.show() }  // §24.1 `zonepad settings`
         handler.configURL = store.url  // §24.5 `zonepad language en|ko`
+        handler.qcWindows = { [weak self] kinds, reply in  // §25.4 `zonepad debug qc-windows`
+            guard let self else { reply(Self.gone); return }
+            let runner = QCRunner()
+            runner.findWindow = { [weak self] pid in
+                guard let ax = self?.accessibility, let snap = ax.visibleWindows().first(where: { $0.pid == pid }) else { return nil }
+                return ax.window(for: snap)
+            }
+            runner.place = { [weak self] address, window in self?.service.place(address, window: window) ?? .noWindow }
+            runner.run(kinds) { results in
+                reply(ZonepadResponse(ok: results.allSatisfy(\.passed), message: QCCheck.report(results)))
+            }
+        }
         handler.makeReport = { [weak self] since, out in  // §21.4 `zonepad report`
             guard let self else { return Self.gone }
             switch self.buildReport(since: since, out: out) {
@@ -681,6 +723,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines += store.warnings.map { "config warning: \($0)" }
         let conflicts = ShortcutAudit.conflicts(configuration: store.current, system: SystemShortcuts.current())
         lines += conflicts.isEmpty ? ["conflicts: none"] : conflicts.map { "conflict: \($0.binding) \($0.chord.text) with \($0.with)" }
+        // §25.5 ZP-94: other key remappers and window managers (the list: `zonepad doctor --conflicts`)
+        lines.append("other tools: \(conflictScanner().scan(store.current).summary) — list: zonepad doctor --conflicts")
         if let w = CommandHandler.specialCharacterLine(store.current) { lines.append(w) }  // §20.1
         return ZonepadResponse(ok: true, message: lines.joined(separator: "\n"))
     }

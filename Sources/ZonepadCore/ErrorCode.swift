@@ -14,7 +14,7 @@ public enum ErrorCode: String, CaseIterable, Sendable, Codable {
     // ZE2xx input · event tap
     case ze201 = "ZE201", ze202 = "ZE202", ze203 = "ZE203"
     // ZE3xx placement
-    case ze301 = "ZE301", ze302 = "ZE302", ze303 = "ZE303", ze304 = "ZE304", ze305 = "ZE305", ze307 = "ZE307"
+    case ze301 = "ZE301", ze302 = "ZE302", ze303 = "ZE303", ze304 = "ZE304", ze305 = "ZE305", ze306 = "ZE306", ze307 = "ZE307"
     // ZE4xx configuration
     case ze401 = "ZE401", ze402 = "ZE402", ze403 = "ZE403", ze404 = "ZE404", ze405 = "ZE405"
     // ZE5xx overlay · monitors
@@ -45,6 +45,7 @@ public enum ErrorCode: String, CaseIterable, Sendable, Codable {
         case .ze303: return "leaving full screen timed out"
         case .ze304: return "Space changed while a placement was in flight"
         case .ze305: return "locked window kept being moved; its lock was released"
+        case .ze306: return "window moved by another tool after it landed"
         case .ze307: return "target monitor's full-screen app did not leave, or could not be judged"
         case .ze401: return "config.toml syntax error"
         case .ze402: return "config.toml value out of range"

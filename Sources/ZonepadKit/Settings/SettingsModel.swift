@@ -14,6 +14,8 @@ public enum SettingsStop: Hashable {
 
 public enum SettingsButton: String, CaseIterable {
     case previewNumbers, makeReport, revealConfig, sponsors, koFi
+    /// §25.5 ZP-94 (Advanced): the conflict check and 「prefix 눌러 보기」.
+    case checkConflicts, testPrefix
 }
 
 /// What the settings window needs from the running app; the defaults do nothing (tests).
@@ -34,6 +36,10 @@ public struct SettingsEnvironment {
     public var revealConfig: () -> Void = {}
     public var makeReport: () -> Void = {}
     public var previewNumbers: () -> Void = {}
+    /// §25.5: the conflict check on this Mac (read only); nil = not in this process.
+    public var checkConflicts: (() -> [ConflictFinding])?
+    /// §25.5 step 4: arms the tap's probe; the result comes on main. nil = not in this process.
+    public var testPrefix: ((@escaping (PrefixProbe.Result) -> Void) -> Void)?
     /// true while a chord is recorded: the event tap lets zonepad's chords through to the window.
     public var setRecording: (Bool) -> Void = { _ in }
     public var beep: () -> Void = {}
@@ -91,6 +97,8 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var favoriteIndex = 0
     @Published public private(set) var slot: PresetKey = .one
     @Published public private(set) var orderIndex = 0
+    /// §25.5: what a button found (conflict check, prefix test), shown under it.
+    @Published public private(set) var buttonNotes: [SettingsButton: [String]] = [:]
 
     /// Tests: runs right after a write, before the read-back (another save in between).
     var afterWrite: ((URL) -> Void)?
@@ -163,7 +171,7 @@ public final class SettingsModel: ObservableObject {
         case .monitors:
             out += [.orderList, .button(.previewNumbers)]
         case .advanced:
-            out += [.button(.makeReport), .button(.revealConfig)]
+            out += [.button(.makeReport), .button(.revealConfig), .button(.checkConflicts), .button(.testPrefix)]
         case .support:
             if environment.sponsorsURL != nil { out.append(.button(.sponsors)) }
             if environment.koFiURL != nil { out.append(.button(.koFi)) }
@@ -705,7 +713,21 @@ public final class SettingsModel: ObservableObject {
         case .revealConfig: environment.revealConfig()
         case .sponsors: if let u = environment.sponsorsURL { environment.openURL(u) }
         case .koFi: if let u = environment.koFiURL { environment.openURL(u) }
+        case .checkConflicts:
+            guard let check = environment.checkConflicts else {
+                buttonNotes[b] = [SettingsText.conflictsUnavailable]; return
+            }
+            buttonNotes[b] = SettingsText.conflictLines(check())
+        case .testPrefix: testPrefix()
         }
+    }
+
+    /// §25.5 step 4: the next key zonepad's tap receives, compared with the prefix in effect.
+    private func testPrefix() {
+        guard let arm = environment.testPrefix else { buttonNotes[.testPrefix] = [SettingsText.probeUnavailable]; return }
+        let expected = configuration.prefix
+        buttonNotes[.testPrefix] = [SettingsText.probeWaiting(expected)]
+        arm { [weak self] result in self?.buttonNotes[.testPrefix] = [SettingsText.probeResult(result, expected: expected)] }
     }
 
     // MARK: - favourites list (§24.3: arrows · alt+↑/↓ move · delete; w / s only while the list has focus)

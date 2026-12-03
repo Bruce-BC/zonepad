@@ -26,6 +26,15 @@ struct StopRow: View {
                         Label(note, systemImage: "exclamationmark.circle")
                             .font(.system(size: 11)).foregroundStyle(.orange)
                     }
+                    if case .button(let b) = stop, let notes = model.buttonNotes[b] {  // §25.5: what it found
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(notes.enumerated()), id: \.offset) { _, line in
+                                Text(line).font(.system(size: 11, design: .monospaced))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
                     if let e = model.fieldErrors[stop] {
                         Label("\(e.code.rawValue): \(e.message)", systemImage: "xmark.octagon")
                             .font(.system(size: 11)).foregroundStyle(.red)

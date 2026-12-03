@@ -109,6 +109,28 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(CLIParser.helpText.contains("debug window"))
     }
 
+    // §25.4 ZP-93: `zonepad debug qc-windows [--kinds …]` — replies later (the app opens and places its windows)
+    func testParsesDebugQCWindows() throws {
+        XCTAssertEqual(try CLIParser.parse(["debug", "qc-windows"]).get(), .request(.debugQCWindows(QCKind.allCases), json: false))
+        XCTAssertEqual(try CLIParser.parse(["debug", "qc-windows", "--kinds", "cells,free"]).get(),
+                       .request(.debugQCWindows([.cells, .free]), json: false))
+        for bad in [["debug", "qc-windows", "--kinds"], ["debug", "qc-windows", "--kinds", "nope"], ["debug", "qc-windows", "x"]] {
+            XCTAssertThrowsError(try CLIParser.parse(bad).get(), "\(bad)")
+        }
+        XCTAssertTrue(CLIParser.helpText.contains("debug qc-windows"))
+        let data = try JSONEncoder().encode(ZonepadRequest.debugQCWindows([.minSize]))
+        XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), .debugQCWindows([.minSize]))
+    }
+
+    // §25.5 ZP-94: `zonepad doctor --conflicts` runs in the CLI itself (read only); plain `doctor` still asks the app
+    func testParsesDoctorConflicts() throws {
+        XCTAssertEqual(try CLIParser.parse(["doctor", "--conflicts"]).get(), .conflicts(json: false))
+        XCTAssertEqual(try CLIParser.parse(["doctor", "--conflicts", "--json"]).get(), .conflicts(json: true))
+        XCTAssertEqual(try CLIParser.parse(["doctor"]).get(), .request(.doctor, json: false))
+        XCTAssertThrowsError(try CLIParser.parse(["doctor", "--conflict"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("doctor --conflicts"))
+    }
+
     func testDebugOutPathResolvesAgainstCLIDirectory() {
         let o = MCDumpOptions(out: "dump.json")
         XCTAssertEqual(o.resolvingOut(cwd: "/Users/u/work", home: "/Users/u").out, "/Users/u/work/dump.json")
