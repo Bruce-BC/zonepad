@@ -113,13 +113,13 @@ final class ConfigurationTests: XCTestCase {
         (c, w) = try ConfigurationLoader.parse("reserved = [\"alt+a\"]\n")
         XCTAssertNil(c.focus[.west], "a reserved chord is left to the app"); XCTAssertEqual(w.count, 1)
     }
-    /// Two focus directions the user wrote with one chord: ZE403 on the later line.
-    func testWrittenFocusDirectionsMustDiffer() {
-        XCTAssertThrowsError(try ConfigurationLoader.parse("[focus]\nwest = \"ctrl+h\"\neast = \"ctrl+h\"\n")) { e in
-            let e = e as! ConfigError
-            XCTAssertEqual(e.code, .ze403); XCTAssertEqual(e.line, 3); XCTAssertTrue(e.message.contains("focus.west"), e.message)
-        }
-        // written chords still clash with each other as before
+    /// Two focus directions the user wrote with one chord: the first (west → south → north → east) keeps it, the later
+    /// one is off with a warning — such a config loaded before (fix round 2, N2).
+    func testWrittenFocusDirectionsOnOneChordKeepTheFirst() throws {
+        let (c, w) = try ConfigurationLoader.parse("[focus]\neast = \"ctrl+h\"\nwest = \"ctrl+h\"\n")
+        XCTAssertEqual(c.focus[.west], KeyChord(modifiers: .control, key: .h)); XCTAssertNil(c.focus[.east])
+        XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.east:"), w[0])
+        // a written direction against another written chord is still ZE403
         XCTAssertThrowsError(try ConfigurationLoader.parse("[focus]\nsouth = \"alt+s\"\n[focus_control]\nprefix = \"alt+s\"\n"))
     }
     /// §24.3: `""` = off for the optional keys (the settings window's delete).

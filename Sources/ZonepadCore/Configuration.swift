@@ -411,12 +411,7 @@ public struct ConfigurationLoader {
     public static func load(url: URL, layoutsURL: URL?) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
         var config = ZonepadConfiguration.defaults
         var warnings: [String] = []
-        if FileManager.default.fileExists(atPath: url.path) {
-            let text: String
-            do { text = try String(contentsOf: url, encoding: .utf8) }
-            catch { throw ConfigError(message: "cannot read \(url.path): \(error.localizedDescription)") }
-            (config, warnings) = try parse(text)
-        }
+        if let text = try readText(url) { (config, warnings) = try parse(text) }
         guard let layoutsURL else { return (config, warnings) }
         do {
             warnings += merge(try LayoutsFile.load(url: layoutsURL), into: &config)
@@ -424,6 +419,14 @@ public struct ConfigurationLoader {
             warnings.append("layouts.toml: \(error.message), ignored")
         }
         return (config, warnings)
+    }
+
+    /// `config.toml`'s text: nil = no file; a file that exists but cannot be read (not UTF-8, no permission) is
+    /// 「cannot read」 — never taken for a missing file (the settings window would write over it).
+    public static func readText(_ url: URL) throws(ConfigError) -> String? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do { return try String(contentsOf: url, encoding: .utf8) }
+        catch { throw ConfigError(message: "cannot read \(url.path): \(error.localizedDescription)") }
     }
 
     /// Applies `layouts` under `config` (config.toml wins on the same key); the warnings name what it shadows.
@@ -717,12 +720,15 @@ public struct ConfigurationLoader {
         if raw.prefix != nil { written.append(("prefix", c.prefix)) }
         if raw.focusControl?.prefix != nil { written.append(("focus_control.prefix", c.focusControlPrefix)) }
         if raw.keys?.modeCycle != nil, let m = c.keys.modeCycle { written.append(("keys.mode_cycle", m)) }
+        // Task 11 fix round 2: two written directions on one chord loaded before (one of them never worked) — the
+        // first in the order west → south → north → east keeps it, a later one is off with a warning
         for (d, s) in focusKeys where s != nil {
             guard let chord = c.focus[d] else { continue }
             if let earlier = written.first(where: { $0.name.hasPrefix("focus.") && $0.chord == chord }) {
-                throw ConfigError(line: lineOf(key: d.rawValue, table: "focus", in: text),
-                                  message: "focus.\(d.rawValue) '\(chord.text)' is the same chord as \(earlier.name); "
-                                  + "choose another chord", code: .ze403)
+                c.focus[d] = nil
+                warnings.append("focus.\(d.rawValue): '\(chord.text)' is already \(earlier.name); focus \(d.rawValue) is off "
+                                + "(choose another chord for it)")
+                continue
             }
             written.append(("focus.\(d.rawValue)", chord))
         }
