@@ -54,6 +54,8 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case monitorOrder([Int])
     /// §16.18: `zonepad monitors order reset` — drop the editor's order (back to the base order).
     case monitorOrderReset
+    /// §26.1 ZP-67: `zonepad support` — open the donation page in the default browser.
+    case support
 }
 
 public struct ZonepadResponse: Codable, Equatable, Sendable {
@@ -99,7 +101,8 @@ public enum CLIParser {
       monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission, license
-      license <activate <key>|status|deactivate>    activate a key on this Mac, show the license, free this Mac
+      license <activate <key>|status|deactivate>    license commands (the free build answers: not required)
+      support                                       open the donation page (optional; zonepad is free)
       quit                                          quit the running zonepad app
       app                                           run the menu bar app
       --help, --version
@@ -139,9 +142,9 @@ public enum CLIParser {
         case "--help", "-h", "help": return a.isEmpty ? .success(.help) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "--version", "-v", "version": return a.isEmpty ? .success(.version) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "app": return a.isEmpty ? .success(.runApp) : fail("unexpected arguments: \(a.joined(separator: " "))")
-        case "reload", "doctor", "quit":
+        case "reload", "doctor", "quit", "support":
             guard a.isEmpty else { return fail("unexpected arguments: \(a.joined(separator: " "))") }
-            return req(cmd == "reload" ? .reload : cmd == "doctor" ? .doctor : .quit)
+            return req(cmd == "reload" ? .reload : cmd == "doctor" ? .doctor : cmd == "support" ? .support : .quit)
         case "place":
             guard let addr = a.first else { return fail("place needs an address like 1.3.12") }
             guard ZoneAddress.parse(addr) != nil else { return fail("invalid address '\(addr)' (monitor.preset.zones, e.g. 1.3.12 or 0.q.12qw)") }

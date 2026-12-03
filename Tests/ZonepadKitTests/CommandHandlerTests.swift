@@ -199,7 +199,9 @@ final class CommandHandlerTests: XCTestCase {
                                      doctor: { ZonepadResponse(ok: true, message: "zonepad doctor (app)\nconfig: ok") },
                                      quit: {}, buildCommit: "e48b17c-dirty")
         let lines = stamped.handle(.doctor).message.split(separator: "\n").map(String.init)
-        XCTAssertEqual(lines, ["build: e48b17c-dirty", "zonepad doctor (app)", "config: ok"])
+        // §26.2: the free build ends the doctor with the not-required line even without a license service
+        XCTAssertEqual(lines, ["build: e48b17c-dirty", "zonepad doctor (app)", "config: ok"]
+                       + (LicenseState.isRequired ? [] : ["license: not required (free build)"]))
         XCTAssertEqual(r.handler().handle(.doctor).message.split(separator: "\n").first, "build: unknown")  // swift run / tests
         XCTAssertEqual(BuildInfo.commit(["ZonepadBuildCommit": "abc1234"]), "abc1234")
         XCTAssertNil(BuildInfo.commit(["ZonepadBuildCommit": ""]))
@@ -318,12 +320,68 @@ final class CommandHandlerTests: XCTestCase {
                                license: licenseService(trialStartedDaysAgo: 0))
         let done = expectation(description: "reply")
         h.handle(.license(.activate(key: "ZP-1")), reply: { res in
-            XCTAssertFalse(res.ok)
-            XCTAssertEqual(res.message, LicenseState.isRequired ? "라이선스 서버 설정 없음" : "license: not required (final build)")
+            // §26.2: the free build answers every license command with the not-required line, exit 0
+            XCTAssertEqual(res.ok, !LicenseState.isRequired)
+            XCTAssertEqual(res.message, LicenseState.isRequired ? "라이선스 서버 설정 없음" : "license: not required (free build)")
             done.fulfill()
         })
         wait(for: [done], timeout: 2)
+        #if ZONEPAD_NO_LICENSE
+        XCTAssertEqual(r.handler().handle(.license(.status)), ZonepadResponse(ok: true, message: "license: not required (free build)"))
+        #else
         XCTAssertFalse(r.handler().handle(.license(.status)).ok, "no license service wired")
+        #endif
+    }
+
+    /// §26.2 ZP-66: the free build wires no license service; `license …` and doctor still answer, exit 0.
+    func testFreeBuildLicenseCommandsWithoutService() {
+        let r = Rig()
+        let h = r.handler()
+        let lines = h.handle(.doctor).message.split(separator: "\n").map(String.init)
+        #if ZONEPAD_NO_LICENSE
+        for command in [LicenseCommand.status, .activate(key: "ZP-1"), .deactivate] {
+            let res = h.handle(.license(command))
+            XCTAssertEqual(res, ZonepadResponse(ok: true, message: "license: not required (free build)"), "\(command)")
+            XCTAssertEqual(res.processExitCode, 0)
+            let done = expectation(description: "reply \(command)")
+            h.handle(.license(command), reply: { XCTAssertEqual($0.message, "license: not required (free build)"); done.fulfill() })
+            wait(for: [done], timeout: 2)
+        }
+        XCTAssertTrue(lines.contains("license: not required (free build)"), "\(lines)")
+        #else
+        XCTAssertFalse(lines.contains { $0.hasPrefix("license:") }, "no service wired → no line")
+        #endif
+    }
+
+    // MARK: - support (§26.1 ZP-67)
+
+    func testSupportOpensTheDonationLinkOnce() {
+        let r = Rig()
+        let url = URL(string: "https://example.org/donate")!
+        var opened: [URL] = []
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                               doctor: { ZonepadResponse(ok: true, message: "d") }, quit: {},
+                               donationURL: url, openURL: { opened.append($0) })
+        r.ax.trusted = false  // opening a link needs no Accessibility permission
+        let res = h.handle(.support)
+        XCTAssertEqual(res, ZonepadResponse(ok: true, message: "https://example.org/donate"))
+        XCTAssertEqual(opened, [url], "opened exactly once, nothing else")
+        XCTAssertFalse(CommandHandler.repliesLater(.support))
+    }
+
+    func testSupportWithoutLinkSaysNotSet() {
+        let r = Rig()
+        var opened: [URL] = []
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                               doctor: { ZonepadResponse(ok: true, message: "d") }, quit: {},
+                               donationURL: nil, openURL: { opened.append($0) })
+        let res = h.handle(.support)
+        XCTAssertEqual(res, ZonepadResponse(ok: false, message: "support link not set"))
+        XCTAssertEqual(res.processExitCode, 1)
+        XCTAssertTrue(opened.isEmpty)
+        // the shipped constant is empty until the user picks the service (§26.4)
+        XCTAssertNil(ZonepadSupportConfig.donationURL)
+        XCTAssertEqual(r.handler().handle(.support).message, "support link not set")
     }
 
     func testDoctorLicenseLine() {
@@ -334,10 +392,12 @@ final class CommandHandlerTests: XCTestCase {
         let lines = h.handle(.doctor).message.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines.first, "build: unknown")
         #if ZONEPAD_NO_LICENSE
-        XCTAssertTrue(lines.contains("license: not required (final build)"))
+        XCTAssertTrue(lines.contains("license: not required (free build)"))
         #else
         XCTAssertTrue(lines.contains("license: trial, 6 days left"), "\(lines)")
         #endif
+        #if !ZONEPAD_NO_LICENSE
         XCTAssertFalse(r.handler().handle(.doctor).message.contains("license:"), "no service wired → no line")
+        #endif
     }
 }

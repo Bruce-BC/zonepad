@@ -43,6 +43,12 @@ final class LicenseServiceTests: XCTestCase {
         LicenseRecord(key: key, activationID: "act-1", kind: kind, expiresAt: expires, provider: "polar", deviceID: "dev-hash")
     }
 
+    /// The dormant license rules (§26.2): checked by plain `swift test`; skipped in the free build, whose service
+    /// never starts (`swift test -Xswiftc -DZONEPAD_NO_LICENSE --filter 'License|…'`).
+    func requireLicensedBuild() throws {
+        try XCTSkipUnless(LicenseState.isRequired, "license rules are dormant in the free build")
+    }
+
     func makeService(_ provider: LicenseProvider?, store: InMemorySecretStore = InMemorySecretStore()) -> LicenseService {
         let s = LicenseService(provider: provider, store: store, deviceID: { "dev-hash" }, label: { "Mac15,3 · dev-ha" },
                                now: { [unowned self] in self.now }, calendar: cal)
@@ -52,7 +58,8 @@ final class LicenseServiceTests: XCTestCase {
 
     // MARK: - trial
 
-    func testTrialStartsOnFirstLaunchAndSurvivesRestart() {
+    func testTrialStartsOnFirstLaunchAndSurvivesRestart() throws {
+        try requireLicensedBuild()
         let store = InMemorySecretStore()
         let first = makeService(FakeLicenseProvider(), store: store)
         XCTAssertEqual(first.entitlement, .trial(daysLeft: 7))
@@ -67,7 +74,8 @@ final class LicenseServiceTests: XCTestCase {
 
     // MARK: - activate / refresh / deactivate
 
-    func testActivateStoresRecord() async {
+    func testActivateStoresRecord() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         p.activateResult = .success(record(.lifetime))
         let store = InMemorySecretStore()
@@ -90,7 +98,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(p.activations.count, 1)
     }
 
-    func testActivateLimitReachedMessage() async {
+    func testActivateLimitReachedMessage() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         p.activateResult = .failure(.limitReached)
         let store = InMemorySecretStore()
@@ -110,7 +119,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(p.activations.count, 2, "an empty key never reaches the provider")
     }
 
-    func testProviderNotConfigured() async {
+    func testProviderNotConfigured() async throws {
+        try requireLicensedBuild()
         let s = makeService(nil)
         let outcome = await s.activate(key: "ZP-1")
         XCTAssertFalse(outcome.ok)
@@ -119,7 +129,8 @@ final class LicenseServiceTests: XCTestCase {
         await s.refresh()  // no provider: nothing to check
     }
 
-    func testNetworkFailureKeepsLifetime() async {
+    func testNetworkFailureKeepsLifetime() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         let store = InMemorySecretStore()
         store.items[LicenseService.licenseAccount] = try! JSONEncoder().encode(record(.lifetime))
@@ -141,7 +152,8 @@ final class LicenseServiceTests: XCTestCase {
     }
 
     // §18.9 §6: provider API 404 (organization gone, path moved, provider shut down) keeps a lifetime key working
-    func testValidateNotFoundKeepsLifetime() async {
+    func testValidateNotFoundKeepsLifetime() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         let store = InMemorySecretStore()
         store.items[LicenseService.licenseAccount] = try! JSONEncoder().encode(record(.lifetime))
@@ -155,7 +167,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertNotNil(s.license)
     }
 
-    func testValidateNotFoundLetsSubscriptionRunOut() async {
+    func testValidateNotFoundLetsSubscriptionRunOut() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         p.activateResult = .success(record(.subscription))
         let s = makeService(p)
@@ -170,7 +183,8 @@ final class LicenseServiceTests: XCTestCase {
     }
 
     // license file read error (I/O error, corrupt file): fail open, never write a new trial over the real one
-    func testStoreReadErrorFailsOpenAndRecovers() async {
+    func testStoreReadErrorFailsOpenAndRecovers() async throws {
+        try requireLicensedBuild()
         let store = InMemorySecretStore()
         let realTrial = TrialRecord(firstLaunch: now.addingTimeInterval(-30 * 86_400), lastSeen: now.addingTimeInterval(-86_400))
         let saved = try! JSONEncoder().encode(realTrial)
@@ -196,7 +210,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(after?.firstLaunch, realTrial.firstLaunch)
     }
 
-    func testCorruptItemCountsAsReadError() {
+    func testCorruptItemCountsAsReadError() throws {
+        try requireLicensedBuild()
         let store = InMemorySecretStore()
         store.items[LicenseService.trialAccount] = Data("not json".utf8)
         let s = makeService(FakeLicenseProvider(), store: store)
@@ -205,7 +220,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(s.menuLine, "라이선스 저장소 읽기 실패")
     }
 
-    func testRefreshUpdatesSubscriptionValidation() async {
+    func testRefreshUpdatesSubscriptionValidation() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         let store = InMemorySecretStore()
         let s = makeService(p, store: store)
@@ -221,7 +237,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(s.license?.expiresAt, renewed)
     }
 
-    func testDeactivateRemovesRecord() async {
+    func testDeactivateRemovesRecord() async throws {
+        try requireLicensedBuild()
         let p = FakeLicenseProvider()
         p.activateResult = .success(record(.lifetime))
         let store = InMemorySecretStore()
@@ -247,7 +264,7 @@ final class LicenseServiceTests: XCTestCase {
         let p = FakeLicenseProvider()
         p.activateResult = .success(record(.lifetime))
         let s = makeService(p)
-        XCTAssertEqual(s.doctorLine, LicenseState.isRequired ? "license: trial, 7 days left" : "license: not required (final build)")
+        XCTAssertEqual(s.doctorLine, LicenseState.isRequired ? "license: trial, 7 days left" : "license: not required (free build)")
         _ = await s.activate(key: "ZP-AAAA-1234")
         #if !ZONEPAD_NO_LICENSE
         XCTAssertEqual(s.doctorLine, "license: lifetime (key …1234)")

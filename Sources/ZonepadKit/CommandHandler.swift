@@ -30,17 +30,24 @@ public final class CommandHandler {
     let openSplitEditor: ((PresetKey) -> Void)?
     /// §16.18: `layouts.toml`, where `zonepad monitors order` keeps the order; nil = not kept.
     let layoutsURL: URL?
+    /// §26.1 ZP-67: `zonepad support` opens this page with `openURL`; nil = `support link not set`.
+    let donationURL: URL?
+    /// Opens a link in the default browser (the app: `NSWorkspace.open`); nil = links cannot be opened here.
+    let openURL: ((URL) -> Void)?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
                 doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
                 missionControlDump: ((MCDumpOptions, @escaping (ZonepadResponse) -> Void) -> Void)? = nil,
-                license: LicenseService? = nil, openSplitEditor: ((PresetKey) -> Void)? = nil, layoutsURL: URL? = nil) {
+                license: LicenseService? = nil, openSplitEditor: ((PresetKey) -> Void)? = nil, layoutsURL: URL? = nil,
+                donationURL: URL? = ZonepadSupportConfig.donationURL, openURL: ((URL) -> Void)? = nil) {
         self.service = service; self.reload = reload; self.doctor = doctor; self.quit = quit
         self.buildCommit = buildCommit
         self.missionControlDump = missionControlDump
         self.license = license
         self.openSplitEditor = openSplitEditor
         self.layoutsURL = layoutsURL
+        self.donationURL = donationURL
+        self.openURL = openURL
     }
 
     /// Requests that reply later (the probe waits for Mission Control, license actions wait for the provider);
@@ -55,7 +62,7 @@ public final class CommandHandler {
     /// Like `handle(_:)`, but `debug mc-dump` and `license activate | deactivate` reply when done (on main)
     /// instead of blocking main.
     public func handle(_ request: ZonepadRequest, reply: @escaping (ZonepadResponse) -> Void) {
-        if case .license(let command) = request, command != .status, let license {
+        if case .license(let command) = request, command != .status, LicenseState.isRequired, let license {
             Task {
                 let outcome = command == .deactivate ? await license.deactivate() : await license.activate(key: Self.key(command))
                 var message = outcome.message
@@ -117,15 +124,22 @@ public final class CommandHandler {
         case .doctor:  // §16.6b: `build: <commit>` always heads the output
             var r = doctor()
             r.message = BuildInfo.line(buildCommit) + "\n" + r.message
-            if let license { r.message += "\n" + license.doctorLine }
+            if !LicenseState.isRequired {
+                r.message += "\n" + LicenseService.notRequiredLine  // §26.2: the free build wires no service
+            } else if let license {
+                r.message += "\n" + license.doctorLine
+            }
             return r
         case .license(let command):  // activate / deactivate reply through `handle(_:reply:)`
+            // §26.2 ZP-66: the free build answers every license command with the not-required line, exit 0
+            guard LicenseState.isRequired else { return ZonepadResponse(ok: true, message: LicenseService.notRequiredLine) }
             guard let license else { return ZonepadResponse(ok: false, message: "license is not available in this process") }
             guard command == .status else {
                 return ZonepadResponse(ok: false, message: "license \(command == .deactivate ? "deactivate" : "activate") replies later")
             }
             return ZonepadResponse(ok: true, message: license.doctorLine)
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
+        case .support: return support()
         case .list(.presets): return list(.presets)  // configuration only: no permission needed
         case .list(.favorites): return list(.favorites)
         case .pin(let c): return pin(c)
@@ -225,6 +239,14 @@ public final class CommandHandler {
         let lines = service.orderedDisplays().enumerated().map { "\($0.offset + 1)  \($0.element.name ?? "-")  \($0.element.id)" }
         return ZonepadResponse(ok: true, message: (numbers == nil ? "monitor order reset" : "monitor order saved") + "\n"
                                + lines.joined(separator: "\n"))
+    }
+
+    /// §26.1 ZP-67: opens the donation page once; no permission, license or network check of its own.
+    private func support() -> ZonepadResponse {
+        guard let url = donationURL else { return ZonepadResponse(ok: false, message: ZonepadSupportConfig.notSetMessage) }
+        guard let openURL else { return ZonepadResponse(ok: false, message: "cannot open links in this process: \(url.absoluteString)") }
+        openURL(url)
+        return ZonepadResponse(ok: true, message: url.absoluteString)
     }
 
     private func pin(_ command: PinCommand) -> ZonepadResponse {

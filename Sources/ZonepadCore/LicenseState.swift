@@ -50,7 +50,7 @@ public enum LicenseState {
     /// A subscription key without an expiry counts as paid for one day after its last validation (then grace).
     public static let subscriptionValidityDays = 1
 
-    /// false in the license-free final build (`-Xswiftc -DZONEPAD_NO_LICENSE`, §18.9 1).
+    /// false in the free build (`-Xswiftc -DZONEPAD_NO_LICENSE`), the default since §26 ZP-66 (was §18.9 1's final build).
     public static var isRequired: Bool {
         #if ZONEPAD_NO_LICENSE
         return false
@@ -61,7 +61,7 @@ public enum LicenseState {
 
     public static func evaluate(license: LicenseRecord?, trial: TrialRecord, now: Date, lastRevoked: Bool,
                                 calendar: Calendar = .current) -> Entitlement {
-        guard isRequired else { return .licensed(.lifetime) }  // license-free final build
+        guard isRequired else { return .licensed(.lifetime) }  // free build (§26.2)
         return rules(license: license, trial: trial, now: now, lastRevoked: lastRevoked, calendar: calendar)
     }
 

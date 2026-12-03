@@ -3,6 +3,7 @@
 - macOS 전용, 키보드만으로 focus된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 경량 수동 tiling manager
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
+- 무료 · 후원은 선택 (spec §26, Task 6c · 설치 전) — menu 「후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 (`docs/MANUAL.md` 21절)
 
 ## 1. 빌드
 

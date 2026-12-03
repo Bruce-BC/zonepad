@@ -19,6 +19,14 @@ final class ProtocolTests: XCTestCase {
         }
     }
 
+    func testSupportCommandParses() throws {  // §26.1 ZP-67
+        XCTAssertEqual(try CLIParser.parse(["support"]).get(), .request(.support, json: false))
+        XCTAssertThrowsError(try CLIParser.parse(["support", "now"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("support "))
+        let data = try JSONEncoder().encode(ZonepadRequest.support)
+        XCTAssertEqual(try JSONDecoder().decode(ZonepadRequest.self, from: data), .support)
+    }
+
     func testLicenseCommandsParse() throws {  // §18.3 · §18.10
         XCTAssertEqual(try CLIParser.parse(["license", "activate", "ZP-1234"]).get(), .request(.license(.activate(key: "ZP-1234")), json: false))
         XCTAssertEqual(try CLIParser.parse(["license", "status"]).get(), .request(.license(.status), json: false))

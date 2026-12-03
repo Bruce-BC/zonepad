@@ -18,7 +18,7 @@ public struct LicenseOutcome: Equatable, Sendable {
 public final class LicenseService: @unchecked Sendable {
     public static let licenseAccount = "license"
     public static let trialAccount = "trial"
-    public static let notRequiredLine = "license: not required (final build)"
+    public static let notRequiredLine = "license: not required (free build)"
     public static let limitMessage = "이 키는 2대에서 쓰는 중 — 『기기 관리』 에서 쓰지 않는 Mac 을 해제"
     public static let notConfiguredMessage = "라이선스 서버 설정 없음"
     public static let storeUnreadableMessage = "라이선스 저장소 읽기 실패"
@@ -40,6 +40,20 @@ public final class LicenseService: @unchecked Sendable {
     private var readFailed = false
     /// Main thread: runs after the records change (menu refresh).
     public var onChange: (() -> Void)?
+
+    /// The app's service, started (§26.2 ZP-66): nil in the free build (`-Xswiftc -DZONEPAD_NO_LICENSE`, the default
+    /// `scripts/build-app.sh`), which builds no store, so `license.json` is never read or written and no check runs.
+    public static func app(directory: URL = LicenseFileStore.defaultDirectory,
+                           provider: @autoclosure () -> LicenseProvider? = ZonepadLicenseConfig.provider(),
+                           deviceID: @escaping () -> String = { DeviceIdentity.current() }) -> LicenseService? {
+        #if ZONEPAD_NO_LICENSE
+        return nil
+        #else
+        let service = LicenseService(provider: provider(), store: LicenseFileStore(directory: directory), deviceID: deviceID)
+        service.start()
+        return service
+        #endif
+    }
 
     public init(provider: LicenseProvider?, store: SecretStore, deviceID: @escaping () -> String,
                 label: (() -> String)? = nil, now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {

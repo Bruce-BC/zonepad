@@ -72,7 +72,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var commands: CommandHandler?
     private var menu: MenuBarController!
     /// §18: trial and license records (0600 file, ZP-65), the tiling gate (main thread owns the dialogs).
-    private var license: LicenseService!
+    /// nil in the free build (§26.2 ZP-66): no store, no `license.json` read or write, no 24 h check, no gate.
+    private var license: LicenseService?
     private var licenseTimer: Timer?
     /// Main thread: a license dialog is open (no second one on top); when the last trial-ended notice was shown.
     private var licenseDialogOpen = false
@@ -95,9 +96,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         store.reload()
         let config = store.current
-        let licenseService = LicenseService(provider: ZonepadLicenseConfig.provider(), store: LicenseFileStore(),
-                                            deviceID: { DeviceIdentity.current() })
-        licenseService.start()
+        let licenseService = LicenseService.app()  // started; nil in the free build
         license = licenseService
         service = PlacementService(accessibility: accessibility, displays: SystemDisplays(), feedback: SystemFeedback(),
                                    mover: ImmediateMover(), configuration: config)
@@ -119,8 +118,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
         // §18.8: after the trial without a key, zonepad chords pass through (the tap stays up for the notice)
-        session.tilingAllowed = { licenseService.allowsTiling }  // tap thread; lock-protected
-        session.onBlockedChord = { [weak self] in self?.showTrialEndedNotice() }
+        if let licenseService {
+            session.tilingAllowed = { licenseService.allowsTiling }  // tap thread; lock-protected
+            session.onBlockedChord = { [weak self] in self?.showTrialEndedNotice() }
+        }
         tap = EventTapController { [weak self] event in  // tap thread
             guard let self else { return false }
             let swallow = self.session.handle(event)
@@ -148,6 +149,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.license = licenseMenu()
         menu.onEditSplit = { [weak self] in self?.session.openSplitEditor(nil) }  // §16.17
         menu.onMonitorOrder = { [weak self] in self?.session.openMonitorOrder() }  // §16.18
+        menu.donationURL = ZonepadSupportConfig.donationURL  // §26.1 ZP-67: nil = 「후원…」 hidden
         commands = makeCommandHandler()
         startLicenseChecks()
         store.startWatching()
@@ -177,8 +179,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// At launch and hourly: trial `lastSeen` forward, provider check every 24 h. None in the license-free build.
     private func startLicenseChecks() {
-        guard LicenseState.isRequired else { return }
-        let service = license!
+        guard LicenseState.isRequired, let service = license else { return }
         Task { await service.tick() }
         let timer = Timer(timeInterval: 3_600, repeats: true) { _ in Task { await service.tick() } }
         RunLoop.main.add(timer, forMode: .common)
@@ -186,20 +187,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func licenseMenu() -> LicenseMenu? {
-        guard LicenseState.isRequired else { return nil }
-        let service = license!
-        return LicenseMenu(statusLine: { service.menuLine }, hasLicense: { service.license != nil },
-                           onEnterKey: { [weak self] in self?.enterLicenseKey() },
-                           onDeactivate: { [weak self] in self?.deactivateLicense() },
-                           onManageDevices: ZonepadLicenseConfig.portalURL.map { url in { NSWorkspace.shared.open(url) } })
+        LicenseMenu.app(service: license, onEnterKey: { [weak self] in self?.enterLicenseKey() },
+                        onDeactivate: { [weak self] in self?.deactivateLicense() }, portal: ZonepadLicenseConfig.portalURL)
     }
 
     /// Main thread.
     private func enterLicenseKey() {
-        guard !licenseDialogOpen else { return }
+        guard !licenseDialogOpen, let service = license else { return }
         licenseDialogOpen = true
-        guard let key = LicenseDialogs.askKey(statusLine: license.menuLine) else { licenseDialogOpen = false; return }
-        let service = license!, box = WeakBox(self)
+        guard let key = LicenseDialogs.askKey(statusLine: service.menuLine) else { licenseDialogOpen = false; return }
+        let box = WeakBox(self)
         Task {
             let outcome = await service.activate(key: key)
             DispatchQueue.main.async {
@@ -211,9 +208,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Main thread.
     private func deactivateLicense() {
-        guard !licenseDialogOpen else { return }
+        guard !licenseDialogOpen, let service = license else { return }
         licenseDialogOpen = true
-        let service = license!, box = WeakBox(self)
+        let box = WeakBox(self)
         Task {
             let outcome = await service.deactivate()
             DispatchQueue.main.async {
@@ -358,7 +355,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                            }, completion: reply)
                        }, license: license,
                        openSplitEditor: { [weak self] key in self?.session.openSplitEditor(key) },  // §16.17
-                       layoutsURL: store.layoutsURL)  // §16.18
+                       layoutsURL: store.layoutsURL,  // §16.18
+                       openURL: { NSWorkspace.shared.open($0) })  // §26.1 ZP-67 `zonepad support`
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")

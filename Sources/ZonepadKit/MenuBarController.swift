@@ -47,6 +47,16 @@ public struct LicenseMenu {
         self.statusLine = statusLine; self.hasLicense = hasLicense; self.onEnterKey = onEnterKey
         self.onDeactivate = onDeactivate; self.onManageDevices = onManageDevices
     }
+
+    /// The app's license items: nil when there is no license service (the free build, §26.2 ZP-66) or no license
+    /// is required, so the menu shows no 「라이선스…」 · 「이 Mac 해제」 · 「기기 관리…」 and no status line.
+    public static func app(service: LicenseService?, onEnterKey: @escaping () -> Void, onDeactivate: @escaping () -> Void,
+                           portal: URL?) -> LicenseMenu? {
+        guard LicenseState.isRequired, let service else { return nil }
+        return LicenseMenu(statusLine: { service.menuLine }, hasLicense: { service.license != nil },
+                           onEnterKey: onEnterKey, onDeactivate: onDeactivate,
+                           onManageDevices: portal.map { url in { NSWorkspace.shared.open(url) } })
+    }
 }
 
 public final class MenuBarController: NSObject, NSMenuDelegate {
@@ -64,6 +74,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     /// §16.17 「분할 편집…」 / §16.18 「모니터 순서…」: open the editors (keyboard from there on); nil = items not shown.
     public var onEditSplit: (() -> Void)?
     public var onMonitorOrder: (() -> Void)?
+    /// §26.1 ZP-67 「후원…」: the donation page; nil = item hidden. Opened with `onOpenURL` (the default browser).
+    public var donationURL: URL?
+    public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     public static let splitEditorMenuTitle = "분할 편집…"
     public static let monitorOrderMenuTitle = "모니터 순서…"
@@ -71,6 +84,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public static let licenseMenuTitle = "라이선스…"
     public static let deactivateMenuTitle = "이 Mac 해제"
     public static let manageDevicesMenuTitle = "기기 관리…"
+    /// §26.1 ZP-67 / ZP-68: the only in-app donation mention — no popup, no launch-count reminder.
+    public static let supportMenuTitle = "후원…"
 
     /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
     public static let pinMenuTitle = "배치 구역 고정"
@@ -111,59 +126,69 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     public func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        for line in status?.lines ?? [] {
-            let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-            i.isEnabled = false
+        for i in Self.items(status: status, license: license, pinsOn: pinsEnabled(), loginOn: LoginItem.isEnabled,
+                            editSplit: onEditSplit != nil, monitorOrder: onMonitorOrder != nil,
+                            donationURL: donationURL, target: self) {
             menu.addItem(i)
         }
-        if let line = license?.statusLine() {
-            let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-            i.isEnabled = false
-            menu.addItem(i)
-        }
-        if status?.trusted == false {
-            menu.addItem(action("Open Accessibility Settings…", #selector(openAccessibility)))
-        }
-        menu.addItem(.separator())
-        menu.addItem(action("Reload Config", #selector(reload)))
-        menu.addItem(action("Open Config", #selector(openConfig)))
-        let login = action("Start at Login", #selector(toggleLogin))
-        login.state = LoginItem.isEnabled ? .on : .off
-        menu.addItem(login)
-        let pins = action(Self.pinMenuTitle, #selector(togglePins))
-        pins.state = pinsEnabled() ? .on : .off
-        menu.addItem(pins)
-        if onEditSplit != nil { menu.addItem(action(Self.splitEditorMenuTitle, #selector(editSplit))) }
-        if onMonitorOrder != nil { menu.addItem(action(Self.monitorOrderMenuTitle, #selector(monitorOrder))) }
-        if let license {
-            menu.addItem(.separator())
-            menu.addItem(action(Self.licenseMenuTitle, #selector(enterLicenseKey)))
-            let free = action(Self.deactivateMenuTitle, #selector(deactivateLicense))
-            free.isEnabled = license.hasLicense()
-            menu.addItem(free)
-            let manage = action(Self.manageDevicesMenuTitle, #selector(manageDevices))
-            manage.isEnabled = license.onManageDevices != nil
-            menu.addItem(manage)
-        }
-        menu.addItem(.separator())
-        menu.addItem(action("Quit zonepad", #selector(quit)))
     }
 
-    private func action(_ title: String, _ selector: Selector) -> NSMenuItem {
-        let i = NSMenuItem(title: title, action: selector, keyEquivalent: "")
-        i.target = self
-        return i
+    /// The menu's items, built without a status item (tests read the titles). `target` nil = items act on nothing.
+    static func items(status: AppStatus?, license: LicenseMenu?, pinsOn: Bool, loginOn: Bool, editSplit: Bool,
+                      monitorOrder: Bool, donationURL: URL?, target: MenuBarController?) -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
+        func action(_ title: String, _ selector: Selector) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+            i.target = target
+            return i
+        }
+        func info(_ line: String) {
+            let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            i.isEnabled = false
+            items.append(i)
+        }
+        for line in status?.lines ?? [] { info(line) }
+        if let line = license?.statusLine() { info(line) }
+        if status?.trusted == false {
+            items.append(action("Open Accessibility Settings…", #selector(MenuBarController.openAccessibility)))
+        }
+        items.append(.separator())
+        items.append(action("Reload Config", #selector(MenuBarController.reload)))
+        items.append(action("Open Config", #selector(MenuBarController.openConfig)))
+        let login = action("Start at Login", #selector(MenuBarController.toggleLogin))
+        login.state = loginOn ? .on : .off
+        items.append(login)
+        let pins = action(Self.pinMenuTitle, #selector(MenuBarController.togglePinsItem))
+        pins.state = pinsOn ? .on : .off
+        items.append(pins)
+        if editSplit { items.append(action(Self.splitEditorMenuTitle, #selector(MenuBarController.editSplit))) }
+        if monitorOrder { items.append(action(Self.monitorOrderMenuTitle, #selector(MenuBarController.monitorOrder))) }
+        if let license {
+            items.append(.separator())
+            items.append(action(Self.licenseMenuTitle, #selector(MenuBarController.enterLicenseKey)))
+            let free = action(Self.deactivateMenuTitle, #selector(MenuBarController.deactivateLicense))
+            free.isEnabled = license.hasLicense()
+            items.append(free)
+            let manage = action(Self.manageDevicesMenuTitle, #selector(MenuBarController.manageDevices))
+            manage.isEnabled = license.onManageDevices != nil
+            items.append(manage)
+        }
+        items.append(.separator())
+        if donationURL != nil { items.append(action(Self.supportMenuTitle, #selector(MenuBarController.openSupport))) }
+        items.append(action("Quit zonepad", #selector(MenuBarController.quit)))
+        return items
     }
 
     @objc private func reload() { onReload() }
     @objc private func openConfig() { onOpenConfig() }
     @objc private func quit() { onQuit() }
-    @objc private func togglePins() { onTogglePins() }
+    @objc private func togglePinsItem() { onTogglePins() }
     @objc private func editSplit() { onEditSplit?() }
     @objc private func monitorOrder() { onMonitorOrder?() }
     @objc private func enterLicenseKey() { license?.onEnterKey() }
     @objc private func deactivateLicense() { license?.onDeactivate() }
     @objc private func manageDevices() { license?.onManageDevices?() }
+    @objc private func openSupport() { if let url = donationURL { onOpenURL(url) } }
 
     @objc private func toggleLogin() {
         if let message = LoginItem.setEnabled(!LoginItem.isEnabled) {

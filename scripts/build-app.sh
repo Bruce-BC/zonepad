@@ -2,7 +2,8 @@
 # Usage: scripts/build-app.sh [--dry-run]
 # Builds the release product and assembles dist/Zonepad.app (writes only under dist/ and .build/).
 # Signing identity: $ZONEPAD_SIGN_IDENTITY, else "zonepad-dev" if present in the keychain, else ad-hoc "-".
-# ZONEPAD_LICENSE_CHECK=off builds the license-free final build (spec §18.9 1: no trial, no key, no license menu).
+# License check (spec §26.2 ZP-66): default off = the free build (no trial, no key, no license menu, no license.json).
+# ZONEPAD_LICENSE_CHECK=on builds the dormant licensed variant, for checking the kept code only (never shipped).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DRY=0
@@ -22,7 +23,8 @@ IDENTITY="$(choose_identity)"
 APP="dist/Zonepad.app"
 SPM=(--scratch-path .build --cache-path .build/spm-cache)
 LICENSE_FLAGS=()
-case "${ZONEPAD_LICENSE_CHECK:-on}" in
+LICENSE_CHECK="${ZONEPAD_LICENSE_CHECK:-off}"
+case "$LICENSE_CHECK" in
   off) LICENSE_FLAGS=(-Xswiftc -DZONEPAD_NO_LICENSE) ;;
   on) ;;
   *) echo "ZONEPAD_LICENSE_CHECK must be on or off (got '${ZONEPAD_LICENSE_CHECK}')" >&2; exit 64 ;;
@@ -30,7 +32,7 @@ esac
 
 echo "identity: $IDENTITY$([ "$IDENTITY" = "-" ] && echo ' (ad-hoc: Accessibility grant must be redone after every rebuild)')"
 echo "bundle:   $PWD/$APP"
-echo "license:  ${ZONEPAD_LICENSE_CHECK:-on}$([ "${ZONEPAD_LICENSE_CHECK:-on}" = off ] && echo ' (license-free final build)')"
+echo "license:  $LICENSE_CHECK$([ "$LICENSE_CHECK" = off ] && echo ' (free build)' || echo ' (dormant licensed variant, not for release)')"
 if [ "$DRY" = 1 ]; then echo "dry-run: nothing built"; exit 0; fi
 
 swift build "${SPM[@]}" -c release ${LICENSE_FLAGS[@]+"${LICENSE_FLAGS[@]}"}
