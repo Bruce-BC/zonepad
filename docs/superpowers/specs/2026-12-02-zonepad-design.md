@@ -1865,7 +1865,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 ### 21.7 ZP-76 CI 실패 → issue 자동 작성
 
-- `.github/workflows/build-dmg.yml` 이 실패하면 비공개 소스 저장소에 issue 를 자동으로 씀 (`GITHUB_TOKEN`, `issues: write` 권한만 추가)
+- `.github/workflows/build-dmg.yml` 이 실패하면 비공개 소스 저장소에 issue 를 자동으로 씀 (`GITHUB_TOKEN`, job 단위 `issues: write` + 실패 step · job log 를 읽는 `actions: read` — 비공개 저장소에서 필요, 2026-12-03 Task 9 리뷰)
 - 제목 `[CI] build-dmg failed on <branch>` · 본문 = 실행 링크 · commit · 실패한 step 이름 · 마지막 log 50줄
 - 같은 branch 에 열린 같은 제목 issue 가 있으면 새로 만들지 않고 댓글 · 다음 성공 실행이 그 issue 를 닫음
 - 공개 issue 저장소에는 쓰지 않음
