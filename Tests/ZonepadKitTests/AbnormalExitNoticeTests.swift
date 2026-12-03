@@ -290,4 +290,42 @@ final class NoticeRound4Tests: XCTestCase {
         XCTAssertTrue(texts.contains("new") && texts.contains("t2") && !texts.contains("old"), "\(texts)")
         presenter.dismiss(id)
     }
+
+    /// Task 11b review M3: a language change re-renders the pending notice — title, text and both buttons; nothing
+    /// when the language is the same or the notice was answered.
+    func testPendingNoticeFollowsALanguageChange() {
+        defer { L10n.language = .en }
+        let presenter = AbnormalExitNoticeTests.HeldPresenter()
+        let notice = AbnormalExitNotice(presenter: presenter, keyName: "b", makeReport: {})
+        notice.present(abnormal)
+        XCTAssertEqual(presenter.shown.first?.primary, "Make Report")
+        notice.languageChanged()
+        XCTAssertTrue(presenter.updated.isEmpty, "same language: no re-render")
+        L10n.language = .ko
+        notice.languageChanged()
+        XCTAssertEqual(presenter.updated.count, 1)
+        let n = presenter.updated.last?.1
+        XCTAssertEqual(n?.primary, "보고서 만들기"); XCTAssertEqual(n?.secondary, "닫기")
+        XCTAssertTrue(n?.title.hasPrefix("지난번 zonepad 비정상 종료") == true, n?.title ?? "")
+        XCTAssertTrue(n?.message.contains("prefix → 모니터 번호 화면에서 b") == true, n?.message ?? "")
+        // the reload's key-hint pass after it finds nothing new to draw
+        notice.setKeyboard(keyName: "b", prefixTwice: false)
+        XCTAssertEqual(presenter.updated.count, 1)
+        notice.answer(false)
+        L10n.language = .en
+        notice.languageChanged()
+        XCTAssertEqual(presenter.updated.count, 1, "answered: nothing to re-render")
+    }
+
+    /// Review M3: the panel takes new button titles in place too.
+    func testPanelPresenterUpdatesTheButtonsInPlace() {
+        let presenter = PanelNoticePresenter()
+        presenter.ordersFront = false
+        let id = presenter.show(Notice(title: "t", message: "m", primary: "Make Report", secondary: "Close")) { _ in }
+        presenter.update(id, Notice(title: "t", message: "m", primary: "보고서 만들기", secondary: "닫기"))
+        let buttons = (presenter.open[id]?.contentView.map(allViews) ?? []).compactMap { ($0 as? NSButton)?.title }
+        XCTAssertTrue(buttons.contains("보고서 만들기") && buttons.contains("닫기"), "\(buttons)")
+        XCTAssertFalse(buttons.contains("Make Report") || buttons.contains("Close"), "\(buttons)")
+        presenter.dismiss(id)
+    }
 }

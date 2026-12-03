@@ -26,7 +26,8 @@ public protocol NoticePresenting: AnyObject {
     @discardableResult func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) -> NoticeID
     /// Takes that notice off screen (its pending choice arrives as `false`); nothing if it was answered already.
     func dismiss(_ id: NoticeID)
-    /// Changes the title and text of a notice still on screen (e.g. its key hint after a reload); nothing if answered.
+    /// Changes the title, text and button titles of a notice still on screen (its key hint after a reload, a new
+    /// language — Task 11b review M3); nothing if answered.
     func update(_ id: NoticeID, _ notice: Notice)
 }
 
@@ -72,11 +73,18 @@ public final class PanelNoticePresenter: NoticePresenting {
             if let t = v as? NSTextField, t.identifier?.rawValue == name { return t }
             return v.subviews.lazy.compactMap { label($0, name) }.first
         }
+        func button(_ v: NSView, _ name: String) -> NSButton? {
+            if let b = v as? NSButton, b.identifier?.rawValue == name { return b }
+            return v.subviews.lazy.compactMap { button($0, name) }.first
+        }
         label(content, Self.titleID)?.stringValue = notice.title
         label(content, Self.messageID)?.stringValue = notice.message
+        button(content, Self.primaryID)?.title = notice.primary
+        button(content, Self.secondaryID)?.title = notice.secondary
     }
 
     static let titleID = "notice.title", messageID = "notice.message"
+    static let primaryID = "notice.primary", secondaryID = "notice.secondary"
 
     public func dismiss(_ id: NoticeID) {
         open[id]?.close()  // windowWillClose → secondary → removed by the choice handler (release deferred, M2)
@@ -104,6 +112,8 @@ public final class PanelNoticePresenter: NoticePresenting {
         // no key equivalents: the panel is never key, and a default button must not look like it takes return
         let primary = FirstMouseButton(title: notice.primary, target: target, action: #selector(ChoiceTarget.primary))
         let secondary = FirstMouseButton(title: notice.secondary, target: target, action: #selector(ChoiceTarget.secondary))
+        primary.identifier = NSUserInterfaceItemIdentifier(primaryID)
+        secondary.identifier = NSUserInterfaceItemIdentifier(secondaryID)
         let buttons = NSStackView(views: [secondary, primary])
         buttons.orientation = .horizontal
         let stack = NSStackView(views: [title, message, buttons])
@@ -171,6 +181,8 @@ public final class AbnormalExitNotice {
     private var prefixTwice: Bool
     private var shown: NoticeID?
     private var previous: PreviousRun?
+    /// The language the notice on screen was written in (review M3: a change re-renders it).
+    private var shownLanguage = Language.en
     /// Shown and not answered yet (the menu item is listed and `[keys] notice` answers while true).
     public private(set) var pending = false {
         didSet { if pending != oldValue { onPendingChange?(pending) } }
@@ -197,6 +209,7 @@ public final class AbnormalExitNotice {
         guard case .abnormal = previous else { return }
         pending = true
         self.previous = previous
+        shownLanguage = L10n.language
         shown = presenter.show(Self.notice(for: previous, keyName: keyName, prefixTwice: prefixTwice)) { [weak self] wantsReport in
             self?.handle(wantsReport, dismiss: false)
         }
@@ -207,7 +220,19 @@ public final class AbnormalExitNotice {
     public func setKeyboard(keyName: String?, prefixTwice: Bool) {
         guard keyName != self.keyName || prefixTwice != self.prefixTwice else { return }
         self.keyName = keyName; self.prefixTwice = prefixTwice
+        rerender()
+    }
+
+    /// §24.5 ZP-89 · Task 11b review M3: the interface language changed — the pending notice's title, text and buttons
+    /// follow at once (the app calls this right after setting `L10n.language`).
+    public func languageChanged() {
+        guard L10n.language != shownLanguage else { return }
+        rerender()
+    }
+
+    private func rerender() {
         guard pending, let id = shown, let previous else { return }
+        shownLanguage = L10n.language
         presenter.update(id, Self.notice(for: previous, keyName: keyName, prefixTwice: prefixTwice))
     }
 

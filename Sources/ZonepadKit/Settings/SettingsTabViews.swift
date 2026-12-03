@@ -92,7 +92,7 @@ struct SectionedStops: View {
             ForEach(Array(Self.sections(stops).enumerated()), id: \.offset) { _, section in
                 VStack(alignment: .leading, spacing: 6) {
                     if let title = section.title {
-                        Text(title.uppercased())
+                        Text(SettingsText.sectionHeader(title))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .tracking(0.6)

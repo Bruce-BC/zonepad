@@ -15,11 +15,14 @@ final class SettingsRenderTests: XCTestCase {
     }
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
 
-    func makeModel() throws -> SettingsModel {
+    /// `language`: the `[general] language` line, so the picker and the text agree (Task 11b review M6).
+    func makeModel(language: Language = .en) throws -> SettingsModel {
         let config = dir.appendingPathComponent("config.toml")
+        let general = language == .en ? "" : "\n[general]\nlanguage = \"\(language.rawValue)\"\n"
         try """
         # rendered sample
         prefix = "alt+tab"
+        \(general)
 
         [overlay]
         dim = 0.3
@@ -112,7 +115,8 @@ final class SettingsRenderTests: XCTestCase {
         let size = NSSize(width: 700, height: 1_500)
         for language in Language.allCases {
             L10n.language = language
-            let m = try makeModel()
+            let m = try makeModel(language: language)
+            XCTAssertEqual(m.configuration.language, language, "the picker shows the language the text is in")
             for (i, tab) in SettingsTab.allCases.enumerated() {
                 m.handle(PhysicalKey(name: String(i + 1))!, .command)
                 m.handle(.tab)

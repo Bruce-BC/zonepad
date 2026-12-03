@@ -196,6 +196,12 @@ enum SettingsText {
 }
 
 extension SettingsText {
+    /// A section header as drawn: small capitals in English; Korean as the table writes it (upper-casing would only hit
+    /// the English words inside it).
+    static func sectionHeader(_ title: String) -> String {
+        L10n.language == .en ? title.uppercased() : title
+    }
+
     /// Section titles inside a tab: a stop starts its section; stops without one stay in the section before.
     static func section(_ stop: SettingsStop) -> String? {
         switch stop {

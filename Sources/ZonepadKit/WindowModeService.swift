@@ -523,9 +523,8 @@ public final class WindowModeService {
         settledOffLock(w, frame: f, charged: charged)
     }
 
-    /// §23.7: a locked window settled off its lock (once per burst). The rule's open choice — go back (권고: locked =
-    /// 「마우스로 창 이동 불가」, the default) or keep the frame macOS gave it as the new lock (`[window_mode]
-    /// locked_accepts_os_tile`, a user decision still pending) — switches here and nowhere else. For now: go back.
+    /// §23.7: a locked window settled off its lock (once per burst) goes back to it. Decided 2026-12-03: go back once,
+    /// no option to keep the frame macOS gave it (spec §23.7 ZP-101, 88e994c).
     private func settledOffLock(_ w: Watch, frame f: Rect, charged: Bool) {
         trace("restore", w, [("lock", AppLog.frame(w.frame)), ("actual", AppLog.frame(f)), ("charged", charged ? "yes" : "no")])
         service.restore(w.window, to: w.frame, lockedFrom: w.frame)  // ends its landings / animation first (DIRECTIVES §7 ②)

@@ -86,6 +86,8 @@ struct Keycap: View {
     var body: some View {
         Text(text)
             .font(.system(size: 12, weight: .medium, design: .rounded))
+            .lineLimit(1)
+            .fixedSize()  // a key name never wraps (`space` was drawn as spa / ce)
             .frame(minWidth: 22, minHeight: 22)
             .padding(.horizontal, text.count > 1 ? 6 : 2)
             .background(

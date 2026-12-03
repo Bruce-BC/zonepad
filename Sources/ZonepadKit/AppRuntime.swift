@@ -510,6 +510,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if case .success(let c) = result, c.language != L10n.language {  // §24.5 ZP-89: no restart
             L10n.language = c.language
             menu?.languageChanged()  // the icon's description and tooltip; the menu itself is rebuilt each time it opens
+            abnormalExitNotice?.languageChanged()  // a notice on screen: title, text and buttons (review M3)
         }
         if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())

@@ -113,6 +113,19 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(SettingsText.section(.field("general.language")), "언어")
     }
 
+    /// Review M2: section headers are upper-cased in English only; Korean shows the table text as written, and the
+    /// Korean "session" is written one way (lower case) everywhere.
+    func testSectionHeadersUpperCaseInEnglishOnly() {
+        XCTAssertEqual(SettingsText.sectionHeader("Global chords"), "GLOBAL CHORDS")
+        L10n.language = .ko
+        XCTAssertEqual(SettingsText.sectionHeader("전역 chord"), "전역 chord")
+        var korean: [String] = []
+        for key in L10n.keys { korean.append(L10n.pair(key)!.ko) }
+        for e in SettingsRegistry.entries { korean += [e.title, e.help] }  // Korean now
+        XCTAssertEqual(korean.filter { $0.contains("Session") }, [], "Korean writes session in lower case")
+        XCTAssertEqual(SettingsRegistry.entry("overlay.dim")?.title, "배경 어둡기")
+    }
+
     func testFailureMessagesAreRedInBothLanguages() {
         let e = ConfigError(line: 2, message: "x", code: .ze402)
         for l in Language.allCases {

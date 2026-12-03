@@ -4,7 +4,7 @@
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
 - 로컬 설치본 build `8db7d31` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
-- 무료 · 후원은 선택 (spec §26) — menu 「후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 (`docs/MANUAL.md` 21절)
+- 무료 · 후원은 선택 (spec §26) — menu 「Sponsor… / 후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 (`docs/MANUAL.md` 21절)
 
 ## 1. 빌드
 
@@ -46,7 +46,7 @@
 - 순서: `~/Applications/Zonepad.app` 실행 → 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → Zonepad 켜기
 - 권한을 끄기 전에 `zonepad quit`로 앱을 먼저 종료 (실행 중 권한을 끄면 system 입력이 멈춘다는 보고)
 - 승인 후 `zonepad doctor`로 권한 · Secure Input · 단축키 충돌 확인
-- 로그인 시 자동 시작: menu bar의 「Start at login」을 사용자가 직접 켬 (자동 등록 없음)
+- 로그인 시 자동 시작: menu bar의 「Start at Login / 로그인 시 실행」을 사용자가 직접 켬 (자동 등록 없음)
 
 ## 6. menu bar 상태
 
@@ -54,8 +54,8 @@
 - 권한 없음: 손쉬운 사용 미승인
 - Secure Input: 암호 입력란 등으로 키 입력 차단 중
 - `config error (line N)`: 설정 오류, 직전 설정으로 계속 동작
-- menu 항목: 설정 다시 읽기 · 설정 열기 · Start at login · 「배치 구역 고정」 · 종료
-- 「배치 구역 고정」: check 표시 = 지금 켜짐 여부 (`[pinning] enabled` 또는 menu · CLI 로 바꾼 값) · 누르면 반대로 바꿈 · 바꾼 값은 설정 파일보다 우선하고 앱 재시작 때 설정값으로 복귀
+- menu 항목: 「Reload Config / config 다시 읽기」 · 「Open Config / config 열기」 · 「Start at Login / 로그인 시 실행」 · 「Pin Placed Zones / 배치 구역 고정」 · 「Quit zonepad / zonepad 종료」
+- 「Pin Placed Zones / 배치 구역 고정」: check 표시 = 지금 켜짐 여부 (`[pinning] enabled` 또는 menu · CLI 로 바꾼 값) · 누르면 반대로 바꿈 · 바꾼 값은 설정 파일보다 우선하고 앱 재시작 때 설정값으로 복귀
 
 ## 7. CLI
 
@@ -69,7 +69,7 @@
 - `zonepad list monitors|presets|windows|favorites [--json]` — `monitors` 에 방향 (`landscape` · `portrait`) 과 `empty` 열
 - `zonepad pin on|off|status|clear` — 배치 구역 고정 켜기 · 끄기 · 상태 (켜짐 여부 · 값 출처 `config` 또는 `menu/cli` · 고정 개수) · 기록 전부 지우기
 - `zonepad reload` · `zonepad doctor` · `zonepad quit`
-- `zonepad language en|ko|status` — 인터페이스 언어 (예정 · Task 11b, spec §24.5): 기본 영어 · 한국어 선택 · 메뉴 · overlay 안내 · 알림 · 설정 창이 재시작 없이 바뀜 · CLI 응답 · doctor · log 는 영어 고정 · 설정 `[general] language` · 설정 창 General 탭 (설치본 `8db7d31` = 메뉴 · 알림 한국어)
+- `zonepad language en|ko|status` — 인터페이스 언어 (예정 · Task 11b, spec §24.5): 기본 영어 · 한국어 선택 · 메뉴 · overlay 안내 · 알림 · 설정 창이 재시작 없이 바뀜 · CLI 응답 · doctor · log 는 영어 고정 · 설정 `[general] language` · 설정 창 General 탭 (설치본 `8db7d31` = 메뉴 · 알림 한국어) · Task 11b 설치 뒤 메뉴 · 알림이 영어 (기본) 로 바뀜 · 한국어 유지 = 설정 창 General → Language → 한국어 또는 `zonepad language ko`
 - `doctor` 첫 줄: `build: <commit>` (실행 중인 bundle 의 Info.plist `ZonepadBuildCommit` · 없으면 `build: unknown`, 예: `swift run`) — app 응답 · app 미실행 때 local 출력 모두 (§16.6b) · 대안: `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
 - `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off`
 - 오류 코드 · 보고서 (spec §21): CLI 실패 stderr `zonepad: ZE7xx …` (종료 코드 0/1/2/64 그대로) · `doctor` 의 `last_exit:` 줄 · `zonepad report [--since 24h|7d] [--out <dir>]` = log · doctor · 설정 (가림 처리) zip, 전송 없음 · 버그 보고 순서 `docs/BUG_REPORTING.md` · 양식 `.github/ISSUE_TEMPLATE/` · CI 실패 = `[CI] build-dmg failed on <branch>` issue (`docs/MANUAL.md` 22절)
@@ -290,7 +290,7 @@ grid = ["1 1 2",
 - [ ] 다른 앱 창으로 focus 이동(`alt+h/j/k/l` · 프리셋 단계 `enter`) 시 그 앱이 실제로 앞으로 오는지
 - [ ] `~/.local/bin/zonepad` symlink 를 인자 없이 실행했을 때 help 출력인지 앱 모드인지 확인
 - [ ] 모니터 번호 화면에서 `alt` 를 누른 채 `tab` 으로 커서를 옮기고 `alt` 를 놓으면 그 모니터의 프리셋 화면이 뜨는지 (flagsChanged 경로)
-- [ ] menu bar 「배치 구역 고정」 check 표시와 `zonepad pin status` 가 같은지
+- [ ] menu bar 「Pin Placed Zones / 배치 구역 고정」 check 표시와 `zonepad pin status` 가 같은지
 - [ ] 미리보기 판이 구역 번호 · 경계선을 가리지 않는지, 판 → 창 이동이 이어져 보이는지 (`ghost` · `live`)
 
 ## 13. 알려진 한계
