@@ -79,6 +79,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// §21.4 ZP-73 「버그 보고…」: builds the report zip and shows it (+ the bug form or the guideline); nil = hidden.
     public var onBugReport: (() -> Void)?
+    /// §21.3: the ZE901 notice is not answered yet → 「지난번 비정상 종료 — 보고서 만들기…」 heads the menu.
+    public var abnormalExitPending: () -> Bool = { false }
+    public var onAbnormalExitReport: (() -> Void)?
 
     public static let splitEditorMenuTitle = "분할 편집…"
     public static let monitorOrderMenuTitle = "모니터 순서…"
@@ -90,6 +93,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public static let supportMenuTitle = "후원…"
     /// §21.4 / §21.5: same as `zonepad report` (+ the bug form when `[report] issues_repo` is set).
     public static let bugReportMenuTitle = "버그 보고…"
+    public static let abnormalExitMenuTitle = "지난번 비정상 종료 — 보고서 만들기…"
 
     /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
     public static let pinMenuTitle = "배치 구역 고정"
@@ -132,7 +136,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         for i in Self.items(status: status, license: license, pinsOn: pinsEnabled(), loginOn: LoginItem.isEnabled,
                             editSplit: onEditSplit != nil, monitorOrder: onMonitorOrder != nil,
-                            donationURL: donationURL, bugReport: onBugReport != nil, target: self) {
+                            donationURL: donationURL, bugReport: onBugReport != nil,
+                            abnormalExitPending: abnormalExitPending() && onAbnormalExitReport != nil, target: self) {
             menu.addItem(i)
         }
     }
@@ -140,7 +145,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     /// The menu's items, built without a status item (tests read the titles). `target` nil = items act on nothing.
     static func items(status: AppStatus?, license: LicenseMenu?, pinsOn: Bool, loginOn: Bool, editSplit: Bool,
                       monitorOrder: Bool, donationURL: URL?, bugReport: Bool = false,
-                      target: MenuBarController?) -> [NSMenuItem] {
+                      abnormalExitPending: Bool = false, target: MenuBarController?) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         func action(_ title: String, _ selector: Selector) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: selector, keyEquivalent: "")
@@ -151,6 +156,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             let i = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             i.isEnabled = false
             items.append(i)
+        }
+        if abnormalExitPending {
+            items.append(action(Self.abnormalExitMenuTitle, #selector(MenuBarController.abnormalExitItem)))
+            items.append(.separator())
         }
         for line in status?.lines ?? [] { info(line) }
         if let line = license?.statusLine() { info(line) }
@@ -195,6 +204,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func deactivateLicense() { license?.onDeactivate() }
     @objc private func manageDevices() { license?.onManageDevices?() }
     @objc private func bugReportItem() { onBugReport?() }
+    @objc private func abnormalExitItem() { onAbnormalExitReport?() }
     @objc private func openSupport() { if let url = donationURL { onOpenURL(url) } }
 
     @objc private func toggleLogin() {
@@ -217,27 +227,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 // MARK: - diagnostics (§21.3 · §21.4)
 
 public enum DiagnosticDialogs {
-    /// §21.3 ZP-72: shown once after a launch that found the previous run ended abnormally; true = 「보고서 만들기」.
-    /// Ignoring it is final: the next abnormal exit asks again.
-    public static func abnormalExit(_ previous: PreviousRun) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "지난번 zonepad 가 비정상 종료됐습니다 (\(ErrorCode.ze901.rawValue))"
-        alert.informativeText = previous.doctorLine + "\n보고서 (zip) 는 이 Mac 에만 만들어지고 자동으로 보내지지 않음"
-        alert.addButton(withTitle: "보고서 만들기")
-        alert.addButton(withTitle: "닫기").keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    /// A report that could not be made (disk, permission).
-    public static func reportFailed(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = "보고서를 만들지 못했습니다"
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "확인")
-        NSApp.activate()
-        alert.runModal()
+    /// A report that could not be made (disk, permission) — shown without blocking main (`NoticePresenting`).
+    public static func reportFailed(_ message: String) -> Notice {
+        Notice(title: "보고서를 만들지 못했습니다", message: message, primary: "확인", secondary: "닫기")
     }
 }
 
@@ -297,14 +289,9 @@ public enum LicenseDialogs {
         if offerPortal, answer == .alertFirstButtonReturn, let portal { NSWorkspace.shared.open(portal) }
     }
 
-    /// §18.8: a zonepad chord pressed after the trial; true = the user chose 「라이선스…」.
-    public static func trialEnded() -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "zonepad 체험 종료"
-        alert.informativeText = "7일 체험이 끝나 단축키가 꺼짐 — 라이선스 키를 넣으면 바로 다시 동작"
-        alert.addButton(withTitle: "라이선스…")
-        alert.addButton(withTitle: "닫기").keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        return alert.runModal() == .alertFirstButtonReturn
-    }
+    /// §18.8: a zonepad chord pressed after the trial (licensed variant only); primary = 「라이선스…」. Shown through
+    /// `NoticePresenting` — it appears on a key press, not a menu choice, so it must not block main (Task 9 fix 1).
+    public static let trialEnded = Notice(title: "zonepad 체험 종료",
+                                          message: "7일 체험이 끝나 단축키가 꺼짐 — 라이선스 키를 넣으면 바로 다시 동작",
+                                          primary: "라이선스…", secondary: "닫기")
 }

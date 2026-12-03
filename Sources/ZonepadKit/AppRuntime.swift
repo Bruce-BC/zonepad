@@ -90,6 +90,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let appLog = AppLog(build: BuildInfo.current, unified: true)
     private let runMarker = RunMarker()
     private var watchdog: HangWatchdog?
+    /// Task 9 fix 1: notices the app shows unasked (ZE901, report failed, trial over) never block main.
+    private let notices = PanelNoticePresenter()
+    private var abnormalExitNotice: AbnormalExitNotice?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // a second instance quits before it prompts, takes the keyboard, adds a status item or starts timers
@@ -171,6 +174,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.onMonitorOrder = { [weak self] in self?.session.openMonitorOrder() }  // §16.18
         menu.donationURL = ZonepadSupportConfig.donationURL  // §26.1 ZP-67: nil = 「후원…」 hidden
         menu.onBugReport = { [weak self] in self?.bugReport(code: nil) }  // §21.4 「버그 보고…」
+        // §21.3: the ZE901 notice is a non-modal panel (return = report, esc = close) plus a menu item until answered
+        let exitNotice = AbnormalExitNotice(presenter: notices, makeReport: { [weak self] in self?.bugReport(code: .ze901) })
+        abnormalExitNotice = exitNotice
+        menu.abnormalExitPending = { [weak exitNotice] in exitNotice?.pending ?? false }
+        menu.onAbnormalExitReport = { [weak exitNotice] in exitNotice?.reportFromMenu() }
         commands = makeCommandHandler()
         startLicenseChecks()
         store.startWatching()
@@ -192,11 +200,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let dog = HangWatchdog(log: appLog)
         dog.start(on: tap)
         watchdog = dog
-        if case .abnormal = previous {  // §21.3: one notice; its button = the same report as the menu and the CLI
-            DispatchQueue.main.async { [weak self] in
-                if DiagnosticDialogs.abnormalExit(previous) { self?.bugReport(code: .ze901) }
-            }
-        }
+        exitNotice.present(previous)  // §21.3: returns at once (non-modal); nothing for a clean exit
         tap.perform { [weak self] in
             guard let self else { return }
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkPermissions() }
@@ -257,9 +261,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let last = lastTrialNotice, Date().timeIntervalSince(last) < 3_600 { return }
         lastTrialNotice = Date()
         licenseDialogOpen = true
-        let wantsKey = LicenseDialogs.trialEnded()
-        licenseDialogOpen = false
-        if wantsKey { enterLicenseKey() }
+        notices.show(LicenseDialogs.trialEnded) { [weak self] wantsKey in  // non-modal: it comes from a key press
+            self?.licenseDialogOpen = false
+            if wantsKey { self?.enterLicenseKey() }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -433,7 +438,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func bugReport(code: ErrorCode?) {
         switch buildReport(since: ReportRequest.defaultSince, out: nil) {
         case .failure(let e):
-            DiagnosticDialogs.reportFailed(e.message)
+            notices.show(DiagnosticDialogs.reportFailed(e.message)) { _ in }  // non-modal (Task 9 fix 1)
         case .success(let r):
             NSWorkspace.shared.activateFileViewerSelecting([r.zip])
             let v = ProcessInfo.processInfo.operatingSystemVersion
