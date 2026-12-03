@@ -43,6 +43,16 @@ private final class ReplyBox: @unchecked Sendable {
     }
 }
 
+/// §24.3: whether the settings window is recording a chord — set on main, read on the tap thread.
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return flag }
+        set { lock.lock(); flag = newValue; lock.unlock() }
+    }
+}
+
 private final class WeakBox<T: AnyObject>: @unchecked Sendable {
     weak var value: T?
     init(_ value: T) { self.value = value }
@@ -97,6 +107,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Task 9 fix 1: notices the app shows unasked (ZE901, report failed, trial over) never block main.
     private let notices = PanelNoticePresenter()
     private var abnormalExitNotice: AbnormalExitNotice?
+    /// §24 ZP-85: the settings window (main); `recording` lets zonepad's chords through while one is recorded.
+    private var settings: SettingsWindowController?
+    private let recording = LockedFlag()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // a second instance quits before it prompts, takes the keyboard, adds a status item or starts timers
@@ -194,6 +207,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.abnormalExitPending = { [weak exitNotice] in exitNotice?.pending ?? false }
         menu.onAbnormalExitReport = { [weak exitNotice] in exitNotice?.reportFromMenu() }
         setUpWindowModes()
+        setUpSettings()
         commands = makeCommandHandler()
         startLicenseChecks()
         store.startWatching()
@@ -225,6 +239,69 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.permissionTimer = timer
             self.checkPermissions()
         }
+    }
+
+    // MARK: - settings window (§24)
+
+    /// Main thread, at launch: the window is made when first opened (menu 「설정…」 `cmd+,`, `zonepad settings`).
+    private func setUpSettings() {
+        let flag = recording
+        session.passThrough = { flag.value }  // tap thread
+        var env = SettingsEnvironment()
+        env.displays = { [weak self] in self?.service.displays.displays() ?? [] }
+        env.reload = { [weak self] in self?.store.reload() }
+        env.overrideNote = { [weak self] id in self.flatMap { Self.overrideNote(id, service: $0.service) } }
+        env.clearOverride = { [weak self] id in
+            guard let service = self?.service else { return }
+            switch id {  // §24 controller note: saving in the window makes config the value again
+            case "pinning.enabled": service.pins.enabledOverride = nil
+            case "pinning.on_occupied": service.pins.occupiedOverride = nil
+            case "window_mode.default", "window_mode.per_monitor": if service.modes.source == "saved" { service.modes.resetModes() }
+            default: break
+            }
+        }
+        env.loginItemEnabled = { LoginItem.isEnabled }
+        env.setLoginItem = { LoginItem.setEnabled($0) }
+        env.openURL = { NSWorkspace.shared.open($0) }
+        env.revealConfig = { [weak self] in self?.revealConfig() }
+        env.makeReport = { [weak self] in self?.bugReport(code: nil) }
+        env.previewNumbers = { [weak self] in self?.previewMonitorNumbers() }
+        env.setRecording = { flag.value = $0 }
+        env.beep = { NSSound.beep() }
+        env.buildCommit = BuildInfo.current
+        let model = SettingsModel(configURL: store.url, layoutsURL: store.layoutsURL, environment: env)
+        settings = SettingsWindowController(model: model)
+        menu.onOpenSettings = { [weak self] in self?.settings?.show() }
+    }
+
+    /// The note a settings field shows while the menu or the CLI holds another value.
+    private static func overrideNote(_ id: String, service: PlacementService) -> String? {
+        switch id {
+        case "pinning.enabled":
+            return service.pins.enabledOverride.map { "Menu/CLI: \($0 ? "on" : "off") until zonepad restarts — saving here drops it" }
+        case "pinning.on_occupied":
+            return service.pins.occupiedOverride.map { "CLI: \($0.rawValue) until zonepad restarts — saving here drops it" }
+        case "window_mode.default", "window_mode.per_monitor":
+            return service.modes.source == "saved" ? "Set from the menu / CLI (kept in modes.json) — saving here drops it" : nil
+        default:
+            return nil
+        }
+    }
+
+    /// 「Show monitor numbers」: the monitor numbers for a moment, only while no session is on screen.
+    private func previewMonitorNumbers() {
+        guard session.isIdle else { NSSound.beep(); return }
+        overlay.show(.observation(displays: service.orderedDisplays()))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.session.isIdle else { return }
+            self.overlay.hide()
+        }
+    }
+
+    private func revealConfig() {
+        let url = store.url
+        if FileManager.default.fileExists(atPath: url.path) { NSWorkspace.shared.activateFileViewerSelecting([url]); return }
+        openConfig()
     }
 
     // MARK: - window modes (§23)
@@ -415,6 +492,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if case .success(let c) = result { appLog.level = c.logLevel }  // §21.2 `[debug] log_level`
         if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
+        settings?.refresh()  // §24.4: a hand edit shows in the open window (its error too)
     }
 
     /// Main thread, idle only: rebuilds the window mover when `animation.mode` / `duration_ms` change (§5.10).
@@ -497,6 +575,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                        layoutsURL: store.layoutsURL,  // §16.18
                        openURL: { NSWorkspace.shared.open($0) })  // §26.1 ZP-67 `zonepad support`
         handler.lastExit = { [weak self] in self?.runMarker.previous }  // §21.3 doctor `last_exit:`
+        handler.openSettings = { [weak self] in self?.settings?.show() }  // §24.1 `zonepad settings`
         handler.makeReport = { [weak self] since, out in  // §21.4 `zonepad report`
             guard let self else { return Self.gone }
             switch self.buildReport(since: since, out: out) {
@@ -563,6 +642,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append("event tap: \(tap.isRunning ? "running" : "stopped")")
         lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs, delayedMs: session.lastPrefixDelayMs))
         lines.append(CommandHandler.wildcardLine(store.current))
+        lines.append(CommandHandler.settingsLine(store.current))  // §24: what the settings window changed, in effect
         lines.append(CommandHandler.windowModeLine(service.modes.modes(), source: service.modes.source,
                                                    mouse: tap.isMouseListening))  // §23
         if let e = store.lastError {

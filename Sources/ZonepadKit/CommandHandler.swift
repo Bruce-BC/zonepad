@@ -38,6 +38,8 @@ public final class CommandHandler {
     public var lastExit: (() -> PreviousRun?)?
     /// §21.4 ZP-73: builds the report zip (`since` seconds, `out` folder or nil = default) and shows it; nil = not wired.
     public var makeReport: ((TimeInterval, URL?) -> ZonepadResponse)?
+    /// §24.1 ZP-85: opens the settings window (main); nil = not wired.
+    public var openSettings: (() -> Void)?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
                 doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
@@ -88,6 +90,12 @@ public final class CommandHandler {
     public static func prefixLatencyLine(_ ms: Int?, delayedMs: Int = 0) -> String {
         guard let ms else { return "prefix → overlay: not measured yet" }
         return "prefix → overlay: \(ms) ms" + (delayedMs > 0 ? " (delayed \(delayedMs) ms by overlay_delay_ms, not included)" : "")
+    }
+
+    /// §24 doctor line: the values the settings window changes most (prefix, animation), as in effect.
+    public static func settingsLine(_ c: ZonepadConfiguration) -> String {
+        "settings: prefix \(c.prefix.text) · animation \(c.animationMode.rawValue) \(c.animationDurationMs) ms"
+            + " · window mode default \(c.windowModes.defaultMode.rawValue) · on_occupied \(c.pinningOnOccupied.rawValue)"
     }
 
     /// §16.12 doctor line: whether the wildcard flow is on.
@@ -153,6 +161,10 @@ public final class CommandHandler {
             return ZonepadResponse(ok: true, message: license.doctorLine)
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
         case .support: return support()
+        case .settings:  // §24.1: no permission or license needed
+            guard let openSettings else { return ZonepadResponse(ok: false, message: "the settings window is not available in this process") }
+            openSettings()
+            return ZonepadResponse(ok: true, message: "settings window open")
         case .report(let since, let out):  // §21.4: no permission, license or network involved
             guard let makeReport else { return ZonepadResponse(ok: false, message: "report is not available in this process") }
             return makeReport(since, out.map { URL(fileURLWithPath: $0, isDirectory: true) })

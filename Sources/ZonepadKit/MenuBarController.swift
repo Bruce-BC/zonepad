@@ -172,6 +172,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private var status: AppStatus?
     /// §18: license status line and actions; nil = no license items.
     public var license: LicenseMenu?
+    /// §24.1 ZP-85 「설정…」 (`cmd+,`): the settings window; nil = item not shown.
+    public var onOpenSettings: (() -> Void)?
     /// §16.17 「분할 편집…」 / §16.18 「모니터 순서…」: open the editors (keyboard from there on); nil = items not shown.
     public var onEditSplit: (() -> Void)?
     public var onMonitorOrder: (() -> Void)?
@@ -190,6 +192,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public var onUnlockWindow: (() -> Void)?
     private var shownModes: [WindowMode] = []
 
+    public static let settingsMenuTitle = "설정…"
     public static let splitEditorMenuTitle = "분할 편집…"
     public static let monitorOrderMenuTitle = "모니터 순서…"
 
@@ -257,7 +260,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                             editSplit: onEditSplit != nil, monitorOrder: onMonitorOrder != nil,
                             donationURL: donationURL, bugReport: onBugReport != nil,
                             abnormalExitPending: abnormalExitPending() && onAbnormalExitReport != nil,
-                            modes: onSetMode != nil ? windowModes() : nil, unlock: onUnlockWindow != nil, target: self) {
+                            modes: onSetMode != nil ? windowModes() : nil, unlock: onUnlockWindow != nil,
+                            settings: onOpenSettings != nil, target: self) {
             menu.addItem(i)
         }
     }
@@ -296,7 +300,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     static func items(status: AppStatus?, license: LicenseMenu?, pinsOn: Bool, loginOn: Bool, editSplit: Bool,
                       monitorOrder: Bool, donationURL: URL?, bugReport: Bool = false,
                       abnormalExitPending: Bool = false, modes: [WindowMode]? = nil, unlock: Bool = false,
-                      target: MenuBarController?) -> [NSMenuItem] {
+                      settings: Bool = false, target: MenuBarController?) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         func action(_ title: String, _ selector: Selector) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: selector, keyEquivalent: "")
@@ -319,6 +323,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             items.append(action("Open Accessibility Settings…", #selector(MenuBarController.openAccessibility)))
         }
         items.append(.separator())
+        if settings {  // §24.1: the main way to change options; the file items stay for advanced users
+            let s = action(Self.settingsMenuTitle, #selector(MenuBarController.openSettingsItem))
+            s.keyEquivalent = ","
+            s.keyEquivalentModifierMask = .command
+            items.append(s)
+        }
         items.append(action("Reload Config", #selector(MenuBarController.reload)))
         items.append(action("Open Config", #selector(MenuBarController.openConfig)))
         let login = action("Start at Login", #selector(MenuBarController.toggleLogin))
@@ -349,6 +359,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func reload() { onReload() }
+    @objc private func openSettingsItem() { onOpenSettings?() }
     @objc private func openConfig() { onOpenConfig() }
     @objc private func quit() { onQuit() }
     @objc private func togglePinsItem() { onTogglePins() }

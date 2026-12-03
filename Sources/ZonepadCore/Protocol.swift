@@ -63,6 +63,8 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case modeReset
     /// §23.3 ZP-82: `zonepad unlock` — the focused window leaves the locked mode.
     case unlock
+    /// §24.1 ZP-85: `zonepad settings` — open the settings window.
+    case settings
 }
 
 /// §21.4: `zonepad report` defaults and parsing.
@@ -185,6 +187,7 @@ public enum CLIParser {
       unlock                                        release the focused window from the locked mode
       preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
       monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
+      settings                                      open the settings window (every option, keyboard only)
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission, license
       license <activate <key>|status|deactivate>    license commands (the free build answers: not required)
@@ -229,13 +232,14 @@ public enum CLIParser {
         case "--help", "-h", "help": return a.isEmpty ? .success(.help) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "--version", "-v", "version": return a.isEmpty ? .success(.version) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "app": return a.isEmpty ? .success(.runApp) : fail("unexpected arguments: \(a.joined(separator: " "))")
-        case "reload", "doctor", "quit", "support", "unlock":
+        case "reload", "doctor", "quit", "support", "unlock", "settings":
             guard a.isEmpty else { return fail("unexpected arguments: \(a.joined(separator: " "))") }
             switch cmd {
             case "reload": return req(.reload)
             case "doctor": return req(.doctor)
             case "support": return req(.support)
             case "unlock": return req(.unlock)
+            case "settings": return req(.settings)
             default: return req(.quit)
             }
         case "mode":  // §23.1

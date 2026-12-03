@@ -359,6 +359,9 @@ public final class SettingsModel: ObservableObject {
         }
     }
 
+    /// The window closes: what was typed is saved, a recording ends (the event tap takes the chords again).
+    public func endInteraction() { commitOrCancelBeforeLeaving() }
+
     /// Leaving a field (tab switch, mouse focus) saves what was typed (§24.2: no save button).
     private func commitOrCancelBeforeLeaving() {
         switch interaction {

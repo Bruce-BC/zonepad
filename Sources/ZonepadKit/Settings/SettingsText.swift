@@ -41,11 +41,21 @@ enum SettingsText {
 
     static func buttonTitle(_ b: SettingsButton) -> String {
         switch b {
-        case .previewNumbers: return "Show monitor numbers"
-        case .makeReport: return "Make bug report…"
-        case .revealConfig: return "Show config file in Finder"
-        case .sponsors: return "Sponsor on GitHub"
-        case .koFi: return "Buy me a coffee (Ko-fi)"
+        case .previewNumbers: return "Monitor numbers on screen"
+        case .makeReport: return "Bug report"
+        case .revealConfig: return "Config file"
+        case .sponsors: return "GitHub Sponsors"
+        case .koFi: return "Ko-fi"
+        }
+    }
+
+    static func buttonLabel(_ b: SettingsButton) -> String {
+        switch b {
+        case .previewNumbers: return "Show"
+        case .makeReport: return "Make report…"
+        case .revealConfig: return "Show in Finder"
+        case .sponsors: return "Sponsor…"
+        case .koFi: return "Buy me a coffee…"
         }
     }
 
@@ -54,8 +64,8 @@ enum SettingsText {
         case .previewNumbers: return "Every monitor shows its number for a moment."
         case .makeReport: return "Logs, doctor and config in a zip you can attach to an issue. Nothing is sent."
         case .revealConfig: return "For advanced users: ~/.config/zonepad/config.toml (this window writes it for you)."
-        case .sponsors: return "GitHub Sponsors in your browser."
-        case .koFi: return "Ko-fi in your browser, no account needed."
+        case .sponsors: return "Opens GitHub Sponsors in your browser."
+        case .koFi: return "Opens Ko-fi in your browser, no account needed."
         }
     }
 
@@ -146,4 +156,27 @@ enum SettingsText {
     static let orderReset = "Monitor order back to automatic"
     static func invalidAddress(_ s: String) -> String { "'\(s)' is not a zone address (monitor.preset.zones, e.g. 1.3.12)" }
     static func loginFailed(_ m: String) -> String { "Start at login could not be changed: \(m)" }
+}
+
+extension SettingsText {
+    /// Section titles inside a tab: a stop starts its section; stops without one stay in the section before.
+    static func section(_ stop: SettingsStop) -> String? {
+        switch stop {
+        case .field("prefix"): return "Session"
+        case .field("placement.target_fullscreen"): return "Placement"
+        case .field("look.native"): return "Window picker"
+        case .field("multi.enabled"): return "Multi-mapping"
+        case .field("focus_control.prefix"): return "Global chords"
+        case .field("keys.confirm"): return "Keys inside a session"
+        case .field("focus_control.labels"): return "Window labels"
+        case .field("reserved"): return "Doctor"
+        case .field("window_mode.default"): return "Modes"
+        case .field("pinning.on_occupied"): return "Pinned zones"
+        case .field("animation.mode"): return "Animation"
+        case .field("overlay.dim"): return "Overlay"
+        case .field("pinning.enabled"): return "Behaviour"
+        case .field("debug.placement_trace"): return "Diagnostics"
+        default: return nil
+        }
+    }
 }
