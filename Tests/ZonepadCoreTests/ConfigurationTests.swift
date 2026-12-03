@@ -78,10 +78,24 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(c.monitorOrder, .leftToRight)
         XCTAssertEqual(c.mergeReleaseGraceMs, 80)
     }
-    func testFileWithoutFocusTableDisablesFocusChords() throws { XCTAssertEqual(try ConfigurationLoader.parse("prefix = \"ctrl+;\"\n").0.focus, [:]) }
+    /// §24.2 ZP-86 bug fix: a file without `[focus]` (e.g. one the settings window created) keeps the default chords.
+    func testFocusChordsStayDefaultWhenFileExists() throws {
+        XCTAssertEqual(try ConfigurationLoader.parse("prefix = \"ctrl+;\"\n").0.focus, ZonepadConfiguration.defaults.focus)
+        XCTAssertEqual(try ConfigurationLoader.parse("[overlay]\ndim = 0.3\n").0.focus, ZonepadConfiguration.defaults.focus)
+    }
+    /// A partial table changes only its directions; `""` turns one direction off.
     func testPartialFocusTable() throws {
-        let c = try ConfigurationLoader.parse("[focus]\nwest = \"alt+a\"\n").0
-        XCTAssertEqual(Set(c.focus.keys), [.west])
+        let c = try ConfigurationLoader.parse("[focus]\nwest = \"ctrl+alt+h\"\nnorth = \"\"\n").0
+        XCTAssertEqual(c.focus[.west], KeyChord(modifiers: [.control, .option], key: .h))
+        XCTAssertNil(c.focus[.north])
+        XCTAssertEqual(c.focus[.south], ZonepadConfiguration.defaults.focus[.south])
+        XCTAssertEqual(c.focus[.east], ZonepadConfiguration.defaults.focus[.east])
+    }
+    /// §24.3: `""` = off for the optional keys (the settings window's delete).
+    func testEmptyStringTurnsOptionalKeysOff() throws {
+        let c = try ConfigurationLoader.parse("[keys]\nnotice = \"\"\nunlock = \"\"\nmode_cycle = \"\"\n").0
+        XCTAssertNil(c.keys.notice); XCTAssertNil(c.keys.unlock); XCTAssertNil(c.keys.modeCycle)
+        XCTAssertThrowsError(try ConfigurationLoader.parse("[keys]\nconfirm = \"\"\n"), "confirm is never off")
     }
     func testMonitorOrderArray() throws { XCTAssertEqual(try ConfigurationLoader.parse("[monitors]\norder = [\"A\",\"B\"]\n").0.monitorOrder, .uuids(["A","B"])) }
     func testInvalidPresetRemovesOnlyThatKey() throws {

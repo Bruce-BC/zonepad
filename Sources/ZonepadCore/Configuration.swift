@@ -216,7 +216,7 @@ private struct RawConfig: Decodable {
     var report: RawReport?
     var windowMode: RawWindowMode?
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
         case placement, report
         case windowMode = "window_mode"
@@ -228,12 +228,15 @@ private struct RawConfig: Decodable {
     }
 }
 
-private struct RawFocus: Decodable { var west, south, north, east: String? }
+private struct RawFocus: Decodable {
+    var west, south, north, east: String?
+    enum CodingKeys: String, CodingKey, CaseIterable { case west, south, north, east }
+}
 
 private struct RawMonitors: Decodable {
     /// nil = not set or `custom` (the editor's list from `layouts.toml` over left to right).
     var order: MonitorOrder?
-    enum CodingKeys: String, CodingKey { case order }
+    enum CodingKeys: String, CodingKey, CaseIterable { case order }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if !c.contains(.order) { order = nil; return }
@@ -257,48 +260,57 @@ private struct RawOverlay: Decodable {
     var showOnPrefix: Bool?
     var outlineWidth: Double?
     var labelAlpha: Double?
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case dim; case labelWhite = "label_white"; case showOnPrefix = "show_on_prefix"; case outlineWidth = "outline_width"; case labelAlpha = "label_alpha"
     }
 }
 
 /// `auto` / `auto_count` (§16.3, dropped) are unknown keys now and are ignored like any other unknown key.
-private struct RawFavorites: Decodable { var list: [String]? }
+private struct RawFavorites: Decodable {
+    var list: [String]?
+    enum CodingKeys: String, CodingKey, CaseIterable { case list }
+}
 
 private struct RawPinning: Decodable {
     var enabled: Bool?
     var onOccupied: String?
-    enum CodingKeys: String, CodingKey { case enabled; case onOccupied = "on_occupied" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case enabled; case onOccupied = "on_occupied" }
 }
 
-private struct RawWildcard: Decodable { var enabled: Bool? }
+private struct RawWildcard: Decodable {
+    var enabled: Bool?
+    enum CodingKeys: String, CodingKey, CaseIterable { case enabled }
+}
 
 /// §20.2: `[look]`.
-private struct RawLook: Decodable { var native: Bool? }
+private struct RawLook: Decodable {
+    var native: Bool?
+    enum CodingKeys: String, CodingKey, CaseIterable { case native }
+}
 
 /// §16.22: `[placement]`.
 private struct RawPlacement: Decodable {
     var targetFullscreen: String?
-    enum CodingKeys: String, CodingKey { case targetFullscreen = "target_fullscreen" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case targetFullscreen = "target_fullscreen" }
 }
 
 private struct RawDebug: Decodable {
     var placementTrace: Bool?
     var logLevel: String?
-    enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace"; case logLevel = "log_level" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case placementTrace = "placement_trace"; case logLevel = "log_level" }
 }
 
 /// §23.1: `[window_mode]`.
 private struct RawWindowMode: Decodable {
     var defaultMode: String?
     var perMonitor: [String: String]?
-    enum CodingKeys: String, CodingKey { case defaultMode = "default"; case perMonitor = "per_monitor" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case defaultMode = "default"; case perMonitor = "per_monitor" }
 }
 
 /// §21.5: `[report]`.
 private struct RawReport: Decodable {
     var issuesRepo: String?
-    enum CodingKeys: String, CodingKey { case issuesRepo = "issues_repo" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case issuesRepo = "issues_repo" }
 }
 
 /// §17.8: `[multi]`.
@@ -308,7 +320,7 @@ private struct RawMulti: Decodable {
     var skipKey: String?
     var allowSameZone: Bool?
     var visibleCards: Int?
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case enabled, key
         case skipKey = "skip_key"
         case allowSameZone = "allow_same_zone"
@@ -326,7 +338,7 @@ private struct RawKeys: Decodable {
     var notice: String?
     var unlock: String?
     var modeCycle: String?
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case confirm, multi, order, notice, unlock
         case modeCycle = "mode_cycle"
         case splitEditor = "split_editor"
@@ -335,12 +347,15 @@ private struct RawKeys: Decodable {
 }
 
 /// §17.3: the window picker's chord and the label keys it shares with the window hints (§17.6).
-private struct RawFocusControl: Decodable { var labels: String?; var prefix: String? }
+private struct RawFocusControl: Decodable {
+    var labels: String?; var prefix: String?
+    enum CodingKeys: String, CodingKey, CaseIterable { case labels, prefix }
+}
 
 private struct RawAnimation: Decodable {
     var mode: String?
     var durationMs: Int?
-    enum CodingKeys: String, CodingKey { case mode; case durationMs = "duration_ms" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case mode; case durationMs = "duration_ms" }
 }
 
 private struct RawPresetResult: Decodable {
@@ -357,7 +372,7 @@ private struct RawPreset: Decodable {
     var cols: [Double]?
     var rows: [Double]?
 
-    enum CodingKeys: String, CodingKey { case name, grid, cols, rows }
+    enum CodingKeys: String, CodingKey, CaseIterable { case name, grid, cols, rows }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decodeIfPresent(String.self, forKey: .name)
@@ -454,6 +469,33 @@ public struct ConfigurationLoader {
         return nil
     }
 
+    /// §24.4 ZP-88: every key the parser reads, `table.key` (root keys bare; `presets.*.grid` for each preset table),
+    /// derived from the decoder's own coding keys — the settings registry is checked against this list.
+    public static let knownKeys: [String] = {
+        func keys<K: CodingKey & CaseIterable>(_ type: K.Type, _ table: String) -> [String] {
+            K.allCases.map { "\(table).\($0.stringValue)" }
+        }
+        let tables: [String: [String]] = [
+            "focus": keys(RawFocus.CodingKeys.self, "focus"),
+            "monitors": keys(RawMonitors.CodingKeys.self, "monitors"),
+            "overlay": keys(RawOverlay.CodingKeys.self, "overlay"),
+            "animation": keys(RawAnimation.CodingKeys.self, "animation"),
+            "presets": keys(RawPreset.CodingKeys.self, "presets.*"),
+            "favorites": keys(RawFavorites.CodingKeys.self, "favorites"),
+            "pinning": keys(RawPinning.CodingKeys.self, "pinning"),
+            "focus_control": keys(RawFocusControl.CodingKeys.self, "focus_control"),
+            "wildcard": keys(RawWildcard.CodingKeys.self, "wildcard"),
+            "debug": keys(RawDebug.CodingKeys.self, "debug"),
+            "multi": keys(RawMulti.CodingKeys.self, "multi"),
+            "keys": keys(RawKeys.CodingKeys.self, "keys"),
+            "look": keys(RawLook.CodingKeys.self, "look"),
+            "placement": keys(RawPlacement.CodingKeys.self, "placement"),
+            "report": keys(RawReport.CodingKeys.self, "report"),
+            "window_mode": keys(RawWindowMode.CodingKeys.self, "window_mode"),
+        ]
+        return RawConfig.CodingKeys.allCases.flatMap { tables[$0.stringValue] ?? [$0.stringValue] }
+    }()
+
     public static func parse(_ text: String) throws(ConfigError) -> (ZonepadConfiguration, warnings: [String]) {
         let raw: RawConfig
         do {
@@ -517,15 +559,14 @@ public struct ConfigurationLoader {
             c.reserved = list
         }
 
-        // A file without [focus] disables focus chords; a partial table binds only its directions.
-        var focus: [Direction: KeyChord] = [:]
+        // §24.2 ZP-86: a missing key is its default, in a file too (a file without [focus] keeps the default chords);
+        // `""` turns one direction off
         if let f = raw.focus {
-            if let s = f.west { focus[.west] = try globalChord(s, "focus", "west") }
-            if let s = f.south { focus[.south] = try globalChord(s, "focus", "south") }
-            if let s = f.north { focus[.north] = try globalChord(s, "focus", "north") }
-            if let s = f.east { focus[.east] = try globalChord(s, "focus", "east") }
+            for (d, s) in [(Direction.west, f.west), (.south, f.south), (.north, f.north), (.east, f.east)] {
+                guard let s else { continue }
+                c.focus[d] = s.isEmpty ? nil : try globalChord(s, "focus", d.rawValue)
+            }
         }
-        c.focus = focus
 
         if let o = raw.monitors?.order {
             c.monitorOrder = o
@@ -665,9 +706,10 @@ public struct ConfigurationLoader {
             }
             if let s = k.order { c.keys.order = try key(s, "order") }
             if let s = k.splitEditor { c.keys.splitEditor = try key(s, "split_editor") }
-            if let s = k.notice { c.keys.notice = try key(s, "notice") }
-            if let s = k.unlock { c.keys.unlock = try key(s, "unlock") }  // §23.3
-            if let s = k.modeCycle { c.keys.modeCycle = try globalChord(s, "keys", "mode_cycle") }  // §23.1
+            // §24.3: `""` = off for the keys that may be off (the settings window's delete)
+            if let s = k.notice { c.keys.notice = s.isEmpty ? nil : try key(s, "notice") }
+            if let s = k.unlock { c.keys.unlock = s.isEmpty ? nil : try key(s, "unlock") }  // §23.3
+            if let s = k.modeCycle { c.keys.modeCycle = s.isEmpty ? nil : try globalChord(s, "keys", "mode_cycle") }  // §23.1
             if let list = k.sessionFocus {
                 guard list.count == Direction.allCases.count else {
                     throw err("keys.session_focus needs 4 keys (west, south, north, east), got \(list.count)", "keys", "session_focus")
