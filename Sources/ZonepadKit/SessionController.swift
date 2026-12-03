@@ -219,12 +219,16 @@ public final class SessionController {
     public var tilingAllowed: () -> Bool = { true }
     /// Effect side (through `schedule`): a zonepad chord was let through because of the gate (trial-expired notice).
     public var onBlockedChord: (() -> Void)?
+    /// §24.3: true while the settings window records a chord (input thread; the app gives a lock-protected flag).
+    public var passThrough: () -> Bool = { false }
 
     /// Returns whether the key event must be swallowed.
     @discardableResult
     public func handle(_ event: InputEvent) -> Bool {
         // monitor count only matters inside modal stages; idle keystrokes stay cheap
         let idle = machine.stage == .idle
+        // §24.3: the settings window records a chord — zonepad's idle chords reach it instead of starting anything
+        if idle, case .keyDown(let stroke, _) = event, machine.isIdleChord(stroke), passThrough() { return false }
         if idle, case .keyDown(let stroke, _) = event, !stroke.isRepeat, machine.isIdleChord(stroke), !tilingAllowed() {
             if let notice = onBlockedChord { schedule(notice) }
             return false

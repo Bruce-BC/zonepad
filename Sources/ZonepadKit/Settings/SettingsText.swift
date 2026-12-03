@@ -1,0 +1,149 @@
+import Foundation
+import ZonepadCore
+
+/// spec §24 settings window: every string the window shows that is not a registry title or help line, in one place
+/// (Task 11b §24.5 moves them to the string table, English default / Korean).
+enum SettingsText {
+    static let windowTitle = "zonepad Settings"
+
+    static func tabTitle(_ tab: SettingsTab) -> String {
+        switch tab {
+        case .general: return "General"
+        case .keys: return "Keys"
+        case .layouts: return "Layouts"
+        case .windowModes: return "Window modes"
+        case .monitors: return "Monitors"
+        case .appearance: return "Appearance"
+        case .advanced: return "Advanced"
+        case .support: return "Support"
+        }
+    }
+
+    static func tabSymbol(_ tab: SettingsTab) -> String {
+        switch tab {
+        case .general: return "gearshape"
+        case .keys: return "keyboard"
+        case .layouts: return "rectangle.split.2x2"
+        case .windowModes: return "macwindow.on.rectangle"
+        case .monitors: return "display.2"
+        case .appearance: return "paintpalette"
+        case .advanced: return "wrench.and.screwdriver"
+        case .support: return "heart"
+        }
+    }
+
+    // fields that are not config keys
+    static let loginItemTitle = "Start at login"
+    static let loginItemHelp = "Open zonepad when you log in (macOS login items)."
+    static let orderListTitle = "Order"
+    static let orderListHelp = "The numbers the monitors get. Saved to layouts.toml."
+    static let orderLockedHelp = "Locked: Monitor numbers is set to a fixed rule. Choose custom to edit the order."
+
+    static func buttonTitle(_ b: SettingsButton) -> String {
+        switch b {
+        case .previewNumbers: return "Show monitor numbers"
+        case .makeReport: return "Make bug report…"
+        case .revealConfig: return "Show config file in Finder"
+        case .sponsors: return "Sponsor on GitHub"
+        case .koFi: return "Buy me a coffee (Ko-fi)"
+        }
+    }
+
+    static func buttonHelp(_ b: SettingsButton) -> String {
+        switch b {
+        case .previewNumbers: return "Every monitor shows its number for a moment."
+        case .makeReport: return "Logs, doctor and config in a zip you can attach to an issue. Nothing is sent."
+        case .revealConfig: return "For advanced users: ~/.config/zonepad/config.toml (this window writes it for you)."
+        case .sponsors: return "GitHub Sponsors in your browser."
+        case .koFi: return "Ko-fi in your browser, no account needed."
+        }
+    }
+
+    static let supportLine = "Free. If it saves you a reach for the mouse, you can buy me a coffee."
+    static let supportNoLinks = "Support links are not set in this build."
+    static func versionLine(version: String, build: String?) -> String { "zonepad \(version) · build \(build ?? "unknown")" }
+
+    // values
+    static let off = "Off"
+    static let pressChord = "Press a chord…"
+    static let pressKey = "Press a key…"
+    static func pressKeys(_ done: Int, of count: Int) -> String { "Press key \(done + 1) of \(count)…" }
+    static let directionNames = ["west", "south", "north", "east"]
+    static let defaultChoice = "Default"
+    static let addFavorite = "Add favourite…"
+    static let favoritePlaceholder = "monitor.preset.zones, e.g. 1.3.12"
+    static let noFavorites = "No favourites yet."
+    static let notConnected = "not connected"
+    static let emptySlot = "empty"
+    static let inConfigFile = "config.toml"
+    static let setMarker = "changed"
+
+    static func choiceTitle(_ value: String) -> String {
+        switch value {
+        case "custom": return "Custom"
+        case "left-to-right": return "Left to right"
+        case "top-to-bottom": return "Top to bottom"
+        case "uuids": return "UUID list"
+        default: return value.prefix(1).uppercased() + value.dropFirst()
+        }
+    }
+
+    // hints (the bottom bar)
+    static let hintBrowse = "tab next · ⇧tab back · ⌘1–8 tabs · ⌘⌫ reset · ⌘Z undo · esc close"
+    static func hint(for kind: SettingKind) -> String {
+        switch kind {
+        case .bool: return "space toggle"
+        case .int, .double: return "← → change · return type"
+        case .choice, .monitorOrder: return "← → choose"
+        case .chord, .key, .keyList: return "space record · delete clear"
+        case .text, .chordList: return "return edit · delete clear"
+        case .addressList: return "↑↓ select · ⌥↑↓ move · delete remove · return edit/add"
+        case .modeMap: return "↑↓ monitor · ← → mode · delete default"
+        case .presetTables: return "arrows select · return edit · r rename · v copy · x clear"
+        case .alias: return ""
+        }
+    }
+    static let hintOrder = "↑↓ select · ⌥↑↓ move · x automatic"
+    static let hintButton = "space press"
+    static let hintEditing = "return save · esc cancel · tab save and next"
+    static let hintRecording = "esc cancel · delete clear"
+    static func hintSplit(_ stage: SplitEditorStage) -> String {
+        switch stage {
+        case .size: return "a d columns · w s rows · space paint · x clear slot · esc close"
+        case .paint: return "wasd move · ⇧ extend · 1–9 zone · x empty · space weights · esc back"
+        case .weights: return "wasd cell · q e narrower/wider (⇧ rows) · space save · esc back"
+        }
+    }
+    static func splitStageTitle(_ stage: SplitEditorStage) -> String {
+        switch stage {
+        case .size: return "Size"
+        case .paint: return "Zones"
+        case .weights: return "Weights"
+        }
+    }
+    static func splitEditorTitle(_ key: PresetKey, name: String) -> String { "Editing slot \(key.rawValue) — \(name)" }
+
+    // messages (the status line)
+    static func saved(_ id: String) -> String { "Saved \(id)" }
+    static let undone = "Undone"
+    static let nothingToUndo = "Nothing to undo"
+    static func refused(_ e: ConfigError) -> String { "Not saved — \(e.code.rawValue): \(e.message)" }
+    static func writeFailed(_ path: String, _ error: String) -> String { "Cannot write \(path): \(error)" }
+    static func fileError(_ e: ConfigError) -> String {
+        "config.toml has an error\(e.line.map { " on line \($0)" } ?? "") (\(e.code.rawValue)): \(e.message) — the app keeps the previous settings"
+    }
+    static let needsModifier = "Hold ctrl, alt or cmd with the key"
+    static let unknownKey = "zonepad cannot use this key"
+    static func slotLocked(_ k: PresetKey) -> String {
+        "Slot \(k.rawValue) is set in config.toml, which wins — x removes it from config.toml"
+    }
+    static func slotSaved(_ k: PresetKey) -> String { "Saved slot \(k.rawValue) to layouts.toml" }
+    static func slotCleared(_ k: PresetKey) -> String { "Cleared slot \(k.rawValue)" }
+    static func slotCopied(_ from: PresetKey, _ to: PresetKey) -> String { "Copied \(from.rawValue) to \(to.rawValue)" }
+    static let noFreeSlot = "No free custom slot (z x c) — clear one first"
+    static let orderLocked = "The order is fixed by Monitor numbers — choose custom first"
+    static let orderSaved = "Monitor order saved"
+    static let orderReset = "Monitor order back to automatic"
+    static func invalidAddress(_ s: String) -> String { "'\(s)' is not a zone address (monitor.preset.zones, e.g. 1.3.12)" }
+    static func loginFailed(_ m: String) -> String { "Start at login could not be changed: \(m)" }
+}

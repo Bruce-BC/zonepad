@@ -212,7 +212,7 @@ public enum SettingsRegistry {
         },
         SettingEntry("favorites", "list", .addressList, .layouts, "Favourites",
                      "Zone addresses the grave key cycles through (monitor.preset.zones, e.g. 1.3.12).") {
-            .list($0.favorites.map(\.text))
+            c in .list(c.favorites.map { $0.text(using: c.presets[$0.preset]) })  // `2.q.1w`: the grid's letters
         },
 
         // Window modes
