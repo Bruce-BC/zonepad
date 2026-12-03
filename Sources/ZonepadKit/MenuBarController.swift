@@ -171,6 +171,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public var onMonitorOrder: (() -> Void)?
     /// §26.1 ZP-67 「후원…」: the donation page; nil = item hidden. Opened with `onOpenURL` (the default browser).
     public var donationURL: URL?
+    /// §26.6 「Buy Me a Coffee…」 (Ko-fi); nil = hidden.
+    public var koFiURL: URL?
+    /// §26.6 「About zonepad」: version, build and the two links (the settings window's Support tab); nil = hidden.
+    public var onAbout: (() -> Void)?
     public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// §21.4 ZP-73 「버그 보고…」: builds the report zip and shows it (+ the bug form or the guideline); nil = hidden.
     public var onBugReport: (() -> Void)?
@@ -194,6 +198,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public static var manageDevicesMenuTitle: String { L10n.t("menu.manageDevices") }
     /// §26.1 ZP-67 / ZP-68: the only in-app donation mention — no popup, no launch-count reminder.
     public static var supportMenuTitle: String { L10n.t("menu.support") }
+    public static var koFiMenuTitle: String { L10n.t("menu.koFi") }
+    public static var aboutMenuTitle: String { L10n.t("menu.about") }
     /// §21.4 / §21.5: same as `zonepad report` (+ the bug form when `[report] issues_repo` is set).
     public static var bugReportMenuTitle: String { L10n.t("menu.bugReport") }
     public static var abnormalExitMenuTitle: String { L10n.t("menu.abnormalExit") }
@@ -252,10 +258,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         for i in Self.items(status: status, license: license, pinsOn: pinsEnabled(), loginOn: LoginItem.isEnabled,
                             editSplit: onEditSplit != nil, monitorOrder: onMonitorOrder != nil,
-                            donationURL: donationURL, bugReport: onBugReport != nil,
+                            donationURL: donationURL, koFiURL: koFiURL, bugReport: onBugReport != nil,
                             abnormalExitPending: abnormalExitPending() && onAbnormalExitReport != nil,
                             mode: onSetMode != nil ? windowMode() : nil, unlock: onUnlockWindow != nil,
-                            settings: onOpenSettings != nil, target: self) {
+                            settings: onOpenSettings != nil, about: onAbout != nil, target: self) {
             menu.addItem(i)
         }
     }
@@ -278,9 +284,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// The menu's items, built without a status item (tests read the titles). `target` nil = items act on nothing.
     static func items(status: AppStatus?, license: LicenseMenu?, pinsOn: Bool, loginOn: Bool, editSplit: Bool,
-                      monitorOrder: Bool, donationURL: URL?, bugReport: Bool = false,
+                      monitorOrder: Bool, donationURL: URL?, koFiURL: URL? = nil, bugReport: Bool = false,
                       abnormalExitPending: Bool = false, mode: WindowMode? = nil, unlock: Bool = false,
-                      settings: Bool = false, target: MenuBarController?) -> [NSMenuItem] {
+                      settings: Bool = false, about: Bool = false, target: MenuBarController?) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         func action(_ title: String, _ selector: Selector) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: selector, keyEquivalent: "")
@@ -332,8 +338,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             items.append(manage)
         }
         items.append(.separator())
+        if about { items.append(action(Self.aboutMenuTitle, #selector(MenuBarController.aboutItem))) }
         if bugReport { items.append(action(Self.bugReportMenuTitle, #selector(MenuBarController.bugReportItem))) }
+        // §26.6: the donation entries sit right above Quit, each only while its support.json value is set
         if donationURL != nil { items.append(action(Self.supportMenuTitle, #selector(MenuBarController.openSupport))) }
+        if koFiURL != nil { items.append(action(Self.koFiMenuTitle, #selector(MenuBarController.openKoFi))) }
         items.append(action(L10n.t("menu.quit"), #selector(MenuBarController.quit)))
         return items
     }
@@ -351,6 +360,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func bugReportItem() { onBugReport?() }
     @objc private func abnormalExitItem() { onAbnormalExitReport?() }
     @objc private func openSupport() { if let url = donationURL { onOpenURL(url) } }
+    @objc private func openKoFi() { if let url = koFiURL { onOpenURL(url) } }
+    @objc private func aboutItem() { onAbout?() }
     @objc private func unlockItem() { onUnlockWindow?() }
     @objc fileprivate func modeItem(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? ModeChoice else { return }

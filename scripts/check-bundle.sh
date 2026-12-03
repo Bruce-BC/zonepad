@@ -24,6 +24,10 @@ expect LSMinimumSystemVersion 14.0
 # build stamp (spec §16.6b) present and non-empty
 if C=$(/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' "$PLIST" 2>/dev/null) && [ -n "$C" ]; then ok "ZonepadBuildCommit = $C"; else bad "ZonepadBuildCommit missing"; fi
 
+# spec §26.6: the donation links travel in the bundle's copy of support.json
+SJ="$APP/Contents/Resources/support.json"
+if [ -f "$SJ" ] && plutil -convert json -o /dev/null "$SJ" 2>/dev/null; then ok "support.json present"; else bad "Contents/Resources/support.json missing or not JSON"; fi
+if [ -f support.json ] && [ -f "$SJ" ] && ! cmp -s support.json "$SJ"; then bad "bundled support.json differs from ./support.json (rebuild)"; fi
 if [ -x "$EXE" ]; then ok "executable bit"; else bad "Contents/MacOS/zonepad is not executable"; fi
 if codesign --verify --strict "$APP" 2>/dev/null; then ok "codesign --verify"; else bad "codesign --verify failed"; fi
 if [ -x "$EXE" ] && "$EXE" --help >/dev/null 2>&1; then ok "zonepad --help exit 0"; else bad "zonepad --help failed"; fi

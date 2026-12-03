@@ -195,7 +195,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.license = licenseMenu()
         menu.onEditSplit = { [weak self] in self?.session.openSplitEditor(nil) }  // §16.17
         menu.onMonitorOrder = { [weak self] in self?.session.openMonitorOrder() }  // §16.18
-        menu.donationURL = ZonepadSupportConfig.donationURL  // §26.1 ZP-67: nil = 「후원…」 hidden
+        menu.donationURL = ZonepadSupportConfig.donationURL  // §26.6: from the bundled support.json; nil = hidden
+        menu.koFiURL = ZonepadSupportConfig.koFiURL
+        for problem in ZonepadSupportConfig.shipped.problems {  // a wrong value is hidden, and said once here
+            appLog.info([("event", "support-link-hidden"), ("reason", problem)])
+        }
         menu.onBugReport = { [weak self] in self?.bugReport(code: nil) }  // §21.4 「버그 보고…」
         // §21.3: the ZE901 notice is a non-modal panel that never takes the keyboard, plus a menu item until answered;
         // the keyboard answer is `[keys] notice` on the monitor numbers, then return (report) / x (close) / esc (back)
@@ -268,6 +272,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let model = SettingsModel(configURL: store.url, layoutsURL: store.layoutsURL, environment: env)
         settings = SettingsWindowController(model: model)
         menu.onOpenSettings = { [weak self] in self?.settings?.show() }
+        menu.onAbout = { [weak self] in self?.settings?.show(tab: .support) }  // §26.6: version, build, the links
     }
 
     /// §24 controller note: saving a key in the window makes config the value again — only that key (one monitor's

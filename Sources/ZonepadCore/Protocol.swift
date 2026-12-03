@@ -53,6 +53,8 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case monitorOrderReset
     /// §26.1 ZP-67: `zonepad support` — open the donation page in the default browser.
     case support
+    /// §26.6 (Task 6d): `zonepad support ko-fi` — open the Ko-fi page.
+    case supportKoFi
     /// §21.4 ZP-73: `zonepad report [--out <dir>] [--since <24h|7d>]` — the bug-report zip; `since` in seconds,
     /// `out` an absolute folder (the CLI resolves it) or nil = `~/Library/Logs/Zonepad/reports/`.
     case report(since: TimeInterval, out: String?)
@@ -195,7 +197,7 @@ public enum CLIParser {
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission, license
       license <activate <key>|status|deactivate>    license commands (the free build answers: not required)
-      support                                       open the donation page (optional; zonepad is free)
+      support [ko-fi]                               open GitHub Sponsors (or Ko-fi) in the browser (optional; zonepad is free)
       report [--out <dir>] [--since <24h|7d>]       bug-report zip (logs, doctor, config; nothing is sent)
       quit                                          quit the running zonepad app
       app                                           run the menu bar app
@@ -236,6 +238,7 @@ public enum CLIParser {
         case "--help", "-h", "help": return a.isEmpty ? .success(.help) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "--version", "-v", "version": return a.isEmpty ? .success(.version) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "app": return a.isEmpty ? .success(.runApp) : fail("unexpected arguments: \(a.joined(separator: " "))")
+        case "support" where a == ["ko-fi"]: return req(.supportKoFi)  // §26.6
         case "reload", "doctor", "quit", "support", "unlock", "settings":
             guard a.isEmpty else { return fail("unexpected arguments: \(a.joined(separator: " "))") }
             switch cmd {

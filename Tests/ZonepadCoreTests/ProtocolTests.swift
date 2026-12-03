@@ -21,6 +21,9 @@ final class ProtocolTests: XCTestCase {
 
     func testSupportCommandParses() throws {  // §26.1 ZP-67
         XCTAssertEqual(try CLIParser.parse(["support"]).get(), .request(.support, json: false))
+        XCTAssertEqual(try CLIParser.parse(["support", "ko-fi"]).get(), .request(.supportKoFi, json: false))  // Task 6d
+        XCTAssertThrowsError(try CLIParser.parse(["support", "paypal"]).get())
+        XCTAssertTrue(CLIParser.helpText.contains("support [ko-fi]"))
         XCTAssertThrowsError(try CLIParser.parse(["support", "now"]).get())
         XCTAssertTrue(CLIParser.helpText.contains("support "))
         let data = try JSONEncoder().encode(ZonepadRequest.support)

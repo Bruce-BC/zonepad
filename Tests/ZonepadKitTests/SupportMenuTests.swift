@@ -60,4 +60,81 @@ final class SupportMenuTests: XCTestCase {
         #endif
         XCTAssertFalse(deviceAsked, "the device id is read only for an activation")
     }
+
+    // MARK: - Task 6d (spec §26.6): two links from support.json, About
+
+    private func titles(sponsors: URL?, koFi: URL?, about: Bool = false) -> [String] {
+        MenuBarController.items(status: AppStatus(trusted: true, secureInput: false, configError: nil), license: nil,
+                                pinsOn: false, loginOn: false, editSplit: true, monitorOrder: true,
+                                donationURL: sponsors, koFiURL: koFi, bugReport: true, about: about, target: nil)
+            .filter { !$0.isSeparatorItem }.map(\.title)
+    }
+
+    func testBothLinksSetShowTwoItemsAboveQuitInOrder() {
+        let t = titles(sponsors: URL(string: "https://github.com/sponsors/a")!, koFi: URL(string: "https://ko-fi.com/a")!)
+        XCTAssertEqual(t.suffix(3), ["Sponsor…", "Buy Me a Coffee…", "Quit zonepad"])
+    }
+
+    func testEmptyLinksShowNeither() {
+        let t = titles(sponsors: nil, koFi: nil)
+        XCTAssertFalse(t.contains("Sponsor…") || t.contains("Buy Me a Coffee…"), "\(t)")
+        XCTAssertEqual(t.suffix(2), ["Report a Bug…", "Quit zonepad"])
+        let onlyKoFi = titles(sponsors: nil, koFi: URL(string: "https://ko-fi.com/a")!)
+        XCTAssertEqual(onlyKoFi.suffix(2), ["Buy Me a Coffee…", "Quit zonepad"])
+        XCTAssertFalse(onlyKoFi.contains("Sponsor…"))
+    }
+
+    func testKoFiItemOpensKoFiOnce() {
+        let c = MenuBarController(onReload: {}, onOpenConfig: {}, onQuit: {})
+        var opened: [URL] = []
+        c.onOpenURL = { opened.append($0) }
+        c.donationURL = URL(string: "https://github.com/sponsors/a")
+        c.koFiURL = URL(string: "https://ko-fi.com/b")
+        let items = MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
+                                            monitorOrder: false, donationURL: c.donationURL, koFiURL: c.koFiURL, target: c)
+        let kofi = items.first { $0.title == "Buy Me a Coffee…" }
+        _ = kofi.flatMap { $0.target?.perform($0.action, with: $0) }
+        XCTAssertEqual(opened, [URL(string: "https://ko-fi.com/b")!])
+    }
+
+    /// About = the settings window's Support tab (version, build, the two link buttons; keyboard tab · return).
+    func testAboutItemOpensTheSupportTab() {
+        XCTAssertTrue(titles(sponsors: nil, koFi: nil, about: true).contains("About zonepad"))
+        XCTAssertFalse(titles(sponsors: nil, koFi: nil, about: false).contains("About zonepad"))
+        let c = MenuBarController(onReload: {}, onOpenConfig: {}, onQuit: {})
+        var asked = 0
+        c.onAbout = { asked += 1 }
+        let item = MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
+                                           monitorOrder: false, donationURL: nil, about: true, target: c)
+            .first { $0.title == "About zonepad" }
+        _ = item.flatMap { $0.target?.perform($0.action, with: $0) }
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testMenuNamesInKorean() {
+        defer { L10n.language = .en }
+        L10n.language = .ko
+        let t = titles(sponsors: URL(string: "https://github.com/sponsors/a")!, koFi: URL(string: "https://ko-fi.com/a")!,
+                       about: true)
+        XCTAssertEqual(t.suffix(3), ["후원…", "커피 한 잔 사기…", "zonepad 종료"])
+        XCTAssertTrue(t.contains("zonepad 정보"))
+    }
+
+    /// The app's links come from the bundled support.json; no file = nothing shown.
+    func testAppLinksComeFromTheBundledFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-sj-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("support.json")
+        try #"{"github_sponsors": "", "ko_fi": ""}"#.write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertTrue(ZonepadSupportConfig.links(from: file).isEmpty)
+        try #"{"github_sponsors": "https://github.com/sponsors/a", "ko_fi": "https://ko-fi.com/b"}"#
+            .write(to: file, atomically: true, encoding: .utf8)
+        let filled = ZonepadSupportConfig.links(from: file)
+        XCTAssertEqual(filled.githubSponsors?.absoluteString, "https://github.com/sponsors/a")
+        XCTAssertEqual(filled.koFi?.absoluteString, "https://ko-fi.com/b")
+        XCTAssertTrue(ZonepadSupportConfig.links(from: nil).isEmpty)
+        // the test runner has no bundled copy: the shipped defaults are hidden
+        XCTAssertNil(ZonepadSupportConfig.donationURL); XCTAssertNil(ZonepadSupportConfig.koFiURL)
+    }
 }

@@ -567,6 +567,13 @@ grid = ["123",
 - 후원 서비스: GitHub Sponsors (menu 「Sponsor… / 후원…」 · `zonepad support`) + Ko-fi (README · 사이트) — spec §26.4
 - 현재 후원 주소 미정 (계정 개설 대기) — 그동안 menu 「Sponsor… / 후원…」 숨김 · `zonepad support` 응답 `support link not set` (종료 코드 1)
 - 앱 안 팝업 · 실행 횟수 기반 안내 없음
+- 후원 interface (예정 · Task 6d, spec §26.6 — 설치본 `dd8ab13` 에는 「Sponsor… / 후원…」 한 항목만)
+  - menu 맨 아래 Quit 바로 위: 「Sponsor… / 후원…」 (GitHub Sponsors) · 「Buy Me a Coffee… / 커피 한 잔 사기…」 (Ko-fi) · 주소가 빈 항목은 숨김
+  - menu 「About zonepad / zonepad 정보」 = 설정 창 Support 탭 (판 · build · 두 링크 버튼, `tab` · `return`)
+  - CLI `zonepad support` = GitHub Sponsors · `zonepad support ko-fi` = Ko-fi · 빈 주소 = `support link not set` · `ko-fi link not set` (종료 코드 1)
+  - README 맨 위 badge 2개 · 공개 저장소용 `docs/public-repo/.github/FUNDING.yml` (`github:` · `ko_fi:`) — 빈 주소 = 그 badge · 줄 없음
+  - 주소 정본 1곳: 저장소 `support.json` (`{"github_sponsors": "", "ko_fi": ""}`) — 값 = `https://github.com/sponsors/<이름>` · `https://ko-fi.com/<이름>` · 고친 뒤 `scripts/build-app.sh` (안에서 `scripts/gen-support.sh` 가 README · FUNDING.yml 갱신 · 앱 묶음에 복사) → 설치
+  - 형식이 틀린 값 = 앱은 숨김 (log `support-link-hidden`) · `gen-support.sh` · `build-app.sh` 는 오류로 멈춤 — 깨진 링크는 어디에도 안 나옴
 
 ## 22. 문제가 생겼을 때 — 오류 코드 · 보고서
 

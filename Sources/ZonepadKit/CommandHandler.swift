@@ -40,6 +40,8 @@ public final class CommandHandler {
     public var makeReport: ((TimeInterval, URL?) -> ZonepadResponse)?
     /// §24.1 ZP-85: opens the settings window (main); nil = not wired.
     public var openSettings: (() -> Void)?
+    /// §26.6: `zonepad support ko-fi` opens this page; nil = `ko-fi link not set`.
+    public var koFiURL: URL? = ZonepadSupportConfig.koFiURL
     /// §24.5 ZP-89: `config.toml`, where `zonepad language en|ko` writes `[general] language`; nil = cannot set.
     public var configURL: URL?
 
@@ -166,7 +168,8 @@ public final class CommandHandler {
             }
             return ZonepadResponse(ok: true, message: license.doctorLine)
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
-        case .support: return support()
+        case .support: return open(donationURL, notSet: ZonepadSupportConfig.notSetMessage)
+        case .supportKoFi: return open(koFiURL, notSet: ZonepadSupportConfig.koFiNotSetMessage)
         case .settings:  // §24.1: no permission or license needed
             guard let openSettings else { return ZonepadResponse(ok: false, message: "the settings window is not available in this process") }
             openSettings()
@@ -327,9 +330,9 @@ public final class CommandHandler {
         return ZonepadResponse(ok: true, message: "language: \(language.rawValue)")
     }
 
-    /// §26.1 ZP-67: opens the donation page once; no permission, license or network check of its own.
-    private func support() -> ZonepadResponse {
-        guard let url = donationURL else { return ZonepadResponse(ok: false, message: ZonepadSupportConfig.notSetMessage) }
+    /// §26.1 ZP-67 · §26.6: opens a donation page once; no permission, license or network check of its own.
+    private func open(_ url: URL?, notSet: String) -> ZonepadResponse {
+        guard let url else { return ZonepadResponse(ok: false, message: notSet) }
         guard let openURL else { return ZonepadResponse(ok: false, message: "cannot open links in this process: \(url.absoluteString)") }
         openURL(url)
         return ZonepadResponse(ok: true, message: url.absoluteString)

@@ -1,10 +1,13 @@
 # zonepad
 
+<!-- support:begin — generated from support.json by scripts/gen-support.sh; edit support.json, not this block -->
+<!-- support:end -->
+
 - macOS 전용, 키보드만으로 focus된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 경량 수동 tiling manager
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
 - 로컬 설치본 build `8db7d31` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
-- 무료 · 후원은 선택 (spec §26) — menu 「Sponsor… / 후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 (`docs/MANUAL.md` 21절)
+- 무료 · 후원은 선택 (spec §26) — menu 「Sponsor… / 후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors + Ko-fi · 주소는 계정 개설 뒤 · 주소 정본 = `support.json` 1곳 (README 위 badge · 앱 menu · 설정 창 · `FUNDING.yml` 이 따라감, 예정 · Task 6d) (`docs/MANUAL.md` 21절)
 
 ## 1. 빌드
 

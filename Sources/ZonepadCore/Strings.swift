@@ -94,6 +94,8 @@ public enum L10n {
         "menu.deactivate": ("Deactivate This Mac", "이 Mac 해제"),
         "menu.manageDevices": ("Manage Devices…", "기기 관리…"),
         "menu.support": ("Sponsor…", "후원…"),
+        "menu.koFi": ("Buy Me a Coffee…", "커피 한 잔 사기…"),
+        "menu.about": ("About zonepad", "zonepad 정보"),
         "menu.bugReport": ("Report a Bug…", "버그 보고…"),
         "menu.abnormalExit": ("Last Run Quit Unexpectedly — Make Report…", "지난번 비정상 종료 — 보고서 만들기…"),
         "menu.windowMode": ("Window Mode", "창 모드"),

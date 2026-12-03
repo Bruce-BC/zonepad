@@ -427,9 +427,20 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertEqual(res, ZonepadResponse(ok: false, message: "support link not set"))
         XCTAssertEqual(res.processExitCode, 1)
         XCTAssertTrue(opened.isEmpty)
-        // the shipped constant is empty until the user picks the service (§26.4)
-        XCTAssertNil(ZonepadSupportConfig.donationURL)
-        XCTAssertEqual(r.handler().handle(.support).message, "support link not set")
+    }
+
+    /// Task 6d: `zonepad support ko-fi` opens the Ko-fi page once; empty = `ko-fi link not set`.
+    func testSupportKoFi() {
+        let r = Rig()
+        var opened: [URL] = []
+        let h = CommandHandler(service: r.service, reload: { ZonepadResponse(ok: true, message: "r") },
+                               doctor: { ZonepadResponse(ok: true, message: "d") }, quit: {},
+                               donationURL: URL(string: "https://github.com/sponsors/a"), openURL: { opened.append($0) })
+        XCTAssertEqual(h.handle(.supportKoFi), ZonepadResponse(ok: false, message: "ko-fi link not set"))
+        h.koFiURL = URL(string: "https://ko-fi.com/b")
+        XCTAssertEqual(h.handle(.supportKoFi), ZonepadResponse(ok: true, message: "https://ko-fi.com/b"))
+        XCTAssertEqual(opened, [URL(string: "https://ko-fi.com/b")!])
+        XCTAssertFalse(CommandHandler.repliesLater(.supportKoFi))
     }
 
     func testDoctorLicenseLine() {
