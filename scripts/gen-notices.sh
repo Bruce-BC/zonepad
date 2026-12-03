@@ -13,9 +13,10 @@ TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 {
   echo "zonepad includes the third-party software below. Each package is listed with its licence."
   i=0
-  while plutil -extract "pins.$i.identity" raw -o /dev/null Package.resolved 2>/dev/null; do
+  # macOS 15's plutil prints "Could not extract value" on stdout, not stderr (CI run 47070143991): send both away
+  while plutil -extract "pins.$i.identity" raw -o /dev/null Package.resolved >/dev/null 2>&1; do
     loc="$(plutil -extract "pins.$i.location" raw -o - Package.resolved)"
-    ver="$(plutil -extract "pins.$i.state.version" raw -o - Package.resolved 2>/dev/null || plutil -extract "pins.$i.state.revision" raw -o - Package.resolved)"
+    ver="$(plutil -extract "pins.$i.state.version" raw -o - Package.resolved 2>/dev/null)" || ver="$(plutil -extract "pins.$i.state.revision" raw -o - Package.resolved)"
     name="$(basename "$loc")"; name="${name%.git}"
     dir="$(find .build/checkouts -mindepth 1 -maxdepth 1 -type d -iname "$name" | head -1)"
     lic="$([ -n "$dir" ] && find "$dir" -maxdepth 1 -type f -iname 'LICENSE*' | sort | head -1 || true)"
