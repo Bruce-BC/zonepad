@@ -1,6 +1,8 @@
 # zonepad
 
 <!-- support:begin — generated from support.json by scripts/gen-support.sh; edit support.json, not this block -->
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Bruce-BC)
+[![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/sentim2)
 <!-- support:end -->
 
 - macOS 전용, 키보드만으로 focus된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 경량 수동 tiling manager
