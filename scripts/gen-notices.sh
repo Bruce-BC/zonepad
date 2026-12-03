@@ -27,7 +27,11 @@ TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 } > "$TMP"
 if [ "$MODE" = check ]; then
   cmp -s "$TMP" "$OUT" && { echo "notices: up to date"; exit 0; }
-  echo "stale: $OUT" >&2; exit 1
+  echo "stale: $OUT" >&2
+  # evidence for a mismatch seen only on CI (run 47069599541): what the generator made vs the committed file
+  echo "generated $(wc -c < "$TMP") bytes, committed $(wc -c < "$OUT") bytes; diff (committed → generated):" >&2
+  diff -u "$OUT" "$TMP" | head -40 >&2 || true
+  exit 1
 fi
 cmp -s "$TMP" "$OUT" 2>/dev/null || cp "$TMP" "$OUT"
 echo "notices: $OUT"
