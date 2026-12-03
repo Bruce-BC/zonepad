@@ -61,7 +61,7 @@ final class MonitorsTests: XCTestCase {
         }
         XCTAssertEqual(err("4.1.1"), .monitorOutOfRange(4))
         XCTAssertEqual(err("0.1.1"), .noCurrentMonitor)
-        XCTAssertNil(err("1.3.14"))  // §16.11: 1+4 takes the enclosing rectangle
+        XCTAssertNil(err("1.3.1w"))  // §16.11: 1+w takes the enclosing rectangle
         var cfg = ZonepadConfiguration.defaults
         cfg.presets[.q] = nil
         XCTAssertEqual(err("1.q.1", cfg: cfg), .presetUnavailable(.q))
@@ -71,7 +71,7 @@ final class MonitorsTests: XCTestCase {
         func frame(_ a: String) throws -> Rect {
             try PlacementPlanner.target(for: ZoneAddress.parse(a)!, displays: ordered(), currentIndex: nil, configuration: .defaults).frame
         }
-        XCTAssertEqual(try frame("1.3.14"), try frame("1.3.1234"))
+        XCTAssertEqual(try frame("1.3.1w"), try frame("1.3.12qw"))
     }
 
     func testOrientationOf() {  // §16.12: width ≥ height → landscape

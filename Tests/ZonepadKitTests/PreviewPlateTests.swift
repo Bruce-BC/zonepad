@@ -38,7 +38,7 @@ final class PreviewPlateTests: XCTestCase {
     }
     func up(_ s: SessionController, _ key: PhysicalKey) { now += 10; s.handle(.keyUp(key, at: now)) }
     func tap(_ s: SessionController, _ key: PhysicalKey, _ mods: Modifiers = []) { down(s, key, mods); up(s, key) }
-    /// prefix ×2 → monitor 1 (left) → preset 3 (quarters 12/34): zone selection.
+    /// prefix ×2 → monitor 1 (left) → preset 3 (quarters 12/qw, §16.24): zone selection.
     func toZones(_ x: Setup) { tap(x.s, .tab, .option); tap(x.s, .tab, .option); tap(x.s, .digit1); tap(x.s, .digit3) }
 
     func testPreviewPlateFramesEqualPlacementTargets() {
@@ -63,18 +63,18 @@ final class PreviewPlateTests: XCTestCase {
 
     func testPendingNonRectangleKeepsLastValidFrame() {
         let x = make(); toZones(x)
-        down(x.s, .digit1); down(x.s, .digit4)  // §16.11: 1+4 takes the enclosing rectangle, the whole display
-        XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1"), x.r.expected("1.3.1234")])
-        down(x.s, .digit2); down(x.s, .digit3)  // still the whole display: no new frame
-        XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1"), x.r.expected("1.3.1234")])
+        down(x.s, .digit1); down(x.s, .w)  // §16.11: 1+w takes the enclosing rectangle, the whole display
+        XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1"), x.r.expected("1.3.12qw")])
+        down(x.s, .digit2); down(x.s, .q)  // still the whole display: no new frame
+        XCTAssertEqual(x.plate.shownFrames, [x.r.expected("1.3.1"), x.r.expected("1.3.12qw")])
     }
 
     func testRejectHidesPlate() {
         let x = make(); toZones(x)
-        down(x.s, .digit1); down(x.s, .digit4); up(x.s, .digit1); up(x.s, .digit4)
+        down(x.s, .digit1); down(x.s, .w); up(x.s, .digit1); up(x.s, .w)
         XCTAssertEqual(x.plate.events.last, .hide(fade: 0.1))
         XCTAssertNil(x.plate.plateFrame)
-        XCTAssertTrue(x.w.touched)  // §16.11: 1+4 is placed (whole display), not rejected
+        XCTAssertTrue(x.w.touched)  // §16.11: 1+w is placed (whole display), not rejected
     }
 
     func testBackToPresetsHidesPlate() {

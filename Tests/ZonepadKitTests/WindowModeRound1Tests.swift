@@ -89,11 +89,11 @@ final class WindowModeRound1Tests: XCTestCase {
         let m = FakeDisplays.mid.visibleFrame
         store.lock(pid: 42, frame: r.expected("2.3.1"), display: "M", visible: m)
         store.lock(pid: 43, frame: r.expected("2.3.2"), display: "M", visible: m)  // closed while zonepad was off
-        store.lock(pid: 44, frame: r.expected("2.3.3"), display: "M", visible: m)  // on another Space
+        store.lock(pid: 44, frame: r.expected("2.3.q"), display: "M", visible: m)  // on another Space
         let r2 = Rig()
         configure(r2, watcher: FakeWindowWatcher())
         r2.ax.add(id: 1, FakeWindow(frame: r.expected("2.3.1"), pid: 42))
-        r2.ax.add(id: 3, FakeWindow(frame: r.expected("2.3.3"), pid: 44))
+        r2.ax.add(id: 3, FakeWindow(frame: r.expected("2.3.q"), pid: 44))
         r2.ax.offScreen = [3]
         let modes2 = r2.service.modes
         modes2.locks = LockStore(url: locksURL)
@@ -213,7 +213,7 @@ final class WindowModeRound1Tests: XCTestCase {
         // another window starts an animated placement; meanwhile the app moves the locked window
         let other = FakeWindow(frame: Rect(x: 1000, y: 500, width: 300, height: 300), pid: 43)
         r.ax.add(id: 2, other)
-        _ = r.service.place(.parse("2.3.4")!, window: other)
+        _ = r.service.place(.parse("2.3.w")!, window: other)
         XCTAssertTrue(live.isRunning)
         let finishes = live.finishNowCalls
         w.frame = Rect(x: 0, y: 25, width: 900, height: 700)
@@ -447,7 +447,7 @@ final class WindowModeRound1Tests: XCTestCase {
         modes.locks = LockStore(url: blocker.appendingPathComponent("locks.json"))
         modes.setMode(.locked)
         place("2.3.1")
-        place("2.3.4")
+        place("2.3.w")
         XCTAssertNotNil(modes.locks.saveError)
         let text = try String(contentsOf: log.url, encoding: .utf8)
         XCTAssertEqual(text.components(separatedBy: "ZE405").count - 1, 1, text)

@@ -32,6 +32,38 @@ final class CommandHandlerTests: XCTestCase {
                        "q  sixths  2 rows × 3 columns  zones 1 2 3 q w e")
     }
 
+    /// §16.24 ZP-98: an old 4-way digit address (`3` · `4` on preset 3) is refused while preset 3 is the default
+    /// `12/qw` grid — never placed in another zone — and the reply names the new letters.
+    func testHandlerRefusesOldQuarterDigits() {
+        let r = Rig(); let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.focused = w
+        let res = r.handler().handle(.place(address: "2.3.4", app: nil))
+        XCTAssertFalse(res.ok)
+        XCTAssertEqual(res.message, "2.3.4: the 4-way split's zones are 1 2 q w since v1.1 — zone 4 is now w (try 2.3.w); nothing placed")
+        XCTAssertFalse(w.touched)
+        XCTAssertEqual(r.handler().handle(.place(address: "2.3.34", app: nil)).message,
+                       "2.3.34: the 4-way split's zones are 1 2 q w since v1.1 — zones 3 4 are now q w (try 2.3.qw); nothing placed")
+        let ok = r.handler().handle(.place(address: "2.3.2w", app: nil))
+        XCTAssertEqual(ok.message, "placed 2.3.2w")
+        XCTAssertEqual(w.frame, r.expected("2.3.2w"))
+        XCTAssertEqual(r.handler().handle(.place(address: "2.3.qw", app: nil)).message, "placed 2.3.qw")
+    }
+
+    /// A user-written `[presets.3] grid = ["12","34"]` keeps the old digits exactly.
+    func testHandlerPlacesOldDigitsWithTheUsersOwnGrid() throws {
+        let r = Rig(); let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300))
+        r.ax.focused = w
+        var c = r.service.configuration
+        c.presets[.three] = try PresetGrid(name: "quarters", rows: ["12", "34"])
+        r.service.configuration = c
+        let res = r.handler().handle(.place(address: "2.3.4", app: nil))
+        XCTAssertEqual(res.message, "placed 2.3.4")
+        let m = FakeDisplays.mid.visibleFrame
+        XCTAssertEqual(w.frame?.minX ?? 0, m.minX + m.width / 2, accuracy: 20, "bottom right, as before")
+        XCTAssertEqual(r.handler().handle(.list(.presets)).message.split(separator: "\n").first { $0.hasPrefix("3 ") },
+                       "3  quarters  2 rows × 2 columns  zones 1 2 3 4")
+    }
+
     // ZP-57 step 0: `debug mc-dump` replies when the probe finishes; other requests reply at once
     func testMissionControlDumpRepliesThroughTheProbe() {
         let r = Rig()

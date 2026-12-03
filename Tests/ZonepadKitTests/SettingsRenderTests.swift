@@ -87,6 +87,12 @@ final class SettingsRenderTests: XCTestCase {
         m.handle(.escape); m.handle(.escape); m.handle(.escape)
         m.handle(.digit5, .command); m.handle(.tab); m.handle(.down)
         try save("state-order-light", .aqua)
+        // §16.24: the split editor on the default slot 3 (1 2 / q w)
+        m.handle(.digit3, .command)
+        for k in [PhysicalKey.w, .w, .w, .a, .a, .d, .d] { m.handle(k) }
+        m.handle(.returnKey)
+        try save("state-split-editor-slot3-light", .aqua)
+        m.handle(.escape)
     }
 }
 

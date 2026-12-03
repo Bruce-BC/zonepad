@@ -198,7 +198,7 @@ final class TargetFullScreenTests: XCTestCase {
         XCTAssertEqual(b.setFrameCalls.last, r.expected("3.3.2"))
         // a third window after it has left: nothing to leave, placed at once
         let c = FakeWindow(frame: Rect(x: 100, y: 500, width: 400, height: 300), pid: 102)
-        XCTAssertEqual(r.service.place(.parse("3.3.3")!, window: c), .placed(r.expected("3.3.3")))
+        XCTAssertEqual(r.service.place(.parse("3.3.q")!, window: c), .placed(r.expected("3.3.q")))
         XCTAssertEqual(fs.exitFullScreenCalls, 1)
     }
 

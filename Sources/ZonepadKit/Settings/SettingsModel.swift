@@ -374,6 +374,10 @@ public final class SettingsModel: ObservableObject {
             guard let address = ZoneAddress.parse(typed) else {
                 fail(.field("favorites.list"), ConfigError(message: SettingsText.invalidAddress(typed))); return
             }
+            if let old = QuarterKeys.oldAddress(typed, presets: configuration.presets) {  // §16.24: never another zone
+                fail(.field("favorites.list"), ConfigError(message: SettingsText.oldQuarterAddress(typed, old.note, old.suggestion)))
+                return
+            }
             let shown = address.text(using: configuration.presets[address.preset])  // `2.q.1w`, the grid's letters
             if let index, list.indices.contains(index) { list[index] = shown } else { list.append(shown) }
             if set("favorites.list", .list(list)) { favoriteIndex = index ?? list.count - 1 }

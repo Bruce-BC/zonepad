@@ -231,7 +231,7 @@ extension InputMachineTests {
         send(down(.digit2, 10)); send(down(.digit3, 20)); send(up(.digit3, 21))
         XCTAssertEqual(fx(down(.right, 30)), pv([1]))
         XCTAssertEqual(fx(down(.right, 40)), pv([2]))
-        XCTAssertEqual(fx(down(.down, 50)), pv([4]))
+        XCTAssertEqual(fx(down(.down, 50)), pv([5]))  // §16.24: below 2 is w (slot 5)
     }
 
     func testLeftHandZoneConfirm() {

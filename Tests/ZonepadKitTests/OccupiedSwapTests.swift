@@ -58,12 +58,12 @@ final class OccupiedSwapTests: XCTestCase {
     func testSwapFromAPinnedZoneUsesThatPinFrame() {
         let (r, _) = rig(trace: false)
         let (a, b, _) = setUpPair(r)
-        _ = r.service.place(.parse("2.3.4")!, window: a)  // A pinned in 4
+        _ = r.service.place(.parse("2.3.w")!, window: a)  // A pinned in w
         r.sched.runAll()
-        a.frame = r.expected("2.3.4").offsetBy(1, 1)      // a pixel off, within the pin tolerance
+        a.frame = r.expected("2.3.w").offsetBy(1, 1)      // a pixel off, within the pin tolerance
         r.service.swap(.parse("2.3.1")!, window: a)
         r.sched.runAll()
-        XCTAssertEqual(b.frame, r.expected("2.3.4"), "the two zones are traded exactly")
+        XCTAssertEqual(b.frame, r.expected("2.3.w"), "the two zones are traded exactly")
         XCTAssertEqual(a.frame, r.expected("2.3.1"))
     }
 
@@ -123,7 +123,7 @@ final class OccupiedSwapTests: XCTestCase {
         _ = r.service.place(.parse("2.3.1")!, window: b)      // placement 1: verify pending
         r.ax.add(id: 9, b)
         let a = FakeWindow(frame: Rect(x: 1000, y: 600, width: 400, height: 300), pid: 100)
-        _ = r.service.place(.parse("2.3.4")!, window: a)      // placement 2: verify pending
+        _ = r.service.place(.parse("2.3.w")!, window: a)      // placement 2: verify pending
         r.ax.add(id: 1, a)
         r.ax.liveFrames = true
         XCTAssertFalse(r.sched.pending.isEmpty)
@@ -135,7 +135,7 @@ final class OccupiedSwapTests: XCTestCase {
         XCTAssertTrue(ev.dropFirst(2).first?.hasPrefix("start#") == true, "\(ev)")
         r.sched.runAll()
         XCTAssertEqual(a.frame, r.expected("2.3.1"))
-        XCTAssertEqual(b.frame, r.expected("2.3.4"), "B is not pulled back to zone 1 by its old verify")
+        XCTAssertEqual(b.frame, r.expected("2.3.w"), "B is not pulled back to zone 1 by its old verify")
     }
 
     /// Review I2: a swap while both windows' landings still verify keeps the Chromium enhanced-UI bypass across the
@@ -148,19 +148,19 @@ final class OccupiedSwapTests: XCTestCase {
         r.ax.add(id: 9, b)
         let a = FakeWindow(frame: Rect(x: 1000, y: 600, width: 400, height: 300), pid: 100)
         a.app.enhancedUI = true
-        _ = r.service.place(.parse("2.3.4")!, window: a)      // verify pending
+        _ = r.service.place(.parse("2.3.w")!, window: a)      // verify pending
         r.ax.add(id: 1, a)
         r.ax.liveFrames = true
         XCTAssertEqual(a.app.enhancedUISets, [false]); XCTAssertEqual(b.app.enhancedUISets, [false])
         r.service.swap(.parse("2.3.1")!, window: a)
         XCTAssertEqual(a.app.enhancedUISets, [false], "never back on during the swap")
         XCTAssertEqual(b.app.enhancedUISets, [false], "never back on during the swap")
-        XCTAssertEqual(b.frame, r.expected("2.3.4"))
+        XCTAssertEqual(b.frame, r.expected("2.3.w"))
         r.sched.runAll()
         XCTAssertEqual(a.app.enhancedUISets, [false, true], "restored once the new landing ends")
         XCTAssertEqual(b.app.enhancedUISets, [false, true])
         XCTAssertEqual(a.frame, r.expected("2.3.1"))
-        XCTAssertEqual(b.frame, r.expected("2.3.4"))
+        XCTAssertEqual(b.frame, r.expected("2.3.w"))
     }
 
     /// A swap whose placement does not go ahead gives the carried bypass back (enhanced UI on again).
@@ -168,7 +168,7 @@ final class OccupiedSwapTests: XCTestCase {
         let (r, _) = rig(trace: false)
         let a = FakeWindow(frame: Rect(x: 1000, y: 600, width: 400, height: 300), pid: 100)
         a.app.enhancedUI = true
-        _ = r.service.place(.parse("2.3.4")!, window: a)
+        _ = r.service.place(.parse("2.3.w")!, window: a)
         r.ax.add(id: 1, a)
         XCTAssertEqual(r.service.swap(.parse("7.3.1")!, window: a), .failed("monitor 7 is not connected"))
         XCTAssertEqual(a.app.enhancedUISets, [false, true])
@@ -178,21 +178,21 @@ final class OccupiedSwapTests: XCTestCase {
     /// planned (unsettled) pin frame.
     func testSwapPicksThePartnerAndPreviousFrameFromTheOS() {
         let (r, _) = rig(trace: false)
-        let zone1 = r.expected("2.3.1"), zone4 = r.expected("2.3.4")
+        let zone1 = r.expected("2.3.1"), zoneW = r.expected("2.3.w")
         // B: a planned pin at zone 1, the window itself 40 pt narrower (a minimum-size clamp), never re-read since
         let b = FakeWindow(frame: Rect(x: zone1.x, y: zone1.y, width: zone1.width - 40, height: zone1.height), pid: 200)
         r.service.pins.record(pid: 200, frame: zone1, settled: false)
         r.ax.add(id: 9, b)
-        // A: a planned pin at zone 4, the window 3 pt off it (within the pin tolerance)
-        let real = Rect(x: zone4.x + 3, y: zone4.y, width: zone4.width - 3, height: zone4.height)
+        // A: a planned pin at zone w, the window 3 pt off it (within the pin tolerance)
+        let real = Rect(x: zoneW.x + 3, y: zoneW.y, width: zoneW.width - 3, height: zoneW.height)
         let a = FakeWindow(frame: real, pid: 100)
-        r.service.pins.record(pid: 100, frame: zone4, settled: false)
+        r.service.pins.record(pid: 100, frame: zoneW, settled: false)
         r.ax.add(id: 1, a)
         r.ax.liveFrames = true
         r.service.swap(.parse("2.3.1")!, window: a)
         r.sched.runAll()
         XCTAssertEqual(a.frame, zone1)
-        XCTAssertEqual(b.frame, real, "B found by its real frame, sent to A's real frame (not the planned zone 4)")
+        XCTAssertEqual(b.frame, real, "B found by its real frame, sent to A's real frame (not the planned zone w)")
     }
 
     /// Review I3 / §16.23 [제안]: A pinned in 1, B in 2, A placed over 1-2 — B's place would be under A: overlap.

@@ -92,6 +92,11 @@ public final class CommandHandler {
         return "prefix → overlay: \(ms) ms" + (delayedMs > 0 ? " (delayed \(delayedMs) ms by overlay_delay_ms, not included)" : "")
     }
 
+    /// §16.24 ZP-98: the refusal of an old 4-way digit address, with the new letters.
+    public static func oldQuarterAddress(_ text: String, _ old: QuarterKeys.OldAddress) -> String {
+        "\(text): the 4-way split's zones are 1 2 q w since v1.1 — \(old.note) (try \(old.suggestion)); nothing placed"
+    }
+
     /// §24 doctor line: the values the settings window changes most (prefix, animation), as in effect.
     public static func settingsLine(_ c: ZonepadConfiguration) -> String {
         "settings: prefix \(c.prefix.text) · animation \(c.animationMode.rawValue) \(c.animationDurationMs) ms"
@@ -188,6 +193,10 @@ public final class CommandHandler {
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
             guard let address = ZoneAddress.parse(text) else {
                 return ZonepadResponse(ok: false, message: "invalid address: \(text)")
+            }
+            // §16.24 ZP-98: a script written for the old 12/34 grid must not land in another zone without a word
+            if let old = QuarterKeys.oldAddress(text, presets: service.configuration.presets) {
+                return ZonepadResponse(ok: false, message: Self.oldQuarterAddress(text, old))
             }
             let window = app.map { service.accessibility.frontWindow(ofApp: $0) } ?? service.captureFocusedWindow()
             // §16.20 / §16.11: the reply names every zone the window covers, in the grid's letters (`2.q.1w` → `2.q.12qw`)

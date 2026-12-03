@@ -3,11 +3,11 @@ import XCTest
 
 /// §16.23 ZP-69: reassigning a pinned zone — `[pinning] on_occupied = "swap" | "overlap" | "block"`.
 final class OccupiedPlacementTests: XCTestCase {
-    // quarters of a 200×200 screen: 1 2 / 3 4
+    // quarters of a 200×200 screen: 1 2 / q w (§16.24: slots 1 2 4 5)
     let frames: [Int: Rect] = [1: Rect(x: 0, y: 0, width: 100, height: 100), 2: Rect(x: 100, y: 0, width: 100, height: 100),
-                               3: Rect(x: 0, y: 100, width: 100, height: 100), 4: Rect(x: 100, y: 100, width: 100, height: 100)]
+                               4: Rect(x: 0, y: 100, width: 100, height: 100), 5: Rect(x: 100, y: 100, width: 100, height: 100)]
     let pinA = Rect(x: 0, y: 0, width: 100, height: 100)      // window A pinned in zone 1
-    let pinB = Rect(x: 100, y: 100, width: 100, height: 100)  // window B pinned in zone 4
+    let pinB = Rect(x: 100, y: 100, width: 100, height: 100)  // window B pinned in zone w
     let pinB2 = Rect(x: 100, y: 0, width: 100, height: 100)   // window B pinned in zone 2 (I3 case)
     let movingFrom = Rect(x: 500, y: 500, width: 300, height: 200)
 
@@ -30,7 +30,7 @@ final class OccupiedPlacementTests: XCTestCase {
     func testOccupantsFollowTheZoneLockRule() {
         XCTAssertEqual(OccupiedPlacement.occupants(zones: [2], zoneFrames: frames, pinned: [pinA, pinB]), [])
         XCTAssertEqual(OccupiedPlacement.occupants(zones: [1], zoneFrames: frames, pinned: [pinA, pinB]), [pinA])
-        XCTAssertEqual(OccupiedPlacement.occupants(zones: [1, 2, 3, 4], zoneFrames: frames, pinned: [pinA, pinB]), [pinA, pinB])
+        XCTAssertEqual(OccupiedPlacement.occupants(zones: [1, 2, 4, 5], zoneFrames: frames, pinned: [pinA, pinB]), [pinA, pinB])
         // a pin covering only 10 % of a zone does not hold it (§16.6: strictly more than 10 %)
         let sliver = Rect(x: 190, y: 0, width: 10, height: 100)
         XCTAssertEqual(OccupiedPlacement.occupants(zones: [2], zoneFrames: frames, pinned: [sliver]), [])
@@ -69,7 +69,7 @@ final class OccupiedPlacementTests: XCTestCase {
     }
 
     func testMergeOverTwoPins() {
-        let all: Set<Int> = [1, 2, 3, 4]
+        let all: Set<Int> = [1, 2, 4, 5]
         let (swap, sm) = moves(.swap, all)
         XCTAssertEqual(swap.action, .overlap, "two windows cannot take one place: that placement overlaps")
         XCTAssertEqual(swap.occupants, [pinA, pinB])
@@ -100,9 +100,9 @@ final class OccupiedPlacementTests: XCTestCase {
         XCTAssertEqual(plan.caption, "자리 겹침 — 겹쳐 배치")
         XCTAssertEqual(plan.moves(target: target([1, 2]), movingFrom: frames[1]!, previous: frames[1]!),
                        [OccupiedPlacement.Move(from: frames[1]!, to: target([1, 2]), moving: true)], "B stays")
-        // A elsewhere (zone 4): the swap is defined
+        // A elsewhere (zone w): the swap is defined
         XCTAssertEqual(OccupiedPlacement.plan(policy: .swap, zones: [1, 2], zoneFrames: frames, pinned: [pinB2],
-                                              previous: frames[4]!).action, .swap(pinB2))
+                                              previous: frames[5]!).action, .swap(pinB2))
         // overlap / block do not look at the previous frame
         XCTAssertEqual(OccupiedPlacement.plan(policy: .overlap, zones: [1, 2], zoneFrames: frames, pinned: [pinB2],
                                               previous: frames[1]!).caption, nil)

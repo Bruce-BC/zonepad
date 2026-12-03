@@ -21,7 +21,7 @@ final class ZoneAddressTests: XCTestCase {
         XCTAssertEqual(left.text(using: six), "2.q.12qw")
         XCTAssertEqual(left.text, "2.q.1245", "callers without a grid keep the digit form")
         XCTAssertEqual(left.text(using: nil), "2.q.1245")
-        XCTAssertEqual(ZoneAddress.parse("1.3.14")!.text(using: DefaultPresets.all[.three]!), "1.3.14")
+        XCTAssertEqual(ZoneAddress.parse("1.3.1w")!.text(using: DefaultPresets.all[.three]!), "1.3.1w")
         // reading order (top → bottom, left → right) in a user-written grid
         let old = try! PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])
         XCTAssertEqual(ZoneAddress(monitor: .current, preset: .q, zones: [3, 5]).text(using: old), "0.q.53")

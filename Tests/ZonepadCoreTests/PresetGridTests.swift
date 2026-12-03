@@ -4,21 +4,21 @@ import XCTest
 final class PresetGridTests: XCTestCase {
     func testAllNineDefaultsExistWithSpecShapes() {
         XCTAssertEqual(Set(DefaultPresets.all.keys), Set(PresetKey.allCases).subtracting(PresetKey.custom))  // z x c start empty
-        XCTAssertEqual(DefaultPresets.all[.three]!.zones, [1,2,3,4])
+        XCTAssertEqual(DefaultPresets.all[.three]!.zones, [1,2,4,5])  // §16.24 `12/qw`
         XCTAssertEqual(DefaultPresets.all[.q]!.cells(of: 5), CellRect(col: 1, row: 1, width: 1, height: 1))  // §16.20 `w`
         XCTAssertEqual(DefaultPresets.all[.w]!.cells(of: 1), CellRect(col: 0, row: 0, width: 2, height: 2))
         XCTAssertEqual(DefaultPresets.all[.e]!.cells(of: 1), CellRect(col: 0, row: 0, width: 2, height: 2))
         XCTAssertEqual(DefaultPresets.all[.a]!.columns, 3); XCTAssertEqual(DefaultPresets.all[.d]!.rows, 3)
     }
-    func testQuadMergeRule() {
+    func testQuadMergeRule() {  // §16.24: 1 2 / q w = slots 1 2 4 5
         let g = DefaultPresets.all[.three]!
         XCTAssertEqual(g.rectangle(for: [1,2]), CellRect(col: 0, row: 0, width: 2, height: 1))
-        XCTAssertEqual(g.rectangle(for: [1,3]), CellRect(col: 0, row: 0, width: 1, height: 2))
-        XCTAssertNotNil(g.rectangle(for: [2,4])); XCTAssertNotNil(g.rectangle(for: [3,4]))
+        XCTAssertEqual(g.rectangle(for: [1,4]), CellRect(col: 0, row: 0, width: 1, height: 2))  // 1+q
+        XCTAssertNotNil(g.rectangle(for: [2,5])); XCTAssertNotNil(g.rectangle(for: [4,5]))  // 2+w · q+w
         // §16.11: former nil results now take the enclosing rectangle
-        XCTAssertEqual(g.rectangle(for: [1,4]), CellRect(col: 0, row: 0, width: 2, height: 2)); XCTAssertEqual(g.rectangle(for: [2,3]), CellRect(col: 0, row: 0, width: 2, height: 2))
-        XCTAssertEqual(g.rectangle(for: [1,2,3]), CellRect(col: 0, row: 0, width: 2, height: 2))
-        XCTAssertEqual(g.rectangle(for: [1,2,3,4]), CellRect(col: 0, row: 0, width: 2, height: 2))
+        XCTAssertEqual(g.rectangle(for: [1,5]), CellRect(col: 0, row: 0, width: 2, height: 2)); XCTAssertEqual(g.rectangle(for: [2,4]), CellRect(col: 0, row: 0, width: 2, height: 2))
+        XCTAssertEqual(g.rectangle(for: [1,2,4]), CellRect(col: 0, row: 0, width: 2, height: 2))
+        XCTAssertEqual(g.rectangle(for: [1,2,4,5]), CellRect(col: 0, row: 0, width: 2, height: 2))
     }
     /// The pre-v1.1 sixths grid `1 2 5 / 3 4 6`, still valid when a user writes it (§16.20).
     static let oldSixths = try! PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])
@@ -58,9 +58,9 @@ final class EnclosingRectangleTests: XCTestCase {
     }
     func testQuartersDiagonalIsWhole() {
         let g = DefaultPresets.all[.three]!
-        for z: Set<Int> in [[1,4],[2,3]] {
+        for z: Set<Int> in [[1,5],[2,4]] {  // §16.24: 1+w · 2+q
             XCTAssertEqual(g.rectangle(for: z), CellRect(col: 0, row: 0, width: 2, height: 2))
-            XCTAssertEqual(g.enclosingZones(for: z), [1,2,3,4])
+            XCTAssertEqual(g.enclosingZones(for: z), [1,2,4,5])
         }
     }
     func testSixthsOneFourIsLeftBlock() { XCTAssertEqual(enc(.q, [1,4]), [1,2,3,4]) }
@@ -77,8 +77,8 @@ final class EnclosingRectangleTests: XCTestCase {
         XCTAssertNil(DefaultPresets.all[.three]!.rectangle(for: [1,9]))
     }
     func testPreviouslyValidMergesUnchanged() {
-        XCTAssertEqual(enc(.three, [1,2]), [1,2]); XCTAssertEqual(enc(.three, [1,3]), [1,3])
-        XCTAssertEqual(enc(.three, [1,2,3,4]), [1,2,3,4])
+        XCTAssertEqual(enc(.three, [1,2]), [1,2]); XCTAssertEqual(enc(.three, [1,4]), [1,4])  // 1+q
+        XCTAssertEqual(enc(.three, [1,2,4,5]), [1,2,4,5])
     }
 }
 
@@ -107,8 +107,9 @@ final class GridCharacterTests: XCTestCase {
         XCTAssertEqual(digits.label(for: 7), "7")
         // spaced, unspaced and upper-case rows read alike
         XCTAssertEqual(try PresetGrid(name: "sixths", rows: ["1 2 3", "Q W E"]), six)
-        // the other defaults keep their digits
-        XCTAssertEqual(DefaultPresets.all[.three]!.zones.map { DefaultPresets.all[.three]!.label(for: $0) }, ["1", "2", "3", "4"])
+        // §16.24: the 4-way split writes 1 2 q w too; the other defaults keep their digits
+        XCTAssertEqual(DefaultPresets.all[.three]!.zones.map { DefaultPresets.all[.three]!.label(for: $0) }, ["1", "2", "q", "w"])
+        XCTAssertEqual(DefaultPresets.all[.w]!.zones.map { DefaultPresets.all[.w]!.label(for: $0) }, ["1", "2", "3"])
     }
     func testSixSplitLeftTwoThirds() {
         XCTAssertEqual(six.enclosingZones(for: [1, 5]), [1, 2, 4, 5])  // 1+w

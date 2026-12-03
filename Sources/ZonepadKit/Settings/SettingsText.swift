@@ -183,6 +183,10 @@ enum SettingsText {
     static let orderLocked = "The order is fixed by Monitor numbers — choose custom first"
     static let orderSaved = "Monitor order saved"
     static let orderReset = "Monitor order back to automatic"
+    /// §16.24 ZP-98: a typed favourite in the old 4-way digits (preset 3 is the default 12/qw grid).
+    static func oldQuarterAddress(_ s: String, _ note: String, _ suggestion: String) -> String {
+        "'\(s)': the 4-way split's zones are 1 2 q w since v1.1 — \(note) (type \(suggestion))"
+    }
     static func invalidAddress(_ s: String) -> String { "'\(s)' is not a zone address (monitor.preset.zones, e.g. 1.3.12)" }
     static func loginFailed(_ m: String) -> String { "Start at login could not be changed: \(m)" }
 }

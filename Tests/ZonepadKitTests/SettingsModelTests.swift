@@ -279,6 +279,17 @@ final class SettingsModelTests: XCTestCase {
 
     // MARK: - lists
 
+    /// §16.24 ZP-98: typing an old 4-way digit address is refused with the new letters, not saved as another zone.
+    func testOldQuarterDigitFavouriteIsRefused() throws {
+        let m = makeModel()
+        focus(m, .field("favorites.list"))
+        m.handle(.returnKey); type(m, "1.3.24"); m.handle(.returnKey)
+        XCTAssertEqual(m.fieldErrors[.field("favorites.list")]?.message, SettingsText.oldQuarterAddress("1.3.24", "zone 4 is now w", "1.3.2w"))
+        XCTAssertTrue(try parsed().favorites.isEmpty, "nothing saved")
+        m.handle(.returnKey); type(m, "1.3.2w"); m.handle(.returnKey)
+        XCTAssertTrue(fileText().contains("list = [\"1.3.2w\"]"), fileText())
+    }
+
     func testFavouritesByKeyboard() throws {
         let m = makeModel()
         focus(m, .field("favorites.list"))

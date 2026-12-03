@@ -8,7 +8,7 @@ final class WindowModeTests: XCTestCase {
                                  visibleFrame: Rect(x: 0, y: 25, width: 1920, height: 1055))
     static let left = DisplayInfo(id: "L", frame: Rect(x: -1920, y: -200, width: 1920, height: 1080),
                                   visibleFrame: Rect(x: -1920, y: -175, width: 1920, height: 1055))
-    let quarters = DefaultPresets.all[.three]!  // 1 2 / 3 4
+    let quarters = DefaultPresets.all[.three]!  // 1 2 / q w (§16.24: slots 1 2 4 5)
     let halves = DefaultPresets.all[.two]!
 
     // MARK: - one mode (§23.1 · §23.6 ZP-99)
@@ -27,7 +27,7 @@ final class WindowModeTests: XCTestCase {
         XCTAssertEqual(hit?.displayIndex, 1)
         XCTAssertEqual(hit?.frame, Rect(x: 0, y: 25, width: 960, height: 528))
         XCTAssertEqual(MagnetMath.target(cursor: Point(x: 1500, y: 900), displays: [Self.mid], basePresets: ["M": quarters]),
-                       Rect(x: 960, y: 553, width: 960, height: 527), "zone 4")
+                       Rect(x: 960, y: 553, width: 960, height: 527), "zone w")
         // with a gap the frame is the keyboard placement's (gap included)
         let gapped = MagnetMath.hit(cursor: Point(x: 480, y: 300), displays: [Self.mid], basePresets: ["M": quarters], gap: 8)
         XCTAssertEqual(gapped?.frame, Rect(x: 8, y: 33, width: 948, height: 516))
@@ -61,9 +61,9 @@ final class WindowModeTests: XCTestCase {
                        Rect(x: 0, y: 25, width: 1920, height: 528), "the rectangle around both (§16.11)")
         XCTAssertEqual(MagnetMath.hit(cursor: Point(x: 800, y: 300), displays: [Self.mid], basePresets: grids)?.zones, [1],
                        "160 pt from the border: outside 15 %")
-        XCTAssertEqual(MagnetMath.hit(cursor: Point(x: 480, y: 500), displays: [Self.mid], basePresets: grids)?.zones, [1, 3])
+        XCTAssertEqual(MagnetMath.hit(cursor: Point(x: 480, y: 500), displays: [Self.mid], basePresets: grids)?.zones, [1, 4])  // 1 + q below it (§16.24)
         XCTAssertEqual(MagnetMath.hit(cursor: Point(x: 900, y: 500), displays: [Self.mid], basePresets: grids)?.zones,
-                       [1, 2, 3, 4], "near the corner: all four")
+                       [1, 2, 4, 5], "near the corner: all four")
         XCTAssertEqual(MagnetMath.hit(cursor: Point(x: 30, y: 300), displays: [Self.mid], basePresets: grids)?.zones, [1],
                        "a monitor edge has no neighbour")
     }

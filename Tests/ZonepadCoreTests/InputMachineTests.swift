@@ -76,34 +76,34 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
         XCTAssertEqual(fx(down(.digit2, 20)), pv([1, 2]))
         XCTAssertEqual(fx(up(.digit2, 30)), pv([1]))
-        XCTAssertEqual(fx(down(.digit3, 40)), pv([1, 3]))
-        // §16.11: 1+2+3 already takes the enclosing rectangle (the whole screen); 4 changes nothing
-        XCTAssertEqual(fx(down(.digit2, 50)), pv([1, 2, 3, 4]))
-        XCTAssertEqual(fx(down(.digit4, 60)), [])
+        XCTAssertEqual(fx(down(.q, 40)), pv([1, 4]))
+        // §16.11: 1+2+q already takes the enclosing rectangle (the whole screen); w changes nothing
+        XCTAssertEqual(fx(down(.digit2, 50)), pv([1, 2, 4, 5]))
+        XCTAssertEqual(fx(down(.w, 60)), [])
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
         // release all within the grace window, anchor last
         XCTAssertEqual(fx(up(.digit2, 300)), [])
-        XCTAssertEqual(fx(up(.digit3, 301)), [])
-        XCTAssertEqual(fx(up(.digit4, 302)), pv([1]))
-        XCTAssertEqual(fx(up(.digit1, 303)), placed([1, 2, 3, 4]))
+        XCTAssertEqual(fx(up(.q, 301)), [])
+        XCTAssertEqual(fx(up(.w, 302)), pv([1]))
+        XCTAssertEqual(fx(up(.digit1, 303)), placed([1, 2, 4, 5]))
         XCTAssertEqual(m.stage, .idle)
     }
 
     func testNonRectangleKeepsLastValidPreview() {
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.digit4, 20)), pv([1, 2, 3, 4]))
-        XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
-        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))  // §16.11: 1+4 = whole screen, no longer rejected
+        XCTAssertEqual(fx(down(.w, 20)), pv([1, 2, 4, 5]))
+        XCTAssertEqual(fx(up(.w, 30)), pv([1]))
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 4, 5]))  // §16.11: 1+w (was 1+4) = whole screen, no longer rejected
         XCTAssertEqual(m.stage, .idle)
     }
 
     func testNonRectangleNearlySimultaneousReleaseRejected() {
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.digit4, 20)), pv([1, 2, 3, 4]))
-        XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
-        XCTAssertEqual(fx(up(.digit1, 31)), placed([1, 2, 3, 4]))
+        XCTAssertEqual(fx(down(.w, 20)), pv([1, 2, 4, 5]))
+        XCTAssertEqual(fx(up(.w, 30)), pv([1]))
+        XCTAssertEqual(fx(up(.digit1, 31)), placed([1, 2, 4, 5]))
         XCTAssertEqual(m.stage, .idle)
     }
 
@@ -150,9 +150,9 @@ final class InputMachineTests: XCTestCase {
         send(down(.digit1, 10))
         send(down(.digit2, 20))
         XCTAssertEqual(fx(up(.digit1, 30)), [])
-        XCTAssertEqual(fx(down(.digit3, 40)), [])
+        XCTAssertEqual(fx(down(.q, 40)), [])
         XCTAssertEqual(fx(up(.digit2, 50)), [])  // 3 is still held
-        XCTAssertEqual(fx(up(.digit3, 60)), placed([1, 2]))
+        XCTAssertEqual(fx(up(.q, 60)), placed([1, 2]))
     }
 
     func testSixthsBigCell() {
@@ -441,8 +441,9 @@ final class InputMachineTests: XCTestCase {
         send(down(.digit2, 10))
         XCTAssertEqual(fx(down(.v, 15)), [.reject(.unexpectedKey)])  // x is a custom slot since §16.17
         send(down(.digit3, 20))
-        // another preset letter, 0 and return (no tab cursor yet) are not zone digits; tab is §16.5
-        for k in [PhysicalKey.q, .digit0, .returnKey] {
+        // a custom preset letter, 0 and return (no tab cursor yet) are not zone keys; tab is §16.5
+        // (q is a zone key of the 4-way split since §16.24)
+        for k in [PhysicalKey.z, .digit0, .returnKey] {
             let r = send(down(k, 30))
             XCTAssertTrue(r.swallow, k.name)
             XCTAssertEqual(r.effects, [.reject(.unexpectedKey)], k.name)
@@ -925,27 +926,27 @@ final class InputMachineTests: XCTestCase {
         ctx.locked = [2]
         enterZones()
         XCTAssertEqual(fx(down(.tab, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.tab, 20)), pv([3]))
-        XCTAssertEqual(fx(down(.tab, 30)), pv([4]))
+        XCTAssertEqual(fx(down(.tab, 20)), pv([4]))
+        XCTAssertEqual(fx(down(.tab, 30)), pv([5]))
         XCTAssertEqual(fx(down(.tab, 40)), pv([1]))
-        XCTAssertEqual(fx(down(.tab, 50, .shift)), pv([4]))
+        XCTAssertEqual(fx(down(.tab, 50, .shift)), pv([5]))
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
         XCTAssertEqual(m.deadline, 50 + 3000)
-        XCTAssertEqual(fx(down(.returnKey, 60)), placed([4]))
+        XCTAssertEqual(fx(down(.returnKey, 60)), placed([5]))
     }
 
     // MARK: - §16.23 ZP-69: pinned zones under swap / overlap (`occupied`)
 
     func testOccupiedZonesComeAfterFreeZonesInTheTabCycle() {
-        ctx.occupied = [1, 3]
-        enterZones()  // quad 1 2 / 3 4
+        ctx.occupied = [1, 4]
+        enterZones()  // quad 1 2 / q w (slots 1 2 4 5)
         XCTAssertEqual(fx(down(.tab, 10)), pv([2]), "free zones first")
-        XCTAssertEqual(fx(down(.tab, 20)), pv([4]))
+        XCTAssertEqual(fx(down(.tab, 20)), pv([5]))
         XCTAssertEqual(fx(down(.tab, 30)), pv([1]), "then the pinned zones, in reading order")
-        XCTAssertEqual(fx(down(.tab, 40)), pv([3]))
+        XCTAssertEqual(fx(down(.tab, 40)), pv([4]))
         XCTAssertEqual(fx(down(.tab, 50)), pv([2]), "and round again")
-        XCTAssertEqual(fx(down(.tab, 60, .shift)), pv([3]))
-        XCTAssertEqual(fx(down(.returnKey, 70)), placed([3]), "a pinned zone under the cursor is placed into")
+        XCTAssertEqual(fx(down(.tab, 60, .shift)), pv([4]))
+        XCTAssertEqual(fx(down(.returnKey, 70)), placed([4]), "a pinned zone under the cursor is placed into")
     }
 
     func testShiftTabFirstGoesToTheLastPinnedZone() {
@@ -955,19 +956,19 @@ final class InputMachineTests: XCTestCase {
     }
 
     func testEveryZoneOccupiedStillCycles() {
-        ctx.occupied = [1, 2, 3, 4]
+        ctx.occupied = [1, 2, 4, 5]
         enterZones()
         XCTAssertEqual(fx(down(.tab, 10)), pv([1]))
         XCTAssertEqual(fx(down(.tab, 20)), pv([2]))
     }
 
     func testOccupiedZoneKeyAndMergeArePlaced() {
-        ctx.occupied = [1, 3]
+        ctx.occupied = [1, 4]
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]), "the zone key goes straight to a pinned zone")
-        XCTAssertEqual(fx(down(.digit3, 20)), pv([1, 3]))
-        send(up(.digit3, 30))
-        XCTAssertEqual(fx(up(.digit1, 31)), placed([1, 3]))
+        XCTAssertEqual(fx(down(.q, 20)), pv([1, 4]))
+        send(up(.q, 30))
+        XCTAssertEqual(fx(up(.digit1, 31)), placed([1, 4]))
     }
 
     func testArrowsReachOccupiedZones() {
@@ -979,19 +980,19 @@ final class InputMachineTests: XCTestCase {
     }
 
     func testFirstArrowFallsBackToAPinnedZone() {
-        ctx.occupied = [1, 2, 3, 4]
+        ctx.occupied = [1, 2, 4, 5]
         enterZones()
         XCTAssertEqual(fx(down(.down, 10)), pv([1]))
     }
 
     func testZoneStageShiftTabFirstGoesToLastFreeZone() {
-        ctx.locked = [4]
+        ctx.locked = [5]
         enterZones()
-        XCTAssertEqual(fx(down(.tab, 10, .shift)), pv([3]))
+        XCTAssertEqual(fx(down(.tab, 10, .shift)), pv([4]))
     }
 
     func testZoneStageTabAllLockedRejects() {
-        ctx.locked = [1, 2, 3, 4]
+        ctx.locked = [1, 2, 4, 5]
         enterZones()
         XCTAssertEqual(fx(down(.tab, 10)), [.reject(.noFreeZone)])
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
@@ -1008,9 +1009,9 @@ final class InputMachineTests: XCTestCase {
         enterZones()
         send(down(.tab, 10))
         send(down(.digit1, 20))
-        send(down(.digit4, 30))
-        send(up(.digit4, 40))
-        XCTAssertEqual(fx(up(.digit1, 41)), placed([1, 2, 3, 4]))
+        send(down(.w, 30))
+        send(up(.w, 40))
+        XCTAssertEqual(fx(up(.digit1, 41)), placed([1, 2, 4, 5]))
     }
 
     func testLockedZoneKeyRejected() {
@@ -1024,17 +1025,17 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(rUp.effects, [])
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
         XCTAssertEqual(fx(down(.digit2, 20)), pv([2]))
-        XCTAssertEqual(fx(down(.digit4, 25)), pv([2, 4]))
-        XCTAssertEqual(fx(up(.digit4, 30)), pv([2]))
-        XCTAssertEqual(fx(up(.digit2, 31)), placed([2, 4]))
+        XCTAssertEqual(fx(down(.w, 25)), pv([2, 5]))
+        XCTAssertEqual(fx(up(.w, 30)), pv([2]))
+        XCTAssertEqual(fx(up(.digit2, 31)), placed([2, 5]))
     }
 
     func testMergeIncludingLockedRejected() {
-        ctx.locked = [3]
+        ctx.locked = [4]
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.digit3, 20)), [.reject(.zoneLocked(3))])
-        XCTAssertTrue(send(up(.digit3, 30)).swallow)
+        XCTAssertEqual(fx(down(.q, 20)), [.reject(.zoneLocked(4))])
+        XCTAssertTrue(send(up(.q, 30)).swallow)
         XCTAssertEqual(fx(up(.digit1, 31)), placed([1]))
     }
 
@@ -1068,14 +1069,14 @@ final class InputMachineTests: XCTestCase {
     func testHoldOneThenFourPreviewsWhole() {
         enterZones()
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
-        XCTAssertEqual(fx(down(.digit4, 20)), pv([1, 2, 3, 4], []))
+        XCTAssertEqual(fx(down(.w, 20)), pv([1, 2, 4, 5], []))
     }
 
     func testReleaseOneFourPlacesWholeAddress() {
         enterZones()
-        send(down(.digit1, 10)); send(down(.digit4, 20))
-        XCTAssertEqual(fx(up(.digit4, 30)), pv([1]))
-        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))
+        send(down(.digit1, 10)); send(down(.w, 20))
+        XCTAssertEqual(fx(up(.w, 30)), pv([1]))
+        XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 4, 5]))
     }
 
     // MARK: - wildcard + monitor cursor (spec §16.12 ZP-42, §16.14 ZP-44)
@@ -1312,17 +1313,17 @@ final class InputMachineTests: XCTestCase {
 
     func testZoneArrowMovesSpatiallySkippingLocked() {
         ctx.locked = [2]
-        enterZones()  // quad 1 2 / 3 4
+        enterZones()  // quad 1 2 / q w (slots 1 2 4 5)
         XCTAssertEqual(fx(down(.right, 10)), pv([1]), "the first arrow shows the cursor on the first free zone")
         XCTAssertEqual(m.deadline, 10 + 3000)
-        XCTAssertEqual(fx(down(.right, 20)), pv([4]), "locked 2 is skipped; 4 lies within 45°")
-        XCTAssertEqual(fx(down(.left, 30)), pv([3]))
+        XCTAssertEqual(fx(down(.right, 20)), pv([5]), "locked 2 is skipped; w lies within 45°")
+        XCTAssertEqual(fx(down(.left, 30)), pv([4]))
         XCTAssertEqual(fx(down(.up, 40)), pv([1]))
         XCTAssertEqual(fx(down(.up, 50)), [.reject(.cursorAtEdge)])
-        XCTAssertEqual(fx(down(.down, 60)), pv([3]))
+        XCTAssertEqual(fx(down(.down, 60)), pv([4]))
         // tab continues from the same cursor
-        XCTAssertEqual(fx(down(.tab, 70)), pv([4]))
-        XCTAssertEqual(fx(down(.up, 80)), pv([1]), "north of 4: locked 2 skipped, 1 is on the 45° edge")
+        XCTAssertEqual(fx(down(.tab, 70)), pv([5]))
+        XCTAssertEqual(fx(down(.up, 80)), pv([1]), "north of w: locked 2 skipped, 1 is on the 45° edge")
         XCTAssertEqual(fx(down(.returnKey, 90)), placed([1]))
     }
 
@@ -1431,13 +1432,22 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(m.stage, .choosingZones(.index(2), .q))
     }
 
-    func testQuartersStillDigits() {
+    /// §16.24 regression: a user who writes `[presets.3] grid = ["12","34"]` keeps the old digit keys exactly.
+    func testUserDigitQuartersKeepTheOldKeys() throws {
+        var c = ZonepadConfiguration.defaults
+        c.presets[.three] = try PresetGrid(name: "quarters", rows: ["12", "34"])
+        m = InputMachine(configuration: c)
         enterZones()
-        XCTAssertEqual(fx(down(.digit4, 10)), pv([4]))
+        send(up(.digit3, 5))
+        XCTAssertEqual(fx(down(.digit4, 10)), pv([4]), "4 = bottom right in the user's grid")
         XCTAssertEqual(fx(down(.q, 15)), [.reject(.unexpectedKey)], "q is not written in 12/34")
         XCTAssertEqual(fx(down(.digit1, 20)), pv([1, 2, 3, 4]))
         XCTAssertEqual(fx(up(.digit4, 30)), [])
         XCTAssertEqual(fx(up(.digit1, 40)), placed([1, 2, 3, 4]))
+        enterZones()
+        send(up(.digit3, 5))
+        XCTAssertEqual(fx(down(.digit3, 10)), pv([3]), "3 = bottom left")
+        XCTAssertEqual(fx(up(.digit3, 20)), placed([3]))
     }
 
     func testZoneCursorReadingOrder() throws {
@@ -1457,5 +1467,54 @@ final class InputMachineTests: XCTestCase {
         XCTAssertEqual(fx(down(.tab, 40, .shift)), pv([4], preset: .q))
         XCTAssertEqual(fx(down(.tab, 41, .shift)), pv([3], preset: .q))
         XCTAssertEqual(fx(down(.tab, 42, .shift)), pv([2], preset: .q))
+    }
+}
+
+// MARK: - §16.24 ZP-98 4-way split keys 1 2 / q w
+
+extension InputMachineTests {
+    func testQuarterZoneKeysAreOneTwoQW() {
+        enterZones()  // preset 3
+        send(up(.digit3, 5))
+        XCTAssertEqual(fx(down(.digit3, 10)), [.reject(.zoneNotInPreset(3))], "3 is no zone any more: beep")
+        XCTAssertEqual(fx(down(.digit4, 12)), [.reject(.unexpectedKey)], "4 names q's slot but the grid wrote q: beep")
+        XCTAssertEqual(m.stage, .choosingZones(.index(2), .three))
+        XCTAssertEqual(fx(down(.q, 20)), pv([4]))
+        XCTAssertEqual(fx(up(.q, 30)), placed([4]))
+    }
+
+    func testQuarterMergesByHolding() {
+        // 1 held, w → whole; let w go → 1 again; w again, release both → whole
+        enterZones()
+        send(up(.digit3, 5))
+        XCTAssertEqual(fx(down(.digit1, 10)), pv([1]))
+        XCTAssertEqual(fx(down(.w, 20)), pv([1, 2, 4, 5]))
+        XCTAssertEqual(fx(up(.w, 30)), pv([1]))
+        XCTAssertEqual(fx(down(.w, 40)), pv([1, 2, 4, 5]))
+        XCTAssertEqual(fx(up(.digit1, 50)), [])
+        XCTAssertEqual(fx(up(.w, 60)), placed([1, 2, 4, 5]))
+        // q held, w → bottom half
+        enterZones()
+        send(up(.digit3, 5))
+        XCTAssertEqual(fx(down(.q, 10)), pv([4]))
+        XCTAssertEqual(fx(down(.w, 20)), pv([4, 5]))
+        XCTAssertEqual(fx(up(.q, 30)), [])
+        XCTAssertEqual(fx(up(.w, 40)), placed([4, 5]))
+        // 1 held, q → left half
+        enterZones()
+        send(up(.digit3, 5))
+        send(down(.digit1, 10))
+        XCTAssertEqual(fx(down(.q, 20)), pv([1, 4]))
+        send(up(.digit1, 30))
+        XCTAssertEqual(fx(up(.q, 40)), placed([1, 4]))
+    }
+
+    func testQuarterPresetKeyUpIsNotAZone() {
+        enterZones()  // 3 still held: it chose the 4-way split
+        XCTAssertEqual(fx(down(.digit2, 10)), pv([2]))
+        XCTAssertEqual(fx(up(.digit3, 15)), [], "the preset key's keyUp is not a zone release")
+        XCTAssertEqual(fx(down(.w, 20)), pv([2, 5]))
+        XCTAssertEqual(fx(up(.w, 30)), pv([2]))
+        XCTAssertEqual(fx(up(.digit2, 300)), placed([2]))
     }
 }

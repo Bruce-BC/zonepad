@@ -182,8 +182,8 @@ final class PlacementServiceTests: XCTestCase {
 
     func testNonResizableMovesOriginOnly() {
         let r = Rig(); let w = win(100, 100, 400, 300); w.isResizable = false
-        let t = r.expected("2.3.4")
-        XCTAssertEqual(r.service.place(.parse("2.3.4")!, window: w),
+        let t = r.expected("2.3.w")
+        XCTAssertEqual(r.service.place(.parse("2.3.w")!, window: w),
                        .movedOnly(Rect(x: t.x, y: t.y, width: 400, height: 300)))
         XCTAssertTrue(w.setFrameCalls.isEmpty)
         XCTAssertEqual(w.setOriginCalls.count, 1)
@@ -293,7 +293,7 @@ final class PlacementServiceTests: XCTestCase {
     func testPlaceSettlesBeforeReadingTheWindowFrame() {
         let r = Rig(); let w = win(100, 100)
         let (ghost, _) = animating(r, w)
-        _ = r.service.place(.parse("1.3.4")!, window: w)  // CLI place (e.g. --app) on the same window
+        _ = r.service.place(.parse("1.3.w")!, window: w)  // CLI place (e.g. --app) on the same window
         XCTAssertEqual(ghost.animations.last?.from, r.expected("1.3.1"), "the new move starts from the settled frame")
     }
 
@@ -562,7 +562,7 @@ final class LandingTests: XCTestCase {
     func testSameMonitorOrderSizeFirst() {
         let r = Rig(); let w = win()
         _ = r.service.place(.parse("2.3.1")!, window: w)
-        _ = r.service.place(.parse("0.3.4")!, window: w)
+        _ = r.service.place(.parse("0.3.w")!, window: w)
         XCTAssertEqual(w.setFrameOrders, [.sizeFirst, .sizeFirst])
         XCTAssertEqual(w.requests, [.size, .position, .size, .size, .position, .size])
     }

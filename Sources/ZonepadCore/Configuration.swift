@@ -606,6 +606,7 @@ public struct ConfigurationLoader {
             }
         }
 
+        var favoriteTexts: [String] = []  // §16.24: the written form (digits) for the 4-way warning below
         if let f = raw.favorites {
             if let list = f.list {
                 var addresses: [ZoneAddress] = []
@@ -616,6 +617,7 @@ public struct ConfigurationLoader {
                     addresses.append(a)
                 }
                 c.favorites = addresses
+                favoriteTexts = list
             }
         }
 
@@ -834,6 +836,10 @@ public struct ConfigurationLoader {
         if c.favorites.contains(where: { $0.preset == .q }), let q = c.presets[.q], let d = DefaultPresets.all[.q],
            q.hasSameLayout(as: d) {
             warnings.append("favorites: q zones follow 123/qwe since v1.1")
+        }
+        // §16.24 ZP-98: the same for the old 4-way digits 3 · 4 (only when written — `1.3.qw` is the new form)
+        if favoriteTexts.contains(where: { QuarterKeys.oldAddress($0, presets: c.presets) != nil }) {
+            warnings.append(QuarterKeys.favouritesWarning)
         }
         return (c, warnings)
     }

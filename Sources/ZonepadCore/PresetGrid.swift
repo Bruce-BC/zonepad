@@ -128,7 +128,7 @@ public struct PresetGrid: Equatable, Sendable {
         labelCells.sorted { ($0.value.row, $0.value.col) < ($1.value.row, $1.value.col) }.map(\.key)
     }
 
-    /// The character the grid wrote for `zone` (`q` in `123/qwe`, `4` in `12/34`); the slot's digit if unknown.
+    /// The character the grid wrote for `zone` (`q` in `123/qwe` · `12/qw`, `4` in a user's `12/34`); the slot's digit if unknown.
     public func label(for zone: Int) -> Character {
         labelChars[zone] ?? Character(String(zone))
     }
@@ -200,7 +200,7 @@ public enum DefaultPresets {
         let specs: [(PresetKey, String, [String])] = [
             (.one, "single", ["1"]),
             (.two, "halves", ["1 2"]),
-            (.three, "quarters", ["1 2", "3 4"]),
+            (.three, "quarters", ["12", "qw"]),  // §16.24 ZP-98 (was 1 2 / 3 4): zones 1 2 4 5
             (.q, "sixths", ["123", "qwe"]),  // §16.20 ZP-49 (was 1 2 5 / 3 4 6)
             (.w, "main-left", ["1 1 2", "1 1 3"]),
             (.e, "main-top", ["1 1", "1 1", "2 3"]),

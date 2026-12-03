@@ -159,13 +159,13 @@ final class SessionControllerTests: XCTestCase {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         let w = win(100, 100); r.ax.focused = w
         prefix(s); tap(s, .digit1); tap(s, .digit3)
-        down(s, .digit1); down(s, .digit4)
+        down(s, .digit1); down(s, .w)
         let grid = DefaultPresets.all[.three]!
-        // §16.11: 1+4 lights the whole screen and is placed, no longer rejected
+        // §16.11: 1+w lights the whole screen and is placed, no longer rejected
         XCTAssertEqual(o.lastScene, .zones(display: FakeDisplays.left, grid: grid,
                                            frames: zoneFrames(FakeDisplays.left, grid),
-                                           lit: [1, 2, 3, 4], pending: [], rejected: []))
-        up(s, .digit1); up(s, .digit4)
+                                           lit: [1, 2, 4, 5], pending: [], rejected: []))
+        up(s, .digit1); up(s, .w)
         XCTAssertEqual(r.fb.beeps, 0)
         XCTAssertTrue(w.touched)
     }
@@ -727,7 +727,7 @@ final class SessionControllerTests: XCTestCase {
             guard case .zones(_, _, _, let l, _, _, _, _, _, _) = o.lastScene else { return XCTFail() }
             lit.append(l)
         }
-        XCTAssertEqual(lit, [[2], [3], [4], [1]], "the pinned zone comes last")
+        XCTAssertEqual(lit, [[2], [4], [5], [1]], "the pinned zone comes last (1 2 q w)")
         tap(s, .returnKey)
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.1")])
     }
@@ -1032,6 +1032,37 @@ final class SessionControllerTests: XCTestCase {
         // a user-written digit grid keeps its digits, drawn in reading order
         let old = try PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])
         XCTAssertEqual(ZoneLabelStyle.labels(old).map(\.text), ["1", "2", "5", "3", "4", "6"])
+    }
+
+    /// §16.24 ZP-98: the 4-way zone screen says 1 2 q w; tab and the arrows walk 1 → 2 → q → w; 3 and 4 beep.
+    func testQuarterSceneLabelsAndCursor() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let w = win(100, 100); r.ax.focused = w
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        guard case .zones(_, let grid, _, _, _, _, _, _, _, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        XCTAssertEqual(ZoneLabelStyle.labels(grid).map(\.text), ["1", "2", "q", "w"])
+        XCTAssertEqual(ZoneLabelStyle.labels(grid).map(\.zone), [1, 2, 4, 5])
+        var order: [Int] = []
+        for _ in 0..<4 {
+            tap(s, .tab)
+            guard case .zones(_, _, _, let lit, _, _, _, _, _, _) = o.lastScene, lit.count == 1 else { return XCTFail() }
+            order.append(lit.first!)
+        }
+        XCTAssertEqual(order, [1, 2, 4, 5], "tab: 1 → 2 → q → w")
+        tap(s, .up)  // from w: up = 2
+        guard case .zones(_, _, _, let litUp, _, _, _, _, _, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(litUp, [2])
+        tap(s, .left)
+        guard case .zones(_, _, _, let litLeft, _, _, _, _, _, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(litLeft, [1])
+        tap(s, .digit3); tap(s, .digit4)
+        XCTAssertEqual(r.fb.beeps, 2, "3 and 4 are no zones of 12/qw")
+        // q held, w: the bottom half
+        down(s, .q); down(s, .w)
+        guard case .zones(_, _, _, let bottom, _, _, _, _, _, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(bottom, [4, 5])
+        up(s, .q); up(s, .w)
+        XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.qw")])
     }
 
     func testZoneCursorReadingOrder() throws {
@@ -1383,9 +1414,9 @@ final class MultiMappingSessionTests: XCTestCase {
         XCTAssertFalse(s.isIdle)
         tap(s, .digit2)
         XCTAssertEqual(w[0].setFrameCalls, [r.expected("2.3.2")], "the next head")
-        tap(s, .digit3); tap(s, .digit4)
-        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.3")])
-        XCTAssertEqual(w[3].setFrameCalls, [r.expected("2.3.4")])
+        tap(s, .q); tap(s, .w)  // §16.24: the bottom zones are q w
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.q")])
+        XCTAssertEqual(w[3].setFrameCalls, [r.expected("2.3.w")])
         XCTAssertTrue(s.isIdle)
         XCTAssertEqual(o.events.last, .hide)
         XCTAssertEqual(w[2].focusCalls, 1, "the batch's first window gets the focus")
@@ -1487,8 +1518,8 @@ final class MultiMappingSessionTests: XCTestCase {
         tap(s, .digit2); tap(s, .digit3)
         XCTAssertNotNil(o.lastScene)
         XCTAssertNil(deck(o), "no old deck on a single placement")
-        tap(s, .digit4)
-        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.4")])
+        tap(s, .w)
+        XCTAssertEqual(w[1].setFrameCalls, [r.expected("2.3.w")])
         XCTAssertTrue(w[2].setFrameCalls.isEmpty, "the old batch's next head is not placed")
         XCTAssertTrue(s.isIdle)
         XCTAssertEqual(r.fb.beeps, 0)
@@ -1522,7 +1553,7 @@ final class MultiMappingSessionTests: XCTestCase {
         XCTAssertEqual(r.fb.beeps, 1, "out of zones")
         tap(s, .digit3)                           // quad on the same monitor
         guard case .zones(_, _, _, _, _, _, let locked, _, let d?, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
-        XCTAssertEqual(d.filled, [1, 2, 3, 4], "the halves cover every quarter: drawn as filled")
+        XCTAssertEqual(d.filled, [1, 2, 4, 5], "the halves cover every quarter: drawn as filled")
         XCTAssertEqual(locked, [], "batch windows fill, they do not lock")
         tap(s, .digit1)
         XCTAssertEqual(r.fb.beeps, 2, "refused like a filled zone")
@@ -1541,8 +1572,8 @@ final class MultiMappingSessionTests: XCTestCase {
         let w2 = windows(r2, 2)
         pick(s2, [.digit1, .digit2])
         tap(s2, .digit2); tap(s2, .digit2); tap(s2, .digit1)   // window 1 → left half
-        tap(s2, .escape); tap(s2, .digit3)                      // quad: 1 and 3 covered, drawn filled, still allowed
-        XCTAssertEqual(deck(o2)?.filled, [1, 3])
+        tap(s2, .escape); tap(s2, .digit3)                      // quad: 1 and q covered, drawn filled, still allowed
+        XCTAssertEqual(deck(o2)?.filled, [1, 4])
         tap(s2, .digit1)
         XCTAssertEqual(w2[1].setFrameCalls, [r2.expected("2.3.1")])
         XCTAssertEqual(r2.fb.beeps, 0)

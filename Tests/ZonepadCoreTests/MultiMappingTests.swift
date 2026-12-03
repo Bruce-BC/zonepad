@@ -115,7 +115,7 @@ extension InputMachineTests {
     }
 
     func testFourWindowsPlacedInOrder() {
-        // spec 실기: alt+tab m 1 2 q w return 2 3 1 2 3 4
+        // spec 실기: alt+tab m 1 2 q w return 2 3 1 2 q w (§16.24: the 4-way zones are 1 2 q w)
         XCTAssertEqual(pickBatch([.digit1, .digit2, .q, .w]), [.beginBatch([0, 1, 5, 6]), .showObservation])
         XCTAssertEqual(m.batch, [0, 1, 5, 6])
         XCTAssertEqual(m.stage, .observing)
@@ -129,12 +129,12 @@ extension InputMachineTests {
         // a merge places the next head over the enclosing rectangle (§16.11)
         XCTAssertEqual(zoneTap(.digit2, 80), [batchPlaced([2]), .batchState(remaining: [5, 6], filled: [1, 2]),
                                               .showZones(.index(2), .three)])
-        XCTAssertEqual(zoneTap(.digit3, 90), [batchPlaced([3]), .batchState(remaining: [6], filled: [1, 2, 3]),
-                                              .showZones(.index(2), .three)])
+        XCTAssertEqual(zoneTap(.q, 90), [batchPlaced([4]), .batchState(remaining: [6], filled: [1, 2, 4]),
+                                         .showZones(.index(2), .three)])
         // every key restarts the timeout while a batch runs, a rejected one too
         XCTAssertEqual(fx(down(.space, 100)), [.reject(.unexpectedKey)])
         XCTAssertEqual(m.deadline, 100 + 3000)
-        XCTAssertEqual(zoneTap(.digit4, 110), [batchPlaced([4]), .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(zoneTap(.w, 110), [batchPlaced([5]), .focusBatchFirst, .endSession(.placed)])
         XCTAssertEqual(m.stage, .idle)
         XCTAssertTrue(m.batch.isEmpty)
     }
@@ -149,17 +149,17 @@ extension InputMachineTests {
         XCTAssertEqual(fx(up(.digit1, 81)), [])
         XCTAssertEqual(m.batch, [1, 2])
         // a merge whose enclosing rectangle covers it is refused at the release; the zone screen is shown again
-        send(down(.digit2, 90)); send(down(.digit3, 91))
-        send(up(.digit3, 92))
+        send(down(.digit2, 90)); send(down(.q, 91))  // 2+q encloses the whole screen
+        send(up(.q, 92))
         XCTAssertEqual(fx(up(.digit2, 93)), [.reject(.zoneFilled(1)), .showZones(.index(2), .three)])
         XCTAssertEqual(m.batch, [1, 2])
         // the tab / arrow cursor skips it; return on the cursor places the head
         XCTAssertEqual(fx(down(.tab, 100)), pv([2]))
-        XCTAssertEqual(fx(down(.tab, 101, .shift)), pv([4]), "back from 2 wraps: 1 is filled")
+        XCTAssertEqual(fx(down(.tab, 101, .shift)), pv([5]), "back from 2 wraps: 1 is filled")
         XCTAssertEqual(fx(down(.up, 102)), pv([2]))
-        XCTAssertEqual(fx(down(.left, 103)), pv([3]), "1 (nearer) is filled: the diagonal 3")
+        XCTAssertEqual(fx(down(.left, 103)), pv([4]), "1 (nearer) is filled: the diagonal q")
         XCTAssertEqual(fx(down(.returnKey, 104)),
-                       [batchPlaced([3]), .batchState(remaining: [2], filled: [1, 3]), .showZones(.index(2), .three)])
+                       [batchPlaced([4]), .batchState(remaining: [2], filled: [1, 4]), .showZones(.index(2), .three)])
     }
 
     func testAllowSameZone() {
@@ -222,7 +222,7 @@ extension InputMachineTests {
         m = InputMachine(configuration: .defaults)
         pickBatch([.digit1, .digit2, .digit3])
         send(down(.digit2, 150)); send(down(.digit3, 160))
-        ctx.locked = [2, 3, 4]
+        ctx.locked = [2, 4, 5]
         XCTAssertEqual(zoneTap(.digit1, 170), [batchPlaced([1]), .batchState(remaining: [1, 2], filled: [1]),
                                                .reject(.noFreeZone), .showPresets(.index(2))])
     }
@@ -271,8 +271,8 @@ extension InputMachineTests {
         // selection order = placement order: q was picked first, so it is the head and the one focused at the end
         XCTAssertEqual(pickBatch([.q, .digit1]), [.beginBatch([5, 0]), .showObservation])
         send(down(.digit1, 50)); send(down(.digit3, 60))
-        XCTAssertEqual(zoneTap(.digit4, 70), [batchPlaced([4], monitor: .index(1)), .batchState(remaining: [0], filled: [4]),
-                                              .showZones(.index(1), .three)])
+        XCTAssertEqual(zoneTap(.w, 70), [batchPlaced([5], monitor: .index(1)), .batchState(remaining: [0], filled: [5]),
+                                         .showZones(.index(1), .three)])
         // the last one through the cursor + return
         send(down(.tab, 80))
         XCTAssertEqual(fx(down(.returnKey, 90)), [batchPlaced([1], monitor: .index(1)), .focusBatchFirst, .endSession(.placed)])
@@ -293,22 +293,22 @@ extension InputMachineTests {
     func testBatchCoveredZonesCountAsFilled() {
         pickBatch([.digit1, .digit2, .digit3])
         send(down(.digit2, 50)); send(down(.digit3, 60))
-        ctx.batchCovered = [1, 3]  // e.g. the left half placed on split 2 before
+        ctx.batchCovered = [1, 4]  // e.g. the left half placed on split 2 before (1 and q)
         XCTAssertEqual(fx(down(.digit1, 70)), [.reject(.zoneFilled(1))])
         send(up(.digit1, 71))
         XCTAssertEqual(fx(down(.tab, 80)), pv([2]), "the cursor skips the covered zones")
-        // 2+4 (the right column) is free: placed; then 1 3 covered and 2 4 filled leave no zone → preset screen
-        send(down(.digit2, 90)); send(down(.digit4, 91)); send(up(.digit4, 92))
-        XCTAssertEqual(fx(up(.digit2, 93)), [batchPlaced([2, 4]), .batchState(remaining: [1, 2], filled: [2, 4]),
+        // 2+w (the right column) is free: placed; then 1 q covered and 2 w filled leave no zone → preset screen
+        send(down(.digit2, 90)); send(down(.w, 91)); send(up(.w, 92))
+        XCTAssertEqual(fx(up(.digit2, 93)), [batchPlaced([2, 5]), .batchState(remaining: [1, 2], filled: [2, 5]),
                                              .reject(.noFreeZone), .showPresets(.index(2))])
         // a merge of two free keys whose rectangle takes a covered zone is refused at the release
         m = InputMachine(configuration: .defaults)
         pickBatch([.digit1, .digit2, .digit3])
         send(down(.digit2, 150)); send(down(.digit3, 160))
         ctx.batchCovered = [1]
-        send(down(.digit2, 170)); send(down(.digit3, 171)); send(up(.digit3, 172))
+        send(down(.digit2, 170)); send(down(.q, 171)); send(up(.q, 172))
         XCTAssertEqual(fx(up(.digit2, 173)), [.reject(.zoneFilled(1)), .showZones(.index(2), .three)],
-                       "2+3 encloses the covered 1")
+                       "2+q encloses the covered 1")
         XCTAssertEqual(m.batch, [0, 1, 2])
         // allow_same_zone lifts it
         var c = ZonepadConfiguration.defaults
@@ -365,8 +365,8 @@ extension InputMachineTests {
                                               .showZones(.index(2), .three)], "zone 1 is free again")
         // the last window ended the session: nothing to return to
         _ = zoneTap(.digit2, 90)
-        XCTAssertEqual(zoneTap(.digit3, 100), [batchPlaced([3]), .focusBatchFirst, .endSession(.placed)])
-        XCTAssertEqual(m.returnBatchHead(2, from: ZoneAddress(monitor: .index(2), preset: .three, zones: [3])), [])
+        XCTAssertEqual(zoneTap(.q, 100), [batchPlaced([4]), .focusBatchFirst, .endSession(.placed)])
+        XCTAssertEqual(m.returnBatchHead(2, from: ZoneAddress(monitor: .index(2), preset: .three, zones: [4])), [])
         XCTAssertEqual(m.stage, .idle)
     }
 }

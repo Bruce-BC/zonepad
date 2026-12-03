@@ -185,6 +185,16 @@ final class SplitEditorTests: XCTestCase {
         XCTAssertEqual(try e.validated().get().rowSpecs, ["1 2 3", "q w e", "7 8 9"])
     }
 
+    /// §16.24 ZP-98: the default slot 3 opens as 1 2 / q w (slots 1 2 4 5) and saves back unchanged.
+    func testDefaultQuartersOpenWithTheirLetters() {
+        let three = DefaultPresets.all[.three]!
+        e = SplitEditor(existing: three, name: "x")
+        XCTAssertEqual(e.grid, [[1, 2], [4, 5]])
+        XCTAssertEqual([1, 2, 4, 5].map(e.label(for:)), ["1", "2", "q", "w"])
+        XCTAssertTrue(try e.validated().get().hasSameLayout(as: three))
+        XCTAssertEqual(try e.validated().get().rowSpecs, ["1 2", "q w"])
+    }
+
     // MARK: - esc 단계 뒤로 · x 지우기
 
     func testEscStepsBackOneStage() {

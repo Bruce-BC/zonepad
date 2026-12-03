@@ -20,14 +20,14 @@ final class FavoritesProviderTests: XCTestCase {
     }
 
     func testDropsNonRectangleAndUnknownZones() {
-        let l = FavoritesProvider.list(configuration: config(["1.3.14", "1.3.1", "1.3.9"]), displayCount: 1)
-        XCTAssertEqual(l.map(\.text), ["1.3.14", "1.3.1"])  // §16.11: 1+4 is valid now; only the unknown zone drops
+        let l = FavoritesProvider.list(configuration: config(["1.3.1w", "1.3.1", "1.3.9"]), displayCount: 1)
+        XCTAssertEqual(l.map { $0.text(using: DefaultPresets.all[.three]) }, ["1.3.1w", "1.3.1"])  // §16.11: 1+w is valid; only the unknown zone drops
     }
 
     func testCapsAtNine() {
-        let texts = ["1.3.1", "1.3.2", "1.3.3", "1.3.4", "1.3.12", "1.3.34", "1.3.13", "1.3.24", "1.3.1234", "1.q.1", "1.q.2"]
+        let texts = ["1.3.1", "1.3.2", "1.3.q", "1.3.w", "1.3.12", "1.3.qw", "1.3.1q", "1.3.2w", "1.3.12qw", "1.q.1", "1.q.2"]
         let l = FavoritesProvider.list(configuration: config(texts), displayCount: 1)
         XCTAssertEqual(l.count, 9)
-        XCTAssertEqual(l.last?.text, "1.3.1234")
+        XCTAssertEqual(l.last?.text(using: DefaultPresets.all[.three]), "1.3.12qw")
     }
 }

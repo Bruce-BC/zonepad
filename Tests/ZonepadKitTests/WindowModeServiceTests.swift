@@ -156,8 +156,8 @@ final class WindowModeServiceTests: XCTestCase {
     func testKeyboardPlacementMovesTheLock() {
         modes.setMode(.locked)
         place("2.3.1")
-        place("2.3.4")
-        XCTAssertEqual(modes.locks.locks.map(\.frame), [r.expected("2.3.4")], "a new placement replaces the old lock")
+        place("2.3.w")
+        XCTAssertEqual(modes.locks.locks.map(\.frame), [r.expected("2.3.w")], "a new placement replaces the old lock")
     }
 
     func testSwapUpdatesTheDisplacedWindowsLock() {
@@ -165,14 +165,14 @@ final class WindowModeServiceTests: XCTestCase {
         let other = FakeWindow(frame: Rect(x: 1000, y: 600, width: 400, height: 300), pid: 43)
         r.ax.add(id: 2, other)
         place("2.3.1")
-        place("2.3.4", other)
-        // `w` swaps into zone 4: `other` goes to `w`'s previous frame (zone 1) and stays locked there
-        r.service.swap(ZoneAddress.parse("2.3.4")!, window: w)
+        place("2.3.w", other)
+        // `w` swaps into zone w (§16.24): `other` goes to `w`'s previous frame (zone 1) and stays locked there
+        r.service.swap(ZoneAddress.parse("2.3.w")!, window: w)
         r.sched.runAll()
-        XCTAssertEqual(w.frame, r.expected("2.3.4"))
+        XCTAssertEqual(w.frame, r.expected("2.3.w"))
         XCTAssertEqual(other.frame, r.expected("2.3.1"))
         XCTAssertEqual(Set(modes.locks.locks.map { "\($0.pid) \(PlacementTrace.text($0.frame))" }),
-                       ["42 \(PlacementTrace.text(r.expected("2.3.4")))", "43 \(PlacementTrace.text(r.expected("2.3.1")))"])
+                       ["42 \(PlacementTrace.text(r.expected("2.3.w")))", "43 \(PlacementTrace.text(r.expected("2.3.1")))"])
     }
 
     func testModeSwitchLocksPlacedWindowsAndNormalForgets() {
@@ -202,7 +202,7 @@ final class WindowModeServiceTests: XCTestCase {
         place("2.3.2")
         modes.appTerminated(pid: 42)
         XCTAssertTrue(modes.locks.isEmpty, "app quit")
-        place("2.3.3")
+        place("2.3.q")
         XCTAssertEqual(modes.locks.locks.count, 1)
         r.disp.list = [FakeDisplays.builtin, FakeDisplays.left]  // M detached
         modes.displaysChanged()
@@ -224,7 +224,7 @@ final class WindowModeServiceTests: XCTestCase {
     func testMagnetDropSnapsToZoneUnderCursor() {
         modes.setMode(.magnet)
         place("2.3.1")
-        let z1 = r.expected("2.3.1"), z4 = r.expected("2.3.4")
+        let z1 = r.expected("2.3.1"), zw = r.expected("2.3.w")
         modes.drag.handle(.down(Point(x: z1.midX, y: z1.minY + 10), at: 0))
         let moved = Rect(x: 1200, y: 650, width: z1.width, height: z1.height)
         w.frame = moved
@@ -233,10 +233,10 @@ final class WindowModeServiceTests: XCTestCase {
             return XCTFail("the zone under the cursor is shown while dragging")
         }
         XCTAssertEqual(d.id, "M")
-        XCTAssertEqual(lit, [4])
+        XCTAssertEqual(lit, [5])  // w (§16.24: slot 5)
         modes.drag.handle(.up(Point(x: 1440, y: 800), shift: false, at: 100))
         r.sched.runAll()
-        XCTAssertEqual(w.frame, z4, "dropped in zone 4 of the base split")
+        XCTAssertEqual(w.frame, zw, "dropped in zone w of the base split")
         XCTAssertEqual(overlay.events.last, .hide)
     }
 
