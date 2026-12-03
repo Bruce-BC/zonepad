@@ -2363,7 +2363,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 - 비모달 · 앱 활성화 안 함 (ZE901 알림과 같은 non-activating panel) · focus 를 빼앗지 않음 · 화면 오른쪽 위 작게 · 20초 뒤 저절로 닫힘 (= Later)
 - 문구 [초안 · 영어 기본 / 한국어 §24.5]: *Enjoying zonepad? A GitHub star helps other keyboard people find it.* · 버튼 `Star on GitHub` (return) · `Later` (esc) · `Don't ask again`
-- 버튼 키: 알림을 고르려면 마우스가 필요 없게 — 알림이 떠 있는 동안 prefix 없이 `return` · `esc` 를 가로채지 않음 (다른 앱 입력 방해 금지) → 키보드로 답하려면 prefix 세션 안 「알림 답」 키 [제안: 모니터 번호 화면에서 `n`] · 무시하면 20초 뒤 Later
+- 버튼 키: 알림을 고르려면 마우스가 필요 없게 — 알림이 떠 있는 동안 prefix 없이 `return` · `esc` 를 가로채지 않음 (다른 앱 입력 방해 금지) → 키보드로 답하려면 prefix 세션 안 「알림 답」 키 = 모니터 번호 화면 `[keys] notice` (기본 `b`, §21.3 · Task 9 와 같은 키 · `n` 은 §20.1 오른손 키) · 무시하면 20초 뒤 Later
 - 후원 링크를 같이 넣지 않음 (§26 ZP-68)
 
 **3. 켜고 끄기**
