@@ -237,6 +237,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         modes.locks = LockStore(url: LockStore.defaultURL)
         modes.modeStore = WindowModeStore(url: WindowModeStore.defaultURL)
         modes.mouseButtonDown = WindowModeService.systemMouseButtonDown
+        modes.liveDisplays = SystemDisplays.liveDisplays  // §23.3: CG's list, ahead of AppKit's screens notification
+        // §23.3: a reconfiguration's begin flag holds lock checks before macOS moves windows (and before AppKit hears)
+        CGDisplayRegisterReconfigurationCallback(Self.displayReconfigured, Unmanaged.passUnretained(self).toOpaque())
+        displayCallbackRegistered = true
         modes.watcher = AXWindowWatcher()
         modes.overlay = overlay
         modes.overlayAvailable = { [weak self] in !(self?.service.plateReservedBySession ?? true) }
@@ -256,6 +260,15 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.service.modes.appTerminated(pid: app.processIdentifier)
         }
         modes.start()
+    }
+
+    private var displayCallbackRegistered = false
+
+    /// CG display reconfiguration (any thread): every step — the begin flag first — holds lock checks on main.
+    private static let displayReconfigured: CGDisplayReconfigurationCallBack = { _, _, info in
+        guard let info else { return }
+        let runtime = Unmanaged<AppController>.fromOpaque(info).takeUnretainedValue()
+        DispatchQueue.main.async { runtime.service?.modes.displaysWillChange() }
     }
 
     /// Main thread: the menu icon follows the modes (§23.5); the mouse tap is up only while needed (§23.4).
@@ -348,6 +361,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         plate.hidePlate(fade: 0)
         tap?.stop()
         tap?.setMouseListening(false)
+        if displayCallbackRegistered {
+            CGDisplayRemoveReconfigurationCallback(Self.displayReconfigured, Unmanaged.passUnretained(self).toOpaque())
+            displayCallbackRegistered = false
+        }
         licenseTimer?.invalidate()
         listener?.stop()
         store?.stopWatching()

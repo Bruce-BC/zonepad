@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import ZonepadCore
 
@@ -36,7 +36,12 @@ public final class WindowModeService {
     /// The left button is down now — the OS's own state (DIRECTIVES §7 ①); the app sets `systemMouseButtonDown`, the
     /// default (no button) keeps tests independent of the machine's mouse.
     public var mouseButtonDown: () -> Bool = { false }
-    public static let systemMouseButtonDown: () -> Bool = { CGEventSource.buttonState(.combinedSessionState, button: .left) }
+    /// AppKit's button state: no permission (DIRECTIVES §2 — never an Input Monitoring prompt, unlike the CG event
+    /// source's state queries).
+    public static let systemMouseButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+    /// §23.3: the displays as the window server has them now (the app: `SystemDisplays.liveDisplays`, read through CG,
+    /// never AppKit's cached list); nil = `service.displays`.
+    public var liveDisplays: (() -> [DisplayInfo])?
     /// The saved modes; nil = the configuration's `[window_mode]`.
     public var override: WindowModeTable? { modeStore.table }
     /// Where the modes come from (`zonepad mode status`, doctor): `config` or `saved`.
@@ -184,8 +189,12 @@ public final class WindowModeService {
     private func startupScan() {
         guard startupScanPending, service.accessibility.isTrusted() else { return }
         startupScanPending = false
-        let all = service.accessibility.allWindows()  // other Spaces and minimized windows too
-        locks.remove { l in !all.contains { $0.pid == l.pid && PinStore.near($0.frame, l.frame) } }
+        let all = service.accessibility.allWindows()  // other Spaces, minimized and hidden windows too
+        // §23.3 허용: a window in native full screen covers its display, not its lock — it still exists
+        let fullScreenPids = Set(fullScreenWindows(in: all).map(\.snapshot.pid))
+        locks.remove { l in
+            !fullScreenPids.contains(l.pid) && !all.contains { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }
+        }
         reportStoreProblems()
         syncWatches()
         onChange?()
@@ -286,10 +295,18 @@ public final class WindowModeService {
     /// with their monitor (§23.3); the mouse may be needed or not any more. AX changes in the next
     /// `reconfigureHold` are the system's: every locked window is checked once after it, at no budget.
     public func displaysChanged() {
+        hold()
+        apply()
+    }
+
+    /// A display reconfiguration begins (`CGDisplayRegisterReconfigurationCallback`, before macOS moves windows and
+    /// before AppKit's screens notification): checks hold from now until `reconfigureHold` after the last change.
+    public func displaysWillChange() { hold() }
+
+    private func hold() {
         holdSerial += 1
         holding = true
         let serial = holdSerial
-        apply()
         service.schedule(Self.reconfigureHold) { [weak self] in
             guard let self, self.holdSerial == serial else { return }
             self.holding = false
@@ -360,10 +377,26 @@ public final class WindowModeService {
         let missing = locks.locks.filter { l in !watches.contains { $0.window.pid == l.pid && PinStore.near($0.frame, l.frame) } }
         guard !missing.isEmpty, service.accessibility.isTrusted() else { return }
         let windows = service.accessibility.visibleWindows()
+        var fullScreen = fullScreenWindows(in: windows)
         for l in missing {
-            guard let snap = windows.first(where: { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }),
-                  let window = service.accessibility.window(for: snap) else { continue }
-            watch(window, frame: l.frame)
+            if let snap = windows.first(where: { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }),
+               let window = service.accessibility.window(for: snap) {
+                watch(window, frame: l.frame)
+            } else if let i = fullScreen.firstIndex(where: { $0.snapshot.pid == l.pid }),
+                      !watches.contains(where: { $0.window.isSameWindow(as: fullScreen[i].window) }) {
+                // in full screen now (a restart): watched so that leaving full screen is checked against its lock
+                watch(fullScreen.remove(at: i).window, frame: l.frame)
+            }
+        }
+    }
+
+    /// Windows in native full screen: a frame covering a whole display and AX `AXFullScreen` = true.
+    private func fullScreenWindows(in snapshots: [WindowSnapshot]) -> [(snapshot: WindowSnapshot, window: WindowPort)] {
+        let frames = (liveDisplays?() ?? service.displays.displays()).map(\.frame)
+        return snapshots.compactMap { s in
+            guard frames.contains(where: { PinStore.near($0, s.frame) }), let w = service.accessibility.window(for: s),
+                  w.isFullScreen else { return nil }
+            return (s, w)
         }
     }
 
@@ -436,7 +469,7 @@ public final class WindowModeService {
             watches.removeAll { $0 === w }
             return false
         }
-        let connected = service.displays.displays()
+        let connected = liveDisplays?() ?? service.displays.displays()
         guard connected.contains(where: { $0.id == lock.display }) else {
             locks.removeAll(displays: [lock.display])
             reportStoreProblems()
@@ -483,12 +516,15 @@ public final class WindowModeService {
     // MARK: - drags (§23.2 · §23.3)
 
     /// A press at `p`: the front-most window there, when zonepad placed it on a magnet monitor (a pin) or it is locked.
-    /// A press up to `grabMargin` outside a window's frame (its resize area, its title bar's edge) counts as on it.
+    /// A press up to `grabMargin` outside a window's frame (its resize area, its title bar's edge) counts as on it —
+    /// unless another window strictly contains the point (that window gets the press).
     func dragWindow(at p: Point) -> DragWindow? {
         guard active == nil else { return nil }
         let snapshots = service.accessibility.visibleWindows()
         let m = Self.grabMargin
-        guard let snap = snapshots.first(where: { s in
+        // the window strictly under the point first; the margin only where no window strictly contains it
+        let strict = snapshots.first { $0.frame.contains(x: p.x, y: p.y) }
+        guard let snap = strict ?? snapshots.first(where: { s in
                   p.x >= s.frame.minX - m && p.x < s.frame.maxX + m && p.y >= s.frame.minY - m && p.y < s.frame.maxY + m
               }),
               let d = display(of: snap.frame) else { return nil }
