@@ -189,20 +189,29 @@ struct TabBar: View {
 
 struct HintBar: View {
     @ObservedObject var model: SettingsModel
+    static let font = NSFont.systemFont(ofSize: 11)
+    /// The narrowest window's room for the hint line (its minimum width less the padding).
+    static let width: CGFloat = 700 - 32
+
     var body: some View {
-        HStack(spacing: 10) {
-            Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            Spacer(minLength: 8)
+        // the message on its own line above the keys: a long message never cuts the key hints
+        VStack(alignment: .leading, spacing: 3) {
             if let m = model.message {
                 Text(m).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(m.hasPrefix("Not saved") || m.hasPrefix("Cannot") ? Color.red : Color.secondary)
-                    .lineLimit(1).truncationMode(.middle)
+                    .lineLimit(2).truncationMode(.middle)
             }
+            Text(Self.text(for: model)).font(Font(Self.font)).foregroundStyle(.secondary).lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
-    private var hint: String {
+    static func fits(_ hint: String) -> Bool {
+        (hint as NSString).size(withAttributes: [.font: font]).width <= width
+    }
+
+    static func text(for model: SettingsModel) -> String {
         switch model.interaction {
         case .editingText: return SettingsText.hintEditing
         case .recording: return SettingsText.hintRecording
@@ -210,13 +219,18 @@ struct HintBar: View {
         case .browsing: break
         }
         let local: String
+        var list = false
         switch model.focusedStop {
-        case .field(let id)?: local = SettingsRegistry.entry(id).map { SettingsText.hint(for: $0.kind) } ?? ""
+        case .field(let id)?:
+            let kind = SettingsRegistry.entry(id)?.kind
+            local = kind.map { SettingsText.hint(for: $0) } ?? ""
+            list = kind?.isList ?? false
         case .loginItem?: local = SettingsText.hint(for: .bool)
         case .orderList?: local = SettingsText.hintOrder
         case .button?: local = SettingsText.hintButton
         case nil: local = ""
         }
-        return local.isEmpty ? SettingsText.hintBrowse : local + " · " + SettingsText.hintBrowse
+        let browse = list ? SettingsText.hintBrowseList : SettingsText.hintBrowse
+        return local.isEmpty ? browse : local + " · " + browse
     }
 }

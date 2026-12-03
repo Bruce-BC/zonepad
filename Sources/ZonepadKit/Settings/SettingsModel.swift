@@ -83,6 +83,8 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var fileError: ConfigError?
     @Published public private(set) var configuration: ZonepadConfiguration = .defaults
     @Published public private(set) var configText = ""
+    /// The parser's warnings for the file (a default that stepped aside, …).
+    @Published public private(set) var warnings: [String] = []
     @Published public private(set) var layouts = LayoutsFile.Contents()
     @Published public private(set) var displays: [DisplayInfo] = []
     // list selections
@@ -91,6 +93,8 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var monitorIndex = 0
     @Published public private(set) var orderIndex = 0
 
+    /// Tests: runs right after a write, before the read-back (another save in between).
+    var afterWrite: ((URL) -> Void)?
     /// Earlier contents of the files this window wrote (nil = the file did not exist), newest last.
     private var undoStack: [UndoStep] = []
 
@@ -110,12 +114,14 @@ public final class SettingsModel: ObservableObject {
 
     /// Reads both files again (after a write, an external edit, or when the window shows).
     public func refresh() {
-        configText = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         do {
-            var c = try ConfigurationLoader.parse(configText).0
+            // a file that exists but cannot be read is the loader's 「cannot read」, never a missing file (N1)
+            configText = try ConfigurationLoader.readText(configURL) ?? ""
+            var (c, w) = try ConfigurationLoader.parse(configText)
             layouts = (try? LayoutsFile.load(url: layoutsURL)) ?? LayoutsFile.Contents()
             _ = ConfigurationLoader.merge(layouts, into: &c)
             configuration = c
+            warnings = w
             fileError = nil
         } catch {
             fileError = error  // the last good values stay on screen
@@ -126,6 +132,11 @@ public final class SettingsModel: ObservableObject {
 
     public func value(_ id: String) -> SettingValue {
         SettingsRegistry.entry(id)?.value(in: configuration) ?? .text("")
+    }
+
+    /// The parser's note when this key's default stepped aside for a chord the file sets (its value is off then).
+    public func stepAsideNote(_ id: String) -> String? {
+        warnings.first { $0.hasPrefix("\(id): ") }
     }
 
     /// The key has a line in `config.toml` (or a value other than the default, in a form the line editor does not see).
@@ -231,7 +242,11 @@ public final class SettingsModel: ObservableObject {
         switch key {
         case .tab: moveFocus(mods.contains(.shift) ? -1 : 1); return true
         case .escape: onClose(); return true
-        case .x where mods == .shift: resetFocused(); return true  // §20.1: the left-hand cmd+delete
+        case .x where mods == .shift:  // §20.1: the left-hand cmd+delete — not on a list, where x removes one item
+            if case .field(let id)? = focusedStop, SettingsRegistry.entry(id)?.kind.isList == true {
+                message = SettingsText.listResetNeedsCommand; environment.beep(); return true
+            }
+            resetFocused(); return true
         default: break
         }
         guard let stop = focusedStop else { return false }
@@ -511,9 +526,12 @@ public final class SettingsModel: ObservableObject {
     @discardableResult
     private func writeConfig(_ ops: [ConfigEditor.Operation], stop: SettingsStop, entry: SettingEntry?, done: String,
                              took: (String, ZonepadConfiguration) -> Bool) -> Bool {
-        let old = try? String(contentsOf: configURL, encoding: .utf8)
+        let old: String?
         let before: ZonepadConfiguration
-        do { before = try ConfigurationLoader.parse(old ?? "").0 } catch {
+        do {
+            old = try ConfigurationLoader.readText(configURL)  // nil = no file; unreadable = refused, bytes untouched
+            before = try ConfigurationLoader.parse(old ?? "").0
+        } catch {
             message = SettingsText.fileBroken(error); environment.beep(); return false  // not the field's fault
         }
         var after = before
@@ -533,10 +551,14 @@ public final class SettingsModel: ObservableObject {
         guard text != (old ?? "") else { message = SettingsText.noChange; return true }
         do {
             try Self.write(text, to: configURL)
-            // read back: what is on disk is what was meant, else the original goes back
-            guard (try? String(contentsOf: configURL, encoding: .utf8)) == text else {
-                if let old { try? Self.write(old, to: configURL) } else { try? FileManager.default.removeItem(at: configURL) }
-                message = SettingsText.writeFailed(configURL.path, SettingsText.readBackDiffers); environment.beep(); return false
+            afterWrite?(configURL)
+            // read back: what is on disk must be these bytes — if not, someone saved in between: their file stays
+            // (nothing is put back over it), no undo step, the window shows the file as it is
+            guard (try? Data(contentsOf: configURL)) == Data(text.utf8) else {
+                message = SettingsText.writeFailed(configURL.path, SettingsText.readBackDiffers); environment.beep()
+                environment.reload()
+                refresh()
+                return false
             }
         } catch {
             message = SettingsText.writeFailed(configURL.path, "\(error)"); environment.beep(); return false
@@ -554,7 +576,8 @@ public final class SettingsModel: ObservableObject {
             let lines = ops.compactMap { op -> UndoStep.KeyLine? in
                 switch op {
                 case .set(let table, let key, _), .remove(let table, let key):
-                    return UndoStep.KeyLine(table: table, key: key, literal: old.flatMap { ConfigEditor.value(in: $0, table: table, key: key) })
+                    return UndoStep.KeyLine(table: table, key: key, literal: old.flatMap { ConfigEditor.value(in: $0, table: table, key: key) },
+                                            written: ConfigEditor.value(in: text, table: table, key: key))
                 case .removeTable: return nil
                 }
             }
@@ -568,6 +591,9 @@ public final class SettingsModel: ObservableObject {
     private func refuseForm(_ stop: SettingsStop) {
         let name: String
         if case .field(let id) = stop { name = id } else { name = "this setting" }
+        if let note = stepAsideNote(name) {  // N3: the default is off because a chord the user wrote has it
+            message = note; environment.beep(); return
+        }
         fieldErrors[stop] = ConfigError(message: SettingsText.formNotEditable(name), code: .ze401)
         message = SettingsText.formNotEditable(name)
         environment.beep()
@@ -597,7 +623,9 @@ public final class SettingsModel: ObservableObject {
 
     /// One write of this window, as undo puts it back.
     enum UndoStep {
-        struct KeyLine { var table: String?; var key: String; var literal: String? }
+        /// `literal` = before the write · `written` = what the write left (nil = no line): undo goes ahead only while
+        /// the file still has `written` for every key.
+        struct KeyLine { var table: String?; var key: String; var literal: String?; var written: String? }
         /// config.toml keys: each key's earlier literal (nil = no line) — put back on the file as it is now, so
         /// edits made outside the window since then stay.
         /// `created`: the write made the file — an undo that leaves it empty removes it.
@@ -613,7 +641,14 @@ public final class SettingsModel: ObservableObject {
         switch last {
         case .keys(let lines, let created, let r):
             restore = r
-            let current = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+            let current: String
+            do { current = try ConfigurationLoader.readText(configURL) ?? "" } catch {
+                message = SettingsText.undoRefused(error); environment.beep(); return
+            }
+            // the same key changed outside the window since: undo would write over that edit (N4)
+            guard lines.allSatisfy({ ConfigEditor.value(in: current, table: $0.table, key: $0.key) == $0.written }) else {
+                message = SettingsText.undoChangedOutside(configURL.lastPathComponent); environment.beep(); return
+            }
             let ops = lines.map { l -> ConfigEditor.Operation in
                 l.literal.map { .set(table: l.table, key: l.key, literal: $0) } ?? .remove(table: l.table, key: l.key)
             }
@@ -841,5 +876,15 @@ public final class SettingsModel: ObservableObject {
         monitorIndex = min(monitorIndex, max(0, perMonitorRows.count - 1))
         orderIndex = min(orderIndex, max(0, orderedDisplays.count - 1))
         if focusIndex >= currentStops.count { focusIndex = max(0, currentStops.count - 1) }
+    }
+}
+
+extension SettingKind {
+    /// A field that is a list of items (`x` removes one item there; the whole list resets only with cmd+delete).
+    var isList: Bool {
+        switch self {
+        case .addressList, .modeMap, .presetTables: return true
+        default: return false
+        }
     }
 }

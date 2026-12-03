@@ -298,11 +298,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private static func overrideNote(_ id: String, service: PlacementService) -> String? {
         switch id {
         case "pinning.enabled":
-            return service.pins.enabledOverride.map { "Menu/CLI: \($0 ? "on" : "off") until zonepad restarts — saving here drops it" }
+            return service.pins.enabledOverride.map { SettingsText.pinsOverrideNote(on: $0) }
         case "pinning.on_occupied":
-            return service.pins.occupiedOverride.map { "CLI: \($0.rawValue) until zonepad restarts — saving here drops it" }
+            return service.pins.occupiedOverride.map { SettingsText.occupiedOverrideNote($0.rawValue) }
         case "window_mode.default", "window_mode.per_monitor":
-            return service.modes.source == "saved" ? "Set from the menu / CLI (kept in modes.json) — saving here drops it" : nil
+            return service.modes.source == "saved" ? SettingsText.modeOverrideNote(perMonitor: id == "window_mode.per_monitor") : nil
         default:
             return nil
         }

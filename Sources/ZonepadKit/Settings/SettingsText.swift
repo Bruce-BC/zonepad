@@ -99,21 +99,24 @@ enum SettingsText {
     }
 
     // hints (the bottom bar)
-    static let hintBrowse = "tab next · ⇧tab back · ⌘1–8 tabs · ⇧X / ⌘⌫ reset · ⌘Z undo · esc close"
+    static let hintBrowse = "tab/⇧tab move · ⌘1–8 tabs · ⇧X/⌘⌫ reset · ⌘Z undo · esc close"
+    /// On a list, shift+x is refused (one shift away from x = remove one item): the whole list resets with cmd+delete.
+    static let hintBrowseList = "tab/⇧tab move · ⌘1–8 tabs · ⌘⌫ reset all · ⌘Z undo · esc close"
+    static let listResetNeedsCommand = "Not reset — on a list, ⌘⌫ resets the whole list (x removes one item)"
     static func hint(for kind: SettingKind) -> String {
         switch kind {
         case .bool: return "space toggle"
-        case .int, .double: return "← → change · return type"
-        case .choice, .monitorOrder: return "← → choose"
-        case .chord, .key, .keyList: return "space record · x / delete clear"
-        case .text, .chordList: return "return edit · x / delete clear"
-        case .addressList: return "↑↓ select · ⌥↑↓ move · delete remove · return edit/add"
-        case .modeMap: return "↑↓ monitor · ← → mode · delete default"
-        case .presetTables: return "arrows select · return edit · r rename · v copy · x clear"
+        case .int, .double: return "←→ change · return type"
+        case .choice, .monitorOrder: return "←→ choose"
+        case .chord, .key, .keyList: return "space record · x/⌫ clear"
+        case .text, .chordList: return "return edit · x/⌫ clear"
+        case .addressList: return "↑↓ select · ⌥↑↓ move · x/⌫ remove · return edit/add"
+        case .modeMap: return "↑↓ monitor · ←→ mode · x/⌫ default"
+        case .presetTables: return "wasd select · return edit · r rename · v copy · x clear"
         case .alias: return ""
         }
     }
-    static let hintOrder = "↑↓ select · ⌥↑↓ move · x automatic"
+    static let hintOrder = "↑↓ select · ⌥↑↓ move · x/⌫ automatic"
     static let hintButton = "space press"
     static let hintEditing = "return save · esc cancel · tab save and next"
     static let hintRecording = "esc cancel · delete clear"
@@ -156,6 +159,18 @@ enum SettingsText {
     static func undoRefused(_ e: ConfigError) -> String { "Cannot undo — \(e.code.rawValue): \(e.message)" }
     static func undoChangedOutside(_ file: String) -> String {
         "Cannot undo — \(file) changed outside the window since; edit it directly"
+    }
+    /// N9: what saving in the window drops — only the key (or the monitor) that changed.
+    static func pinsOverrideNote(on: Bool) -> String {
+        "Menu/CLI: \(on ? "on" : "off") until zonepad restarts — changing it here drops that menu value"
+    }
+    static func occupiedOverrideNote(_ mode: String) -> String {
+        "CLI: \(mode) until zonepad restarts — changing it here drops that CLI value"
+    }
+    static func modeOverrideNote(perMonitor: Bool) -> String {
+        perMonitor
+            ? "Modes set from the menu / CLI (modes.json) — changing a monitor here drops the menu mode of that monitor only"
+            : "Modes set from the menu / CLI (modes.json) — changing the default here drops only the menu default mode"
     }
     static func systemChord(_ chord: String) -> String { "\(chord) belongs to macOS or every app — choose another chord" }
     static let needsModifier = "Hold ctrl, alt or cmd with the key"

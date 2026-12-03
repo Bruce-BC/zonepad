@@ -32,7 +32,7 @@ final class SettingsRenderTests: XCTestCase {
         """.write(to: config, atomically: true, encoding: .utf8)
         var env = SettingsEnvironment()
         env.displays = { [FakeDisplays.left, FakeDisplays.mid, FakeDisplays.builtin] }
-        env.overrideNote = { $0 == "pinning.enabled" ? "Menu/CLI: off until zonepad restarts — saving here drops it" : nil }
+        env.overrideNote = { $0 == "pinning.enabled" ? SettingsText.pinsOverrideNote(on: false) : nil }
         env.sponsorsURL = URL(string: "https://github.com/sponsors/example")
         env.koFiURL = URL(string: "https://ko-fi.com/example")
         env.buildCommit = "abc1234"

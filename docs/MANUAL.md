@@ -245,13 +245,16 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
   - 켜기 / 끄기 칸 = `space` · 선택 칸 = `←` `→` (`a` `d`) · 숫자 칸 = `←` `→` 한 단계 · `return` = 직접 입력
   - 단축키 칸 = `space` 로 녹화 시작 → 다음 chord · `esc` 취소 · `delete` (`x`) 비우기 (끌 수 있는 키 = 꺼짐 · 나머지 = 기본값) · 녹화 중에는 zonepad prefix 도 창으로 전달 · 창이 키보드를 잃으면 (`cmd+tab` 등) 녹화 끝 · macOS · 모든 앱의 chord (`cmd+w` · `cmd+q` · `cmd+tab` · `cmd+space` · `cmd+h` · `cmd+m` · `` cmd+` `` · 편집 `cmd+c/v/x/z/a` 등) 는 녹화 거절 (안내 문구 · 녹화 계속)
   - 글자 칸 (창 label · issue 저장소 · reserved) = `return` 입력 · `return` 저장 · `esc` 취소 · `tab` 저장 후 다음
-  - `shift+x` · `cmd+delete` = 그 칸 기본값 (파일에서 그 줄 삭제 · `[multi] key` 옛 이름 줄도 삭제) · `cmd+z` = 마지막 변경 되돌리기 (창이 열려 있는 동안 · 그 key 만 이전 값으로 · 창 밖에서 고친 다른 줄은 유지) · `esc` · `cmd+w` = 닫기 → 창을 열기 전 앞에 있던 앱으로 키보드 복귀
+  - `shift+x` · `cmd+delete` = 그 칸 기본값 (목록 칸 = 즐겨찾기 · 모니터별 모드 · 분할 slot 에서는 `cmd+delete` 만 · `shift+x` 는 거절 — `x` = 한 항목 삭제와 shift 하나 차이) (파일에서 그 줄 삭제 · `[multi] key` 옛 이름 줄도 삭제) · `cmd+z` = 마지막 변경 되돌리기 (창이 열려 있는 동안 · 그 key 만 이전 값으로 · 창 밖에서 고친 다른 줄은 유지) · `esc` · `cmd+w` = 닫기 → 창을 열기 전 앞에 있던 앱으로 키보드 복귀
   - 키를 누르고 있으면 반복 입력은 이동 (`tab` · `↑` `↓` · 목록 선택 · 분할 편집기 커서) 만 · 값 변경 · 녹화 · 확정은 한 번
 - 저장: 칸을 바꾸는 즉시 · 저장 버튼 없음 · 바꾼 key 의 줄만 고침 (주석 · 순서 · 모르는 key 보존) · 새 key 는 그 table 끝 · 기본값으로 되돌리면 그 줄 삭제
 - 검증: 저장 전에 앱과 같은 parser 로 결과를 읽음 → 오류면 파일 그대로 · 그 칸 아래 빨간 줄 (`ZE402` 값 · `ZE403` 키 충돌) · 「Saved」 는 파일이 실제로 바뀐 때만 (같은 값 = 「No change」)
+- 파일이 있는데 읽을 수 없으면 (UTF-8 아님 · 읽기 권한 없음) 앱과 같은 「cannot read」 오류 · 저장 · 되돌리기 · `cmd+z` 모두 거절 · 파일 bytes 그대로
+- `cmd+z` 는 그 key 를 창 밖에서 다시 고쳤으면 거절 (「changed outside the window」) · 저장 직후 다시 읽은 파일이 다르면 (그사이 다른 저장) 그 파일 그대로 두고 오류 표시
+- 창을 닫으면 창이 열려 있는 동안 마지막으로 쓴 다른 앱으로 키보드 복귀 · 그 앱이 종료됐으면 zonepad 숨김
 - 파일 자체가 깨져 있으면 (손 편집 오류) 저장 거절 · 「config.toml itself has an error (ZE 코드, 줄)」 안내 · 그 칸 탓으로 표시하지 않음
 - 창이 고칠 수 없는 형태: 하위 table (`[window_mode.per_monitor]`) · inline table (`overlay = { dim = 0.3 }`) · 루트의 점 key 로 table 을 연 경우 → 저장 거절 · 「edit config.toml directly」 안내 · 파일 그대로
-- 메뉴 · CLI 로 바꾼 값 (배치 구역 고정 on/off · `pin mode` · 창 모드 `modes.json`) 은 그 칸에 주황 안내 · 설정 창에서 값을 바꾸면 그 key 의 메뉴 · CLI 값만 버림 (모니터별 모드 = 바꾼 모니터만 · 기본 모드 = 기본만) · `cmd+z` 로 되돌리면 메뉴 · CLI 값도 복귀
+- 메뉴 · CLI 로 바꾼 값 (배치 구역 고정 on/off · `pin mode` · 창 모드 `modes.json`) 은 그 칸에 주황 안내 · 설정 창에서 값을 바꾸면 그 key 의 메뉴 · CLI 값만 버림 (안내 문구도 그 범위를 표시) (모니터별 모드 = 바꾼 모니터만 · 기본 모드 = 기본만) · `cmd+z` 로 되돌리면 메뉴 · CLI 값도 복귀
 - Layouts 탭: 12칸 (`1 2 3 / q w e / a s d / z x c`) 그림 · 화살표 (`w a s d`) 로 칸 선택 · `return` = 창 안 분할 편집기 (overlay 편집기와 같은 키 · 같은 `layouts.toml`) · `r` 이름 · `v` 빈 `z x c` 칸으로 복사 · `x` 지우기 (`z x c` = 비움 · 9칸 = 기본값) · `config.toml` 의 `[presets.<칸>]` 이 정한 칸은 자물쇠 표시 · `x` = 그 table 삭제
 - Layouts 탭 즐겨찾기: `↑` `↓` (`w` `s`) 선택 · `alt+↑/↓` 이동 · `delete` (`x`) 삭제 · `return` = 수정 또는 「Add favourite…」 에 주소 입력
 - Window modes 탭: 기본 모드 · 모니터별 모드 (모니터마다 한 줄 · `←` `→` = Default · Normal · Magnet · Locked · 연결 안 된 모니터 UUID 도 표시) · 고정 구역 재할당 (`on_occupied`)
@@ -260,7 +263,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
 - `zonepad doctor` 에 `settings: prefix … · animation … · window mode default … · on_occupied …` 한 줄
 - 바뀌는 규칙: `config.toml` 이 있어도 빠진 key = 기본값 (지금 설치본은 `[focus]` table 이 없으면 전역 focus 단축키가 꺼짐) · 이 판을 설치하면 `[focus]` 없는 config 에서 `alt+a/s/w/d` 전역 focus 단축키가 켜짐 (`å ß ∑ ∂` 입력 불가 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
-- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+s"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 `ZE403`
+- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+s"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
 
 ### 14.2 설정 표 (설정 등록부에서 생성 — 손으로 고치지 않음)
 

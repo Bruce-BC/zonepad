@@ -9,26 +9,41 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     public let model: SettingsModel
     private var window: SettingsWindow?
 
-    /// DIRECTIVES §2 (no mouse): who gets the keyboard back when the window closes. `capture` runs as the window
-    /// opens and returns how to activate the app that was frontmost (nil = none, or zonepad itself); without one the
-    /// app hides, which hands the keyboard to the app macOS puts in front.
+    /// DIRECTIVES §2 (no mouse): who gets the keyboard back when the window closes — the app other than zonepad
+    /// used last while the window was open (the frontmost one when it opened, then each app activated since). An
+    /// app that quit meanwhile, or none: zonepad hides, which hands the keyboard to the app macOS puts in front.
+    /// Apps are process ids.
     struct KeyboardReturn {
-        var capture: () -> (() -> Void)?
+        var frontmost: () -> pid_t?
+        var isZonepad: (pid_t) -> Bool
+        var isRunning: (pid_t) -> Bool
+        var activate: (pid_t) -> Void
         var hideApp: () -> Void
+        /// Calls the handler with each app activated from now on; returns how to stop.
+        var observe: (@escaping (pid_t) -> Void) -> (() -> Void) = { _ in {} }
+
         static let system = KeyboardReturn(
-            capture: {
-                guard let app = NSWorkspace.shared.frontmostApplication,
-                      app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-                return {
-                    NSApp.yieldActivation(to: app)  // macOS 14 cooperative activation: zonepad is active as it closes
-                    app.activate()
-                }
+            frontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+            isZonepad: { $0 == ProcessInfo.processInfo.processIdentifier },
+            isRunning: { NSRunningApplication(processIdentifier: $0).map { !$0.isTerminated } ?? false },
+            activate: { pid in
+                guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+                NSApp.yieldActivation(to: app)  // macOS 14 cooperative activation: zonepad is active as it closes
+                app.activate()
             },
-            hideApp: { NSApp.hide(nil) })
+            hideApp: { NSApp.hide(nil) },
+            observe: { handler in
+                let center = NSWorkspace.shared.notificationCenter
+                let token = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                    if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { handler(app.processIdentifier) }
+                }
+                return { center.removeObserver(token) }
+            })
     }
     var keyboardReturn = KeyboardReturn.system
-    /// Set while the window is open: how to give the keyboard back.
-    private var returnTo: (() -> Void)?
+    /// While the window is open: the app to give the keyboard back to, and how to stop following activations.
+    private var lastOther: pid_t?
+    private var stopObserving: (() -> Void)?
     private var isOpen = false
 
     public static let size = NSSize(width: 720, height: 640)
@@ -50,12 +65,20 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
-    /// Before the window comes forward: the files are read again and, the first time it opens, the frontmost app
-    /// is remembered for the close.
+    /// Before the window comes forward: the files are read again and, as it opens, the frontmost app is remembered
+    /// and activations are followed until it closes.
     func willShow() {
         model.refresh()
-        if !isOpen { returnTo = keyboardReturn.capture() }
+        guard !isOpen else { return }
         isOpen = true
+        lastOther = keyboardReturn.frontmost().flatMap { keyboardReturn.isZonepad($0) ? nil : $0 }
+        stopObserving = keyboardReturn.observe { [weak self] in self?.appActivated($0) }
+    }
+
+    /// An app came to the front while the window is open: the last one other than zonepad gets the keyboard back.
+    func appActivated(_ pid: pid_t) {
+        guard isOpen, !keyboardReturn.isZonepad(pid) else { return }
+        lastOther = pid
     }
 
     /// The files changed (the store reloaded): the open window shows the new values.
@@ -86,8 +109,9 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         // esc, cmd+w, the close button: the keyboard goes back to the app it came from (DIRECTIVES §2)
         guard isOpen else { return }
         isOpen = false
-        if let back = returnTo { back() } else { keyboardReturn.hideApp() }
-        returnTo = nil
+        stopObserving?(); stopObserving = nil
+        if let pid = lastOther, keyboardReturn.isRunning(pid) { keyboardReturn.activate(pid) } else { keyboardReturn.hideApp() }
+        lastOther = nil
     }
 
     /// The window lost the keyboard (cmd+tab, a click elsewhere): a chord recording stops, or zonepad's chords

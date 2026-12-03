@@ -82,21 +82,20 @@ final class SettingsFixRound1Tests: XCTestCase {
         let m = try makeModel()
         let c = SettingsWindowController(model: m)
         var log: [String] = []
-        var frontmost: String? = "Terminal"
-        c.keyboardReturn = .init(capture: { frontmost.map { app in { log.append("activate \(app)") } } },
-                                 hideApp: { log.append("hide") })
+        var frontmost: pid_t? = 101
+        c.keyboardReturn = .init(frontmost: { frontmost }, isZonepad: { $0 == 1 }, isRunning: { _ in true },
+                                 activate: { log.append("activate \($0)") }, hideApp: { log.append("hide") })
         c.willShow()
-        frontmost = "zonepad"  // a second show while open does not take zonepad as the app to go back to
+        frontmost = 1  // a second show while open does not take zonepad as the app to go back to
         c.willShow()
         c.windowWillClose(Notification(name: NSWindow.willCloseNotification))
-        XCTAssertEqual(log, ["activate Terminal"])
+        XCTAssertEqual(log, ["activate 101"])
         c.windowWillClose(Notification(name: NSWindow.willCloseNotification))
-        XCTAssertEqual(log, ["activate Terminal"], "once per opening")
+        XCTAssertEqual(log, ["activate 101"], "once per opening")
         // nobody to go back to (zonepad itself was frontmost): the app hides
-        frontmost = nil
         c.willShow()
         c.windowWillClose(Notification(name: NSWindow.willCloseNotification))
-        XCTAssertEqual(log, ["activate Terminal", "hide"])
+        XCTAssertEqual(log, ["activate 101", "hide"])
     }
 
     // MARK: - Important 3: forms the line editor cannot change
