@@ -36,10 +36,11 @@ public struct SupportLinks: Equatable, Sendable {
         var problems: [String] = []
         func link(_ key: String, _ pattern: Regex<(Substring, Substring)>, _ base: String) -> URL? {
             guard let raw = dict[key] else { return nil }
-            guard let s = raw as? String else { problems.append("\(key) must be a string"); return nil }
+            guard let raw = raw as? String else { problems.append("\(key) must be a string"); return nil }
+            let s = normalised(raw)
             if s.isEmpty { return nil }
             guard let m = s.wholeMatch(of: pattern) else {
-                problems.append("\(key) is not a \(base)<name> address: '\(s)'")
+                problems.append("\(key) is not a \(base)<name> address: '\(raw)'")
                 return nil
             }
             return URL(string: base + m.output.1)
@@ -47,6 +48,21 @@ public struct SupportLinks: Equatable, Sendable {
         let links = SupportLinks(githubSponsors: link(githubSponsorsKey, githubPattern, "https://github.com/sponsors/"),
                                  koFi: link(koFiKey, koFiPattern, "https://ko-fi.com/"))
         return (links, problems)
+    }
+
+    /// Task 6d fix round 1 (M2), the same as `scripts/gen-support.sh`: spaces trimmed, query and fragment dropped,
+    /// scheme and host lower case, a leading `www.` dropped; the path (the account name) keeps its case.
+    public static func normalised(_ value: String) -> String {
+        var v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let i = v.firstIndex(of: "#") { v = String(v[..<i]) }
+        if let i = v.firstIndex(of: "?") { v = String(v[..<i]) }
+        guard let sep = v.range(of: "://") else { return v }
+        let scheme = v[..<sep.lowerBound].lowercased()
+        let afterScheme = v[sep.upperBound...]
+        let slash = afterScheme.firstIndex(of: "/") ?? afterScheme.endIndex
+        var host = afterScheme[..<slash].lowercased()
+        if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+        return scheme + "://" + host + afterScheme[slash...]
     }
 
     /// The file at `url`; nil or unreadable = no links (and no problem: a build without the file simply has none).

@@ -1,6 +1,9 @@
 #!/bin/bash
-# Usage: scripts/build-app.sh [--dry-run]
-# Builds the release product and assembles dist/Zonepad.app (writes only under dist/ and .build/).
+# Usage: scripts/build-app.sh [--dry-run | --support-only]
+# Builds the release product and assembles dist/Zonepad.app. Writes under dist/ and .build/, and (spec §26.6) the
+# support-link files generated from support.json: README.md's badge block and docs/public-repo/.github/FUNDING.yml —
+# each only when its content changes. A support-link problem never stops the build (a warning; the app hides a wrong
+# value). --support-only runs just that step (tests); --dry-run prints the plan and writes nothing.
 # Signing identity: $ZONEPAD_SIGN_IDENTITY, else "zonepad-dev" if present in the keychain, else ad-hoc "-".
 # License check (spec §26.2 ZP-66): default off = the free build (no trial, no key, no license menu, no license.json).
 # ZONEPAD_LICENSE_CHECK=on builds the dormant licensed variant, for checking the kept code only (never shipped).
@@ -8,6 +11,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
+
+# spec §26.6: support.json is the one place the donation links are edited — README badges and FUNDING.yml follow
+# here (lenient: warnings only, README left alone without exactly one marker pair). Never stops the build or CI.
+support_step() {
+  scripts/gen-support.sh --lenient || echo "warning: support links not regenerated (gen-support.sh exit $?) — build continues" >&2
+}
+if [ "${1:-}" = "--support-only" ]; then support_step; exit 0; fi
 
 choose_identity() {
   if [ -n "${ZONEPAD_SIGN_IDENTITY:-}" ]; then echo "$ZONEPAD_SIGN_IDENTITY"; return; fi
@@ -35,9 +45,7 @@ echo "bundle:   $PWD/$APP"
 echo "license:  $LICENSE_CHECK$([ "$LICENSE_CHECK" = off ] && echo ' (free build)' || echo ' (dormant licensed variant, not for release)')"
 if [ "$DRY" = 1 ]; then echo "dry-run: nothing built"; exit 0; fi
 
-# spec §26.6: support.json is the one place the donation links are edited — README badges and FUNDING.yml follow
-# here, and the bundle carries the file (a wrong value stops the build: never a broken link)
-scripts/gen-support.sh
+support_step
 swift build "${SPM[@]}" -c release ${LICENSE_FLAGS[@]+"${LICENSE_FLAGS[@]}"}
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -45,7 +53,9 @@ cp .build/release/zonepad "$APP/Contents/MacOS/zonepad"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # spec §21.5: 「버그 보고…」 opens this guideline while no issue repository is set ([report] issues_repo)
 cp docs/BUG_REPORTING.md "$APP/Contents/Resources/BUG_REPORTING.md"
-cp support.json "$APP/Contents/Resources/support.json"  # §26.6: menu · Support tab · `zonepad support` read this copy
+# §26.6: menu · Support tab · `zonepad support` read this copy (always included; the app hides a wrong value)
+cp support.json "$APP/Contents/Resources/support.json" 2>/dev/null \
+  || echo "warning: support.json missing — the app shows no donation links" >&2
 # build stamp (spec §16.6b): the commit this bundle was built from; -dirty when the tree had uncommitted changes
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 if [ -n "$(git status --porcelain --untracked-files=no -- Sources Package.swift Package.resolved Resources 2>/dev/null)" ]; then COMMIT="$COMMIT-dirty"; fi

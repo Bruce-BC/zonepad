@@ -1,9 +1,9 @@
 # zonepad 사용 매뉴얼 — v1.1
 
-- 대상 판: branch `v1` · 로컬 설치본 build `8db7d31` (Release 미배포 · GitHub Release 는 `v0.1.0-prototype` 뿐)
+- 대상 판: branch `v1` · 로컬 설치본 build `dd8ab13` (Release 미배포 · GitHub Release 는 `v0.1.0-prototype` 뿐)
 - 목적: 마우스 없이 키보드만으로 focus 된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 macOS 수동 tiling 도구
 - 환경: macOS 14 이상 · Apple Silicon / Intel · 모니터 여러 대 지원
-- 범위: 설치본 `8db7d31` 에 들어 있는 동작은 현재형 · 그 뒤 commit 에 들어갔거나 아직 구현 전인 동작은 「예정」 표시 · 20–23절 = v1.1 에서 더해진 기능 (설치본에 있음)
+- 범위: 설치본 `dd8ab13` 에 들어 있는 동작은 현재형 · 그 뒤 commit 에 들어갔거나 아직 구현 전인 동작은 「예정」 표시 · 20–23절 = v1.1 에서 더해진 기능 (설치본에 있음) · 21절 후원 링크 2개 (Task 6d) = 예정 (다음 설치)
 - 설치본 build commit 확인: 1.2절
 
 ---
