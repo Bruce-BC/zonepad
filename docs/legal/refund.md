@@ -1,3 +1,6 @@
+> **중지 — 후원 전환 2026-12-03**
+> Sales stopped (user directive 2026-12-03): no purchases, so no refund policy is published. Kept for the record only. Source of truth: spec §26.
+
 > **Draft — not legal advice; user confirms; expert review recommended before launch.**
 > Source: spec §18.9-5, §19.12, §22.4; Polar refund and subscription docs (cited in `docs/ops/polar-setup.md`). Placeholders marked `TODO(user)` must be filled before publishing.
 

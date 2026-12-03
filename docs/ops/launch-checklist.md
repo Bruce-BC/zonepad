@@ -1,3 +1,6 @@
+> **중지 — 후원 전환 2026-12-03** (판매 단계만)
+> Sales steps stopped (user directive 2026-12-03): steps 1 (price, provider, Mac count), 5, 6, 10, the Buy part of 11, refunds in 12, and the "Terms that must read the same everywhere" table no longer apply — zonepad is free with the license check off and a Support / Sponsor button replaces Buy. Steps 0, 2, 4, 7 (EULA and privacy only), 8, 9 and the issue repo stay open. Gate and state will be rewritten after spec §26 is committed.
+
 # zonepad launch checklist
 
 - Source: spec §19.5 (steps 0–12), with §18.9, §19.8, §19.12, §21.6 and §22

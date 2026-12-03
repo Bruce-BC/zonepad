@@ -1,3 +1,6 @@
+> **중지 — 후원 전환 2026-12-03**
+> Sales and payments stopped (user directive 2026-12-03): zonepad is distributed free with the license check off; a Support / Sponsor button replaces Buy. Kept for the record only — do not act on this runbook. Source of truth: spec §26.
+
 # Polar setup runbook
 
 - Scope: spec §18.3–18.5 (app behaviour, test keys, secrets), §18.10 (Mac seats, customer portal), §19.5 steps 5, 6, 10 and 11, §19.12 (products and prices)
