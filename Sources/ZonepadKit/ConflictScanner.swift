@@ -28,6 +28,8 @@ public struct ConflictScanner {
         public var systemShortcuts: Int
         public var edgeTiling: Bool
         public var windowMode: WindowMode
+        /// `saved` (menu · CLI, `modes.json`) or `config`.
+        public var windowModeSource = "config"
 
         public var summary: String { ConflictCheck.summary(findings) }
 
@@ -38,7 +40,7 @@ public struct ConflictScanner {
             lines.append("files: " + ForeignConfigFile.allCases.map { "\($0.name) \((files[$0] ?? .notFound).rawValue)" }
                 .joined(separator: " · "))
             lines.append("macOS shortcuts: \(systemShortcuts) read · edge tiling: \(edgeTiling ? "on" : "off") · "
-                         + "window mode: \(windowMode.rawValue)")
+                         + "window mode: \(windowMode.rawValue) (\(windowModeSource))")
             return lines.joined(separator: "\n")
         }
 
@@ -54,6 +56,7 @@ public struct ConflictScanner {
                 "summary": summary, "conflicts": conflicts,
                 "files": Dictionary(uniqueKeysWithValues: ForeignConfigFile.allCases.map { ($0.name, (files[$0] ?? .notFound).rawValue) }),
                 "macos_shortcuts": systemShortcuts, "edge_tiling": edgeTiling, "window_mode": windowMode.rawValue,
+                "window_mode_source": windowModeSource,
             ]
             let data = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
             return String(decoding: data, as: UTF8.self)
@@ -67,7 +70,7 @@ public struct ConflictScanner {
     public var read: (URL) -> FileRead = ConflictScanner.readFile
     public var systemShortcuts: () -> [SystemShortcut] = { [] }
     public var edgeTiling: () -> Bool = { false }
-    /// The window mode in effect when it is not the configuration's (a saved one, in the app); nil = the config's.
+    /// The saved window mode (`modes.json`, set from the menu or the CLI); nil = none saved: the config's.
     public var windowMode: () -> WindowMode? = { nil }
 
     public init(home: URL) { self.home = home }
@@ -84,8 +87,12 @@ public struct ConflictScanner {
                 files[file] = .read
                 let text = String(decoding: data, as: UTF8.self)
                 switch file {
-                case .skhd: inputs.fileChords[file] = ForeignHotkeys.skhd(text)
-                case .aerospace: inputs.fileChords[file] = ForeignHotkeys.aerospace(text)
+                case .skhd:
+                    let b = ForeignHotkeys.skhdBindings(text)
+                    inputs.fileChords[file] = b.main; inputs.modalFileChords[file] = b.modal
+                case .aerospace:
+                    let b = ForeignHotkeys.aerospaceBindings(text)
+                    inputs.fileChords[file] = b.main; inputs.modalFileChords[file] = b.modal
                 case .hammerspoon: inputs.fileChords[file] = ForeignHotkeys.hammerspoon(text)
                 case .karabiner:
                     let k = ForeignHotkeys.karabiner(data)
@@ -113,7 +120,8 @@ public struct ConflictScanner {
         // the findings keep the source, kind, chord and zonepad binding only: the parsed chords go here
         return Report(findings: ConflictCheck.findings(configuration: configuration, inputs: inputs), files: files,
                       systemShortcuts: inputs.systemShortcuts.count, edgeTiling: inputs.edgeTiling,
-                      windowMode: inputs.windowMode ?? configuration.windowMode)
+                      windowMode: inputs.windowMode ?? configuration.windowMode,
+                      windowModeSource: inputs.windowMode == nil ? "config" : "saved")
     }
 
     /// Missing (no such file) · the bytes · unreadable (a folder, no permission); never throws.

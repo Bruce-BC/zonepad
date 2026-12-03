@@ -43,41 +43,52 @@ public enum ForeignHotkeys {
     }
 
     /// skhd: `alt - tab : cmd`, `alt + shift - h : …`, `mode < ctrl - x ; mode`, `alt - h [ "app" : … ]`.
-    public static func skhd(_ text: String) -> [KeyChord] {
-        var out: [KeyChord] = []
+    public static func skhd(_ text: String) -> [KeyChord] { let b = skhdBindings(text); return b.main + b.modal }
+
+    /// skhd, split: `main` = always on (no mode, or the `default` mode) · `modal` = only inside another mode.
+    public static func skhdBindings(_ text: String) -> (main: [KeyChord], modal: [KeyChord]) {
+        var main: [KeyChord] = [], modal: [KeyChord] = []
         for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#") || line.hasPrefix(".") || line.isEmpty { continue }
             if let colon = line.firstIndex(of: ":") { line = String(line[..<colon]) }
             for stop in ["[", ";", "->"] { if let r = line.range(of: stop) { line = String(line[..<r.lowerBound]) } }
-            if let lt = line.lastIndex(of: "<") { line = String(line[line.index(after: lt)...]) }
+            var modes: [String] = []
+            if let lt = line.lastIndex(of: "<") {
+                modes = line[..<lt].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                line = String(line[line.index(after: lt)...])
+            }
             let parts = line.components(separatedBy: " - ")
             guard parts.count == 2 else { continue }
             let mods = parts[0].split(separator: "+").map(String.init)
-            if let c = chord(mods, parts[1]) { out.append(c) }
+            guard let c = chord(mods, parts[1]) else { continue }
+            if modes.isEmpty || modes.contains("default") { main.append(c) } else { modal.append(c) }
         }
-        return out
+        return (main, modal)
     }
 
     /// AeroSpace: `alt-tab = 'workspace-back-and-forth'` under a `[mode.<name>.binding]` table.
-    public static func aerospace(_ text: String) -> [KeyChord] {
-        var out: [KeyChord] = []
-        var inBinding = false
+    public static func aerospace(_ text: String) -> [KeyChord] { let b = aerospaceBindings(text); return b.main + b.modal }
+
+    /// AeroSpace, split: `main` = `[mode.main.binding]` (always on) · `modal` = other modes (only inside them).
+    public static func aerospaceBindings(_ text: String) -> (main: [KeyChord], modal: [KeyChord]) {
+        var main: [KeyChord] = [], modal: [KeyChord] = []
+        var table: String?
         for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#") || line.isEmpty { continue }
             if line.hasPrefix("[") {
                 let name = line.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
-                inBinding = name.hasPrefix("mode.") && name.hasSuffix(".binding")
+                table = name.hasPrefix("mode.") && name.hasSuffix(".binding") ? name : nil
                 continue
             }
-            guard inBinding, let eq = line.firstIndex(of: "=") else { continue }
+            guard let table, let eq = line.firstIndex(of: "=") else { continue }
             let key = line[..<eq].trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
             let words = key.split(separator: "-").map(String.init)
             guard words.count >= 2, let c = chord(Array(words.dropLast()), words[words.count - 1]) else { continue }
-            out.append(c)
+            if table == "mode.main.binding" { main.append(c) } else { modal.append(c) }
         }
-        return out
+        return (main, modal)
     }
 
     /// Hammerspoon: `hs.hotkey.bind({"cmd", "alt"}, "h", …)` / `hs.hotkey.new(…)` with literal modifiers and key; a
@@ -150,6 +161,8 @@ public struct ConflictInputs: Equatable, Sendable {
     public var installed: [KnownConflict] = []
     /// Chords read from config files, by file (`ForeignConfigFile`); a file that does not exist is absent here.
     public var fileChords: [ForeignConfigFile: [KeyChord]] = [:]
+    /// Chords a file binds only inside a mode (skhd `mode < …`, AeroSpace `[mode.<other>.binding]`): one step lower.
+    public var modalFileChords: [ForeignConfigFile: [KeyChord]] = [:]
     /// Keys Karabiner rewrites (its simple modifications and modifier-less rules).
     public var remappedKeys: [String] = []
     public var systemShortcuts: [SystemShortcut] = []
@@ -180,6 +193,14 @@ public enum ConflictCheck {
                     let advice: ConflictAdvice = risk != .high ? .notRunning : file == .karabiner ? .checkRemap : .changeChord
                     out.append(ConflictFinding(source: file.name, kind: file.kind, risk: risk, chord: chord, binding: b,
                                                advice: advice))
+                }
+            }
+            // a mode's binding clashes only while that mode is on: high → medium, otherwise info
+            let modalRisk: ConflictRisk = risk == .high ? .medium : .info
+            for chord in inputs.modalFileChords[file] ?? [] where !(inputs.fileChords[file] ?? []).contains(chord) {
+                for b in hits(chord) {
+                    out.append(ConflictFinding(source: file.name, kind: file.kind, risk: modalRisk, chord: chord, binding: b,
+                                               advice: risk == .high ? .modalOnly : .notRunning))
                 }
             }
         }

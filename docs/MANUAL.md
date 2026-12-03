@@ -651,19 +651,19 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
 - `locks.json` · `modes.json` 을 읽을 수 없으면 `.corrupt` 로 옮기고 빈 상태로 시작 (log `ZE404`) · 쓰기 실패 log `ZE405`
 - 확인 전: 입력 모니터링 권한 창이 뜨는지 (손쉬운 사용 권한만으로 충분할 것으로 예상)
 
-## 24. 다른 도구와 함께 쓰기 (예정 · Task 12 — 설치본 `dd8ab13` 에 없음)
+## 24. 다른 도구와 함께 쓰기 (예정 · Task 12 — 설치본 `e806bad` 에 없음)
 
 - 충돌 종류 (spec §25.5): K1 같은 단축키 선점 · K2 키를 바꿈 (Karabiner-Elements 등) · K3 같은 창을 둘이 움직임 (yabai · AeroSpace · Rectangle 등 · macOS 15 가장자리 타일) · K4 다른 키 가로채기 (Hammerspoon · skhd 등) · K5 Secure Input (1Password 등) · K6 macOS 단축키
 - 위험도: 높음 = 기본 설정 그대로 zonepad 핵심 동작을 막음 · 중간 = 특정 설정에서만 · 정보 = 설치만 됨 또는 남은 설정 파일
 
 ### 24.1 충돌 검사
 
-- `zonepad doctor --conflicts` (앱이 꺼져 있어도 됨 · `--json` 가능) · 설정 창 Advanced 「Conflict check / 충돌 검사」 → 「Check now / 지금 검사」 · 앱 시작 · 설정 변경 때 자동 (결과는 `zonepad.log` 의 `event=conflict-check` 줄)
-- 보는 것 (읽기만 · 쓰기 · 전송 없음): 실행 중 앱 · `/Applications` · `~/Applications` 의 알려진 도구 · macOS 단축키 · 가장자리 타일 설정 · 설정 파일 `~/.skhdrc` · `~/.aerospace.toml` · `~/.config/karabiner/karabiner.json` · `~/.hammerspoon/init.lua` (zonepad chord 와 겹치는 키만 남김 · 나머지 내용은 기록 안 함)
-- 설정 파일의 겹침: 그 파일을 읽는 도구가 실행 중 = 높음 · 설치만 = 중간 · 둘 다 아님 (남은 파일) = 정보
+- `zonepad doctor --conflicts` (앱이 꺼져 있어도 됨 · `--json` 가능) · 설정 창 Advanced 「Conflict check / 충돌 검사」 → 「Check now / 지금 검사」 · 앱 시작 · 설정 변경 때 자동 (결과가 바뀔 때만 `zonepad.log` 의 `event=conflict-check` 줄 · 화면 경고는 아직 없음) · 검사는 main 밖에서 (설정 창은 「Checking… / 검사 중…」 뒤 결과)
+- 보는 것 (읽기만 · 쓰기 · 전송 없음): 실행 중 앱 · `/Applications` · `~/Applications` 의 알려진 도구 · macOS 단축키 · 가장자리 타일 설정 · 설정 파일 skhd `~/.config/skhd/skhdrc` → 없으면 `~/.skhdrc` · AeroSpace `~/.aerospace.toml` → 없으면 `~/.config/aerospace/aerospace.toml` · `~/.config/karabiner/karabiner.json` · `~/.hammerspoon/init.lua` (zonepad chord 와 겹치는 키만 남김 · 나머지 내용은 기록 안 함)
+- 설정 파일의 겹침: 그 파일을 읽는 도구가 실행 중 = 높음 · 설치만 = 중간 · 둘 다 아님 (남은 파일) = 정보 · 한 mode 안에서만 쓰는 키 (skhd `mode < …` · AeroSpace main 아닌 mode) = 한 단계 낮춤
 - Raycast · BetterTouchTool · Keyboard Maestro · Alfred 의 단축키는 읽지 않음 → 실행 중이면 「자체 단축키 확인」 안내만
 - 출력 예: `high   K1  AltTab alt+tab (prefix) — Change zonepad's chord in Settings → Keys, or turn it off in AltTab.` · 끝에 `files: .skhdrc none · …` (`none` = 파일 없음 · `read` · `unreadable`)
-- `zonepad doctor` 에 요약 1줄 `other tools: conflicts: N (high …, medium …, info …)`
+- `zonepad doctor` 에 요약 1줄 `other tools: conflicts: N (high …, medium …, info …) · checked 16:05:12` (마지막 자동 검사 결과와 그 시각 · doctor 를 부를 때마다 다음 결과를 새로 검사) · `--conflicts` 끝 줄 `window mode: magnet (saved)` (`saved` = menu · CLI 로 바꾼 모드 · `config` = config.toml)
 
 ### 24.2 해결
 
@@ -679,13 +679,16 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
 ### 24.3 prefix 시험
 
 - 설정 창 Advanced 「Prefix test / prefix 시험」 → 「Press the prefix… / prefix 눌러 보기…」 → 5초 안에 prefix 누르기 (그 키는 zonepad 가 삼킴 · 세션 안 열림)
-- 결과: `Received alt+tab — the prefix reaches zonepad.` (정상) · `Received … instead of …` (키 매핑 도구가 키를 바꾸는 중일 수 있음, K2) · `Nothing reached zonepad in 5 s` (다른 앱이 먼저 가져감, K1 · K4)
+- 결과: `Received alt+tab — the prefix reaches zonepad.` (정상) · `Received …, not alt+tab.` (prefix 를 눌렀다면 키 매핑 도구가 바꾸는 중일 수 있음, K2 · 아니면 다시 시험) · `Nothing reached zonepad in 5 s.` (prefix 를 눌렀다면 다른 앱이 먼저 가져가는 중일 수 있음, K1 · K4 · 아니면 다시 시험) — 원인을 단정하지 않음
+- 손쉬운 사용 권한이 없거나 zonepad 키 tap 이 멈춰 있으면 시험 안 함 → `The key test needs Accessibility permission and zonepad's key tap running — see zonepad doctor.`
 
 ### 24.4 창 싸움 · QC 시험 창
 
-- 배치가 끝난 창을 다른 도구가 다시 움직이면 `zonepad.log` 에 `WARN ZE306 … tools=<실행 중 K3 도구>` 1줄 (배치 1번에 최대 1줄) · zonepad 는 전처럼 1–3회 바로잡음
+- 배치가 끝난 창을 다른 도구가 다시 움직이면 `zonepad.log` 에 `WARN ZE306 … tools=<실행 중 K3 도구>` 1줄 (배치 1번에 최대 1줄) · zonepad 는 전처럼 1–3회 바로잡음 · 마우스 버튼을 누른 동안의 이동 (사용자 끌기) · zonepad 가 앞서 요청한 frame 이 늦게 온 경우 · 늦게 온 animation 단계는 ZE306 아님
 - `zonepad debug qc-windows` — 키보드만으로 실행하는 순서:
   1. Terminal 에서 `zonepad doctor` → `build:` 가 Task 12 commit 이후인지 확인
   2. `zonepad debug qc-windows` (약 1분 · 시험 창 5개가 차례로 떠서 4분할 1 · 4분할 w · 오른쪽 반 · 대각 `1w` (전체) 로 옮겨짐 · 그동안 키보드 · 마우스 안 건드림)
   3. 끝 줄 `qc-windows: N/20 passed` · `FAIL` 줄이 있으면 그 줄과 `zonepad.log` 의 ZE3xx 줄을 보고서 (`zonepad report`) 와 함께 issue 로
-- `min` (최소 크기 큼) · `cells` (칸 단위) 시험 창은 원래 구역에 딱 맞지 않음 → 판정이 그만큼 봐줌 · `zonepad.log` 에 ZE301 · ZE302 가 남는 것은 정상
+- `min` (최소 크기 = 화면의 0.6 배) · `cells` (칸 단위) 시험 창은 원래 구역에 딱 맞지 않음 → 판정이 그만큼 봐줌 · `zonepad.log` 에 ZE301 · ZE302 가 남는 것은 정상
+- `FAIL … not exercised (AX bypassed the override)` = `min` · `cells` · `async` 시험 창이 흉내 내는 동작을 그 배치에서 한 번도 거치지 않음 (macOS 가 다른 경로로 창을 옮김) → 그 줄은 판정 없음 · issue 에 그 줄 그대로
+- 시험이 끝나면 최근 분할 (`tab`) · 마그넷 기준 분할은 시험 전으로 돌아가고 · 시험 창의 구역 고정 · 고정 모드 기억은 시험 창과 함께 사라짐

@@ -36,10 +36,11 @@ public struct SettingsEnvironment {
     public var revealConfig: () -> Void = {}
     public var makeReport: () -> Void = {}
     public var previewNumbers: () -> Void = {}
-    /// §25.5: the conflict check on this Mac (read only); nil = not in this process.
-    public var checkConflicts: (() -> [ConflictFinding])?
-    /// §25.5 step 4: arms the tap's probe; the result comes on main. nil = not in this process.
-    public var testPrefix: ((@escaping (PrefixProbe.Result) -> Void) -> Void)?
+    /// §25.5: the conflict check on this Mac (read only, off main); the findings come on main. nil = not in this process.
+    public var checkConflicts: ((@escaping ([ConflictFinding]) -> Void) -> Void)?
+    /// §25.5 step 4: arms the tap's probe; the result comes on main. false = the tap cannot hear keys now (no
+    /// Accessibility permission, tap stopped). nil = not in this process.
+    public var testPrefix: ((@escaping (PrefixProbe.Result) -> Void) -> Bool)?
     /// true while a chord is recorded: the event tap lets zonepad's chords through to the window.
     public var setRecording: (Bool) -> Void = { _ in }
     public var beep: () -> Void = {}
@@ -717,7 +718,8 @@ public final class SettingsModel: ObservableObject {
             guard let check = environment.checkConflicts else {
                 buttonNotes[b] = [SettingsText.conflictsUnavailable]; return
             }
-            buttonNotes[b] = SettingsText.conflictLines(check())
+            buttonNotes[b] = [SettingsText.conflictsChecking]
+            check { [weak self] findings in self?.buttonNotes[b] = SettingsText.conflictLines(findings) }
         case .testPrefix: testPrefix()
         }
     }
@@ -727,7 +729,10 @@ public final class SettingsModel: ObservableObject {
         guard let arm = environment.testPrefix else { buttonNotes[.testPrefix] = [SettingsText.probeUnavailable]; return }
         let expected = configuration.prefix
         buttonNotes[.testPrefix] = [SettingsText.probeWaiting(expected)]
-        arm { [weak self] result in self?.buttonNotes[.testPrefix] = [SettingsText.probeResult(result, expected: expected)] }
+        let armed = arm { [weak self] result in
+            self?.buttonNotes[.testPrefix] = [SettingsText.probeResult(result, expected: expected)]
+        }
+        if !armed { buttonNotes[.testPrefix] = [SettingsText.probeTapOff] }
     }
 
     // MARK: - favourites list (§24.3: arrows · alt+↑/↓ move · delete; w / s only while the list has focus)

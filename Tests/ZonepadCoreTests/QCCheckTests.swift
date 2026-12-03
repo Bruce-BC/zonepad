@@ -17,9 +17,11 @@ final class QCCheckTests: XCTestCase {
         XCTAssertEqual(QCCheck.expected(.free, target: target, size: (500, 400)), target)
         XCTAssertEqual(QCCheck.expected(.async, target: target, size: (500, 400)), target)
         XCTAssertEqual(QCCheck.expected(.fixed, target: target, size: (500, 400)), Rect(x: 0, y: 25, width: 500, height: 400))
-        XCTAssertEqual(QCCheck.expected(.minSize, target: target, size: (500, 400)), Rect(x: 0, y: 25, width: 900, height: 700))
+        let min = (width: 900.0, height: 700.0)
+        XCTAssertEqual(QCCheck.expected(.minSize, target: target, size: (500, 400), minSize: min),
+                       Rect(x: 0, y: 25, width: 900, height: 700))
         let big = Rect(x: 0, y: 25, width: 1440, height: 875)
-        XCTAssertEqual(QCCheck.expected(.minSize, target: big, size: (500, 400)), big)
+        XCTAssertEqual(QCCheck.expected(.minSize, target: big, size: (500, 400), minSize: min), big)
     }
 
     func testJudgeTolerances() {

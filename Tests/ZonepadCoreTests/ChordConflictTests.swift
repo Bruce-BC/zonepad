@@ -18,8 +18,32 @@ final class ChordConflictTests: XCTestCase {
         h : echo no modifier
         nonsense line
         """
-        XCTAssertEqual(ForeignHotkeys.skhd(text), [c("alt+tab"), c("alt+shift+h"), c("ctrl+grave"), c("alt+r"),
-                                                    c("cmd+alt+ctrl+shift+k"), c("alt+grave")])
+        XCTAssertEqual(ForeignHotkeys.skhd(text), [c("alt+tab"), c("alt+shift+h"), c("ctrl+grave"),
+                                                    c("cmd+alt+ctrl+shift+k"), c("alt+grave"), c("alt+r")])
+        // review M4: `resize < alt - r` is bound only inside the resize mode; `default <` is always on
+        let b = ForeignHotkeys.skhdBindings("resize < alt - r : echo\ndefault < alt - z : echo\nalt - q : echo\n")
+        XCTAssertEqual(b.main, [c("alt+z"), c("alt+q")])
+        XCTAssertEqual(b.modal, [c("alt+r")])
+    }
+
+    /// Review M4: a chord bound only inside another mode clashes only while that mode is on — one step lower.
+    func testModeOnlyBindingsAreRatedLower() {
+        let b = ForeignHotkeys.aerospaceBindings("[mode.main.binding]\nalt-h = 'focus left'\n[mode.service.binding]\nalt-tab = 'x'\n")
+        XCTAssertEqual(b.main, [c("alt+h")])
+        XCTAssertEqual(b.modal, [c("alt+tab")])
+        var inputs = ConflictInputs()
+        inputs.running = [tool("AeroSpace")]
+        inputs.fileChords = [.aerospace: b.main]
+        inputs.modalFileChords = [.aerospace: b.modal]
+        let f = ConflictCheck.findings(configuration: .defaults, inputs: inputs).filter { $0.chord != nil }
+        XCTAssertEqual(f, [
+            ConflictFinding(source: ".aerospace.toml", kind: .k1, risk: .high, chord: c("alt+h"), binding: "focus.west",
+                            advice: .changeChord),
+            ConflictFinding(source: ".aerospace.toml", kind: .k1, risk: .medium, chord: c("alt+tab"), binding: "prefix",
+                            advice: .modalOnly),
+        ])
+        inputs.running = []  // left behind: info either way
+        XCTAssertTrue(ConflictCheck.findings(configuration: .defaults, inputs: inputs).allSatisfy { $0.risk == .info })
     }
 
     func testAerospaceReadsOnlyBindingTables() {

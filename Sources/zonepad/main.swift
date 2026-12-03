@@ -74,7 +74,10 @@ func conflicts(json: Bool) -> Never {
     do { configuration = try ConfigurationLoader.load(url: ConfigurationLoader.defaultURL).0 } catch {
         note = "config: error \(error.code.rawValue) — zonepad's default chords compared"
     }
-    let report = ConflictScanner.live().scan(configuration)
+    var scanner = ConflictScanner.live()
+    let saved = WindowModeStore.peek()  // the app's saved mode, read without touching the file (review M3)
+    scanner.windowMode = { saved }
+    let report = scanner.scan(configuration)
     print(json ? report.json() : ([BuildInfo.line(BuildInfo.current)] + (note.map { [$0] } ?? []) + [report.text])
         .joined(separator: "\n"))
     exit(0)

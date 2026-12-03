@@ -155,6 +155,13 @@ public final class WindowModeStore {
         if loaded.version < Self.version { set(mode) }  // the old file goes: one mode, version 2
     }
 
+    /// The saved mode in `url`, read only — no `.corrupt` move, no rewrite (the CLI's `doctor --conflicts`, which
+    /// runs beside the app); nil = none saved or not readable.
+    public static func peek(url: URL = defaultURL) -> WindowMode? {
+        guard let data = try? Data(contentsOf: url), let f = try? JSONDecoder().decode(File.self, from: data) else { return nil }
+        return f.version >= version ? f.mode : f.defaultMode
+    }
+
     /// Saves `mode`; nil = forgets the saved mode (the file goes).
     public func set(_ mode: WindowMode?) {
         self.mode = mode

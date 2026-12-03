@@ -8,10 +8,13 @@ import ZonepadCore
 final class QCWindowsTests: XCTestCase {
     // MARK: - the windows
 
+    private var hits: [String] = []
+
     private func window(_ kind: QCKind) -> (QCTestWindow, ManualScheduler) {
         let s = ManualScheduler()
-        let w = QCTestWindow.make(kind, origin: NSPoint(x: 40, y: 40))
+        let w = QCTestWindow.make(kind, origin: NSPoint(x: 40, y: 40), minSize: NSSize(width: 900, height: 700))
         w.after = { s.schedule($0, $1) }
+        w.onHit = { [unowned self] in self.hits.append($0) }
         addTeardownBlock { w.close() }
         return (w, s)
     }
@@ -33,7 +36,7 @@ final class QCWindowsTests: XCTestCase {
 
     func testMinStopsAtItsMinimum() {
         let (w, _) = window(.minSize)
-        XCTAssertEqual(w.minSize, NSSize(width: QCCheck.minSize.width, height: QCCheck.minSize.height))
+        XCTAssertEqual(w.minSize, NSSize(width: 900, height: 700))
         w.setFrame(NSRect(x: 0, y: 0, width: 720, height: 437), display: false)
         XCTAssertEqual(w.frame.size, NSSize(width: 900, height: 700))
         w.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 800), display: false)
@@ -60,15 +63,53 @@ final class QCWindowsTests: XCTestCase {
         XCTAssertEqual(w.frame.origin, NSPoint(x: 300, y: 310))
     }
 
+    /// Review I1: every request through an override is reported (the helper prints it); setting up is not.
+    func testOverridesReportEachRequest() {
+        let (w, s) = window(.async)
+        XCTAssertEqual(hits, [], "making the window is no request")
+        w.setFrame(NSRect(x: 0, y: 0, width: 600, height: 500), display: false)
+        w.setFrameOrigin(NSPoint(x: 5, y: 5))
+        s.runAll()
+        XCTAssertEqual(hits, ["setFrame", "setFrameOrigin"], "the delayed application itself is no new request")
+        let (c, _) = window(.cells)
+        c.setFrame(NSRect(x: 0, y: 0, width: 600, height: 500), display: false)
+        XCTAssertEqual(hits.count, 3)
+    }
+
+    /// The `min` minimum is a share of the screen (0.6): above a quarter and a half of any monitor.
+    func testMinSizeFollowsTheScreen() {
+        let m = QCCheck.minSize(visibleWidth: 2560, visibleHeight: 1415)
+        XCTAssertEqual(m.width, 1536); XCTAssertEqual(m.height, 849)
+        XCTAssertGreaterThan(m.width, 2560 / 2); XCTAssertGreaterThan(m.height, 1415 / 2)
+        let target = Rect(x: 0, y: 25, width: 1280, height: 707)
+        XCTAssertEqual(QCCheck.expected(.minSize, target: target, size: (500, 400), minSize: m),
+                       Rect(x: 0, y: 25, width: 1536, height: 849))
+    }
+
+    /// The helper's stdout: `min W H` once, `hit …` per request; split lines are joined.
+    func testHelperOutputIsCounted() {
+        let o = HelperOutput()
+        o.add(Data("min 1536 849\nhit setF".utf8))
+        XCTAssertEqual(o.hits, 0)
+        o.add(Data("rame\nhit setFrameOrigin\nother\n".utf8))
+        XCTAssertEqual(o.hits, 2)
+        XCTAssertEqual(o.minSize?.width, 1536); XCTAssertEqual(o.minSize?.height, 849)
+    }
+
     // MARK: - the runner
 
     final class RunRig {
         let sched = ManualScheduler()
         var windows: [Int32: FakeWindow] = [:]
         var launched: [QCKind] = []
+        var kindOf: [Int32: QCKind] = [:]
         var terminated: [Int32] = []
         var placed: [ZoneAddress] = []
         var missing: Set<QCKind> = []
+        /// Requests through each helper window's override (a fake place counts one unless `bypassed`).
+        var hits: [Int32: Int] = [:]
+        var bypassed: Set<QCKind> = []
+        var gone: [Int32] = []
         /// What a placement does to a window of each kind (the target is 0,25 720x437 for every address here).
         let target = Rect(x: 0, y: 25, width: 720, height: 437)
 
@@ -79,17 +120,20 @@ final class QCWindowsTests: XCTestCase {
                 self.launched.append(kind)
                 nextPid += 1
                 let pid = nextPid
+                self.kindOf[pid] = kind
                 if !self.missing.contains(kind) {
                     let w = FakeWindow(frame: Rect(x: 40, y: 40, width: QCHost.size.width, height: QCHost.size.height), pid: pid)
                     w.isResizable = kind != .fixed
                     self.windows[pid] = w
                 }
-                return QCRunner.Helper(pid: pid, kind: kind, terminate: { self.terminated.append(pid) })
+                return QCRunner.Helper(pid: pid, kind: kind, hits: { self.hits[pid] ?? 0 }, minSize: { (300, 200) },
+                                       terminate: { self.terminated.append(pid) })
             }
             r.findWindow = { self.windows[$0] }
             r.place = { address, window in
                 let w = window as! FakeWindow
                 self.placed.append(address)
+                if let kind = self.kindOf[w.pid], !self.bypassed.contains(kind) { self.hits[w.pid, default: 0] += 1 }
                 guard w.isResizable else {
                     w.frame = Rect(x: self.target.x, y: self.target.y, width: w.frame!.width, height: w.frame!.height)
                     return .movedOnly(w.frame!)
@@ -98,6 +142,7 @@ final class QCWindowsTests: XCTestCase {
                 return .placed(self.target)
             }
             r.schedule = { self.sched.schedule($0, $1) }
+            r.helperGone = { self.gone.append($0) }
             return r
         }
     }
@@ -112,6 +157,7 @@ final class QCWindowsTests: XCTestCase {
         XCTAssertTrue(r.allSatisfy(\.passed), QCCheck.report(r))
         XCTAssertEqual(rig.launched, [.free, .fixed])
         XCTAssertEqual(rig.terminated, [501, 502], "each helper closes before the next starts")
+        XCTAssertEqual(rig.gone, [501, 502], "its locks and pins go with it")
         XCTAssertEqual(rig.placed, (QCCheck.addresses + QCCheck.addresses).map { ZoneAddress.parse($0)! })
         // the fixed window keeps its size: expected = the target's origin with its own size
         let fixed = r.first { $0.kind == .fixed }!
@@ -149,6 +195,59 @@ final class QCWindowsTests: XCTestCase {
         let r = try! XCTUnwrap(results)
         XCTAssertEqual(r.map(\.passed), [true, false, true, true])
         XCTAssertEqual(r[1].note, "off: origin")
+    }
+
+    /// Review I1: an imitating kind whose override no request went through has no verdict — FAIL, never a pass.
+    func testAnImitationThatNeverRanFails() {
+        let rig = RunRig()
+        rig.bypassed = [.cells]
+        var results: [QCResult]?
+        rig.runner().run([.free, .cells]) { results = $0 }
+        rig.sched.runAll()
+        let r = try! XCTUnwrap(results)
+        XCTAssertTrue(r.filter { $0.kind == .free }.allSatisfy(\.passed), "free imitates nothing")
+        XCTAssertEqual(r.filter { $0.kind == .cells }.map(\.note), Array(repeating: QCCheck.notExercised, count: 4))
+        XCTAssertTrue(r.filter { $0.kind == .cells }.allSatisfy { !$0.passed })
+        XCTAssertTrue(QCCheck.report(r).contains("FAIL cells 0.3.1   target 0,25 720x437 actual 0,25 720x437 not exercised"))
+    }
+
+    /// Review I2: the run goes through the real placement path, then puts the user's recent splits back (`tab`, the
+    /// magnet base split); the helper's pins and locks go when it closes.
+    func testRunKeepsTheRecentSplitsAndLeavesNoPinOrLock() {
+        let r = Rig()
+        r.service.modes.isRunning = { _ in true }
+        r.service.modes.setMode(.locked)
+        let user = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 42)
+        r.ax.add(id: 1, user)
+        _ = r.service.place(.parse("1.q.1")!, window: user)  // the user's own last split: sixths on monitor 1
+        r.sched.runAll()
+        let before = r.service.recent.state()
+        let locksBefore = r.service.modes.locks.locks.count
+        let helperWindow = FakeWindow(frame: Rect(x: 40, y: 40, width: 500, height: 400), pid: 777)
+        r.ax.add(id: 2, helperWindow)
+        let runner = QCRunner()
+        runner.launch = { kind in QCRunner.Helper(pid: 777, kind: kind, terminate: { r.ax.windows.removeAll { $0.window === helperWindow } }) }
+        runner.findWindow = { pid in pid == 777 ? helperWindow : nil }
+        runner.place = { address, window in r.service.place(address, window: window) }
+        runner.schedule = { r.sched.schedule($0, $1) }
+        runner.recent = r.service.recent
+        var lockedWhileOpen = false
+        runner.helperGone = { pid in
+            lockedWhileOpen = r.service.modes.locks.locks.contains { $0.pid == pid }
+            r.service.modes.appTerminated(pid: pid)
+        }
+        runner.addresses = ["1.3.1", "1.2.2"]
+        var results: [QCResult]?
+        runner.run([.free]) { results = $0 }
+        r.sched.runAll()
+        XCTAssertEqual(results?.map(\.passed), [true, true])
+        XCTAssertNotEqual(before, RecentPresets().state(), "there was something to keep")
+        XCTAssertEqual(r.service.recent.state(), before, "tab and the magnet base split as before the run")
+        XCTAssertTrue(lockedWhileOpen, "locked mode locked the test window while it was open")
+        XCTAssertEqual(r.service.modes.locks.locks.count, locksBefore, "the helper's locks went with it")
+        XCTAssertFalse(r.service.modes.locks.locks.contains { $0.pid == 777 })
+        XCTAssertFalse(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil).contains(helperWindow.frame!),
+                       "its pin is not alive without its window")
     }
 
     func testHandlerRoutesQCWindowsAndRepliesLater() {

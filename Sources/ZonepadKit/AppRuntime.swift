@@ -255,23 +255,20 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// This Mac's sources with the window mode in effect (main thread: the mode is read here).
     private func conflictScanner() -> ConflictScanner {
         var s = ConflictScanner.live()
-        let mode = service?.modes.mode
-        s.windowMode = { mode }
+        let saved = service?.modes.source == "saved" ? service?.modes.mode : nil  // nil = the config's
+        s.windowMode = { saved }
         return s
     }
 
-    /// Off main: one `conflict-check` line, and one line per high finding (source, kind, chord — nothing else).
-    private func logConflicts(_ configuration: ZonepadConfiguration) {
-        let scanner = conflictScanner(), log = appLog
-        DispatchQueue.global(qos: .utility).async {
-            let report = scanner.scan(configuration)
-            log.info([("event", "conflict-check"), ("summary", report.summary)])
-            for f in report.findings where f.risk == .high {
-                log.info([("event", "conflict"), ("source", f.source), ("kind", f.kind.rawValue),
-                          ("chord", f.chord?.text ?? "-"), ("binding", f.binding ?? "-")])
-            }
+    /// Checks off main, kept for doctor; the log gets one `conflict-check` line and one line per high finding
+    /// (source, kind, chord — nothing else) only when the result changed (review M8 · M9).
+    private lazy var conflicts = ConflictMonitor(log: { [appLog] report in
+        appLog.info([("event", "conflict-check"), ("summary", report.summary)])
+        for f in report.findings where f.risk == .high {
+            appLog.info([("event", "conflict"), ("source", f.source), ("kind", f.kind.rawValue),
+                         ("chord", f.chord?.text ?? "-"), ("binding", f.binding ?? "-")])
         }
-    }
+    })
 
     // MARK: - settings window (§24)
 
@@ -294,8 +291,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         env.makeReport = { [weak self] in self?.bugReport(code: nil) }
         env.previewNumbers = { [weak self] in self?.previewMonitorNumbers() }
         env.setRecording = { flag.value = $0 }
-        env.checkConflicts = { [weak self] in self?.conflictScanner().scan(self?.store.current ?? .defaults).findings ?? [] }
-        env.testPrefix = { [weak self] done in self?.prefixProbe.arm(done) }
+        env.checkConflicts = { [weak self] done in
+            guard let self else { return }
+            self.conflicts.check(self.conflictScanner(), configuration: self.store.current, done: done)
+        }
+        env.testPrefix = { [weak self] done in  // review M6: no verdict while the tap cannot hear keys
+            guard let self, AXIsProcessTrusted(), self.tap?.isRunning == true else { return false }
+            self.prefixProbe.arm(done)
+            return true
+        }
         env.beep = { NSSound.beep() }
         env.buildCommit = BuildInfo.current
         let model = SettingsModel(configURL: store.url, layoutsURL: store.layoutsURL, environment: env)
@@ -547,7 +551,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             abnormalExitNotice?.languageChanged()  // a notice on screen: title, text and buttons (review M3)
         }
         if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
-        if case .success(let c) = result { logConflicts(c) }  // §25.5: at launch and after a settings change
+        if case .success(let c) = result { conflicts.check(conflictScanner(), configuration: c) }  // §25.5: launch, settings change
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
         settings?.refresh()  // §24.4: a hand edit shows in the open window (its error too)
     }
@@ -642,6 +646,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 return ax.window(for: snap)
             }
             runner.place = { [weak self] address, window in self?.service.place(address, window: window) ?? .noWindow }
+            runner.recent = self.service.recent  // the user's `tab` and magnet base split come back after the run
+            runner.helperGone = { [weak self] pid in self?.service.modes.appTerminated(pid: pid) }
             runner.run(kinds) { results in
                 reply(ZonepadResponse(ok: results.allSatisfy(\.passed), message: QCCheck.report(results)))
             }
@@ -724,7 +730,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let conflicts = ShortcutAudit.conflicts(configuration: store.current, system: SystemShortcuts.current())
         lines += conflicts.isEmpty ? ["conflicts: none"] : conflicts.map { "conflict: \($0.binding) \($0.chord.text) with \($0.with)" }
         // §25.5 ZP-94: other key remappers and window managers (the list: `zonepad doctor --conflicts`)
-        lines.append("other tools: \(conflictScanner().scan(store.current).summary) — list: zonepad doctor --conflicts")
+        lines.append(self.conflicts.doctorLine)  // the latest off-main result; a fresh one for the next doctor (review M8)
+        self.conflicts.check(conflictScanner(), configuration: store.current, rescanInstalled: false)
         if let w = CommandHandler.specialCharacterLine(store.current) { lines.append(w) }  // §20.1
         return ZonepadResponse(ok: true, message: lines.joined(separator: "\n"))
     }

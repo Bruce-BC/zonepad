@@ -69,7 +69,7 @@ public final class RunMarker {
         let record = (try? Data(contentsOf: url)).flatMap { try? Self.decoder.decode(Record.self, from: $0) }
         let started = record?.startedAt
             ?? ((try? fileManager.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date) ?? now
-        return .abnormal(startedAt: started, build: record?.build ?? "unknown", crashReports: crashReports(since: started))
+        return .abnormal(startedAt: started, build: record?.build ?? "unknown", crashReports: crashReports(since: started, pid: record?.pid))
     }
 
     /// Reads what the previous run left (`peek`), then writes this run's marker.
@@ -90,16 +90,28 @@ public final class RunMarker {
     }
 
     /// `zonepad*.ips` / `Zonepad*.ips` in the DiagnosticReports folder modified at or after `date`, newest first.
-    public func crashReports(since date: Date, limit: Int = .max) -> [URL] {
+    /// `pid` (the marker's run): a report that names another process id is not that run's — a `zonepad debug
+    /// qc-windows` helper or a CLI call that crashed (review M9); one without a readable pid is kept.
+    public func crashReports(since date: Date, pid: Int32? = nil, limit: Int = .max) -> [URL] {
         guard let names = try? fileManager.contentsOfDirectory(atPath: diagnostics.path) else { return [] }
         let found: [(URL, Date)] = names.compactMap { name in
             guard name.lowercased().hasPrefix("zonepad"), name.hasSuffix(".ips") else { return nil }
             let u = diagnostics.appendingPathComponent(name)
             guard let m = (try? fileManager.attributesOfItem(atPath: u.path)[.modificationDate]) as? Date, m >= date
             else { return nil }
+            if let pid, let other = Self.processID(inReport: u), other != pid { return nil }
             return (u, m)
         }
         return found.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+    }
+
+    /// The `"pid" : 123` of a crash report (its first 256 KB); nil = none found.
+    static func processID(inReport url: URL) -> Int32? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        let text = String(decoding: (try? h.read(upToCount: 262_144)) ?? Data(), as: UTF8.self)
+        guard let r = text.range(of: #""pid"\s*:\s*\d+"#, options: .regularExpression) else { return nil }
+        return Int32(text[r].split(separator: ":").last?.trimmingCharacters(in: .whitespaces) ?? "")
     }
 
     static let encoder: JSONEncoder = {

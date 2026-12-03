@@ -13,21 +13,25 @@ public final class QCTestWindow: NSWindow {
     }
     /// Set while a frame is applied as is (setting up, or an `async` frame coming due).
     private var applyingAsIs = false
+    /// Each request that goes through an override (`setFrame` · `setFrameOrigin`): the helper prints `hit <method>`
+    /// so the runner can tell an imitation that was never exercised from a pass (spec §25.4, review I1).
+    public var onHit: (String) -> Void = { method in print("\(QCHost.hitPrefix)\(method)"); fflush(stdout) }
 
     init(kind: QCKind, contentRect: NSRect, styleMask: NSWindow.StyleMask) {
         self.kind = kind
         super.init(contentRect: contentRect, styleMask: styleMask, backing: .buffered, defer: true)
     }
 
-    /// A window of `kind` at `origin` (AppKit coordinates), `QCHost.size` big, not shown.
-    public static func make(_ kind: QCKind, origin: NSPoint) -> QCTestWindow {
+    /// A window of `kind` at `origin` (AppKit coordinates), `QCHost.size` big, not shown; `minSize` = the `min`
+    /// kind's minimum (`QCCheck.minSize` of its screen).
+    public static func make(_ kind: QCKind, origin: NSPoint, minSize: NSSize = NSSize(width: 900, height: 700)) -> QCTestWindow {
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         if kind != .fixed { style.insert(.resizable) }  // fixed: AX reports the size as not settable
         let size = NSSize(width: QCHost.size.width, height: QCHost.size.height)
         let w = QCTestWindow(kind: kind, contentRect: NSRect(origin: origin, size: size), styleMask: style)
         w.isReleasedWhenClosed = false
         w.title = "zonepad QC \(kind.rawValue)"
-        if kind == .minSize { w.minSize = NSSize(width: QCCheck.minSize.width, height: QCCheck.minSize.height) }
+        if kind == .minSize { w.minSize = minSize }
         if kind == .cells { w.resizeIncrements = NSSize(width: QCCheck.cell.width, height: QCCheck.cell.height) }
         w.asIs { w.setFrame(NSRect(origin: origin, size: size), display: false) }
         return w
@@ -41,12 +45,13 @@ public final class QCTestWindow: NSWindow {
 
     override public func setFrame(_ frameRect: NSRect, display flag: Bool) {
         guard !applyingAsIs else { super.setFrame(frameRect, display: flag); return }
+        onHit("setFrame")
         var f = frameRect
         switch kind {
         case .free, .fixed: break
         case .minSize:  // like Office: never smaller than its minimum
-            f.size.width = max(f.width, QCCheck.minSize.width)
-            f.size.height = max(f.height, QCCheck.minSize.height)
+            f.size.width = max(f.width, minSize.width)
+            f.size.height = max(f.height, minSize.height)
         case .cells:  // like a terminal: whole cells only
             f.size.width = (f.width / QCCheck.cell.width).rounded(.down) * QCCheck.cell.width
             f.size.height = (f.height / QCCheck.cell.height).rounded(.down) * QCCheck.cell.height
@@ -59,6 +64,7 @@ public final class QCTestWindow: NSWindow {
 
     override public func setFrameOrigin(_ point: NSPoint) {
         guard kind == .async, !applyingAsIs else { super.setFrameOrigin(point); return }
+        onHit("setFrameOrigin")
         after(QCCheck.asyncDelay) { [weak self] in self?.asIs { self?.setFrameOrigin(point) } }
     }
 }
@@ -69,12 +75,17 @@ public enum QCHost {
     /// The hidden first argument of the helper process.
     public static let argument = "__qc-window"
     static let lifetime = 120.0
+    /// The helper's stdout lines: `min <w> <h>` once, then `hit <method>` per overridden frame request.
+    static let hitPrefix = "hit ", minPrefix = "min "
 
     public static func run(_ kind: QCKind) -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let w = QCTestWindow.make(kind, origin: NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2))
+        let min = QCCheck.minSize(visibleWidth: screen.width, visibleHeight: screen.height)
+        print("\(minPrefix)\(Int(min.width)) \(Int(min.height))"); fflush(stdout)
+        let w = QCTestWindow.make(kind, origin: NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2),
+                                  minSize: NSSize(width: min.width, height: min.height))
         let label = NSTextField(labelWithString: "zonepad QC — \(kind.rawValue) (closes by itself)")
         label.frame = NSRect(x: 16, y: 16, width: size.width - 32, height: 24)
         w.contentView?.addSubview(label)
@@ -94,14 +105,41 @@ public enum QCHost {
         let p = Process()
         p.executableURL = exe
         p.arguments = [argument, kind.rawValue]
-        let pipe = Pipe()
+        let pipe = Pipe(), out = Pipe(), lines = HelperOutput()
         p.standardInput = pipe
-        p.standardOutput = FileHandle.nullDevice
+        p.standardOutput = out
         p.standardError = FileHandle.nullDevice
+        out.fileHandleForReading.readabilityHandler = { h in lines.add(h.availableData) }
         do { try p.run() } catch { return nil }
-        return QCRunner.Helper(pid: p.processIdentifier, kind: kind) {
+        return QCRunner.Helper(pid: p.processIdentifier, kind: kind, hits: { lines.hits }, minSize: { lines.minSize }) {
+            out.fileHandleForReading.readabilityHandler = nil
             try? pipe.fileHandleForWriting.close()
             if p.isRunning { p.terminate() }
+        }
+    }
+}
+
+/// What the helper printed (read on a pipe thread, asked on main).
+final class HelperOutput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending = ""
+    private var hitCount = 0
+    private var min: (width: Double, height: Double)?
+
+    var hits: Int { lock.lock(); defer { lock.unlock() }; return hitCount }
+    var minSize: (width: Double, height: Double)? { lock.lock(); defer { lock.unlock() }; return min }
+
+    func add(_ data: Data) {
+        lock.lock(); defer { lock.unlock() }
+        pending += String(decoding: data, as: UTF8.self)
+        while let nl = pending.firstIndex(of: "\n") {
+            let line = String(pending[..<nl])
+            pending = String(pending[pending.index(after: nl)...])
+            if line.hasPrefix(QCHost.hitPrefix) { hitCount += 1 }
+            if line.hasPrefix(QCHost.minPrefix) {
+                let n = line.dropFirst(QCHost.minPrefix.count).split(separator: " ").compactMap { Double($0) }
+                if n.count == 2 { min = (n[0], n[1]) }
+            }
         }
     }
 }
@@ -112,9 +150,14 @@ public final class QCRunner {
     public struct Helper {
         public var pid: Int32
         public var kind: QCKind
+        /// How many frame requests went through the window's override so far.
+        public var hits: () -> Int
+        /// The `min` kind's minimum size, as the helper reported it (nil = not yet).
+        public var minSize: () -> (width: Double, height: Double)?
         public var terminate: () -> Void
-        public init(pid: Int32, kind: QCKind, terminate: @escaping () -> Void) {
-            self.pid = pid; self.kind = kind; self.terminate = terminate
+        public init(pid: Int32, kind: QCKind, hits: @escaping () -> Int = { 0 },
+                    minSize: @escaping () -> (width: Double, height: Double)? = { nil }, terminate: @escaping () -> Void) {
+            self.pid = pid; self.kind = kind; self.hits = hits; self.minSize = minSize; self.terminate = terminate
         }
     }
 
@@ -126,13 +169,23 @@ public final class QCRunner {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
     public var addresses = QCCheck.addresses
+    /// The app's recent splits: put back when the run ends (the test placements are not the user's, review I2).
+    public var recent: RecentPresets?
+    /// After a helper is closed: its locks and pins go at once (`WindowModeService.appTerminated`).
+    public var helperGone: (Int32) -> Void = { _ in }
     static let findTries = 25
     static let findInterval = 0.2
 
     public init() {}
 
-    public func run(_ kinds: [QCKind], done: @escaping ([QCResult]) -> Void) {
+    public func run(_ kinds: [QCKind], done finish: @escaping ([QCResult]) -> Void) {
         var results: [QCResult] = []
+        let saved = recent?.state()
+        let recent = self.recent
+        let done: ([QCResult]) -> Void = { r in
+            if let saved { recent?.restore(saved) }
+            finish(r)
+        }
         let blank = Rect(x: 0, y: 0, width: 0, height: 0)
 
         func failAll(_ kind: QCKind, _ note: String) {
@@ -145,11 +198,12 @@ public final class QCRunner {
             guard i < kinds.count else { done(results); return }
             let kind = kinds[i]
             guard let helper = launch(kind) else { failAll(kind, "test window could not start"); runKind(i + 1); return }
+            let close = { helper.terminate(); self.helperGone(helper.pid) }
             find(helper, try: 0) { window in
                 guard let window else {
-                    failAll(kind, "test window not found"); helper.terminate(); runKind(i + 1); return
+                    failAll(kind, "test window not found"); close(); runKind(i + 1); return
                 }
-                runAddress(helper, window, 0) { helper.terminate(); runKind(i + 1) }
+                runAddress(helper, window, 0) { close(); runKind(i + 1) }
             }
         }
 
@@ -168,9 +222,19 @@ public final class QCRunner {
                 next(); return
             }
             let size = window.frame.map { (width: $0.width, height: $0.height) } ?? QCHost.size
+            var minSize = (width: 0.0, height: 0.0)
+            if kind == .minSize {
+                guard let m = helper.minSize() else {
+                    results.append(QCResult(kind: kind, address: text, target: blank, actual: nil, passed: false,
+                                            note: "minimum size not reported"))
+                    next(); return
+                }
+                minSize = m
+            }
+            let hitsBefore = helper.hits()
             let target: Rect, expected: Rect
             switch place(address, window) {
-            case .placed(let t): target = t; expected = QCCheck.expected(kind, target: t, size: size)
+            case .placed(let t): target = t; expected = QCCheck.expected(kind, target: t, size: size, minSize: minSize)
             case .movedOnly(let f): target = f; expected = f
             case let other:
                 results.append(QCResult(kind: kind, address: text, target: blank, actual: window.frame, passed: false,
@@ -178,7 +242,11 @@ public final class QCRunner {
                 next(); return
             }
             schedule(QCCheck.settle) {
-                results.append(QCCheck.judge(kind, address: text, target: target, expected: expected, actual: window.frame))
+                var r = QCCheck.judge(kind, address: text, target: target, expected: expected, actual: window.frame)
+                if QCCheck.emulated.contains(kind), helper.hits() == hitsBefore {  // the imitation never ran: no verdict
+                    r.passed = false; r.note = QCCheck.notExercised
+                }
+                results.append(r)
                 next()
             }
         }

@@ -32,8 +32,16 @@ public struct QCResult: Equatable, Sendable {
 public enum QCCheck {
     /// On the current monitor (`0`): a quarter, the opposite quarter, a half, the diagonal merge to the whole screen.
     public static let addresses = ["0.3.1", "0.3.w", "0.2.2", "0.3.1w"]
-    /// The `min` window's minimum size (bigger than a quarter of a laptop screen).
-    public static let minSize = (width: 900.0, height: 700.0)
+    /// The `min` window's minimum size, as a share of its screen's visible frame: bigger than a quarter or a half on
+    /// any monitor (a fixed size would be smaller than a quarter of a large monitor: nothing to test there).
+    public static let minRatio = 0.6
+    public static func minSize(visibleWidth: Double, visibleHeight: Double) -> (width: Double, height: Double) {
+        ((visibleWidth * minRatio).rounded(), (visibleHeight * minRatio).rounded())
+    }
+    /// The kinds that imitate an app by overriding AppKit's frame methods: a placement that never went through the
+    /// override proves nothing (`notExercised`).
+    public static let emulated: Set<QCKind> = [.minSize, .cells, .async]
+    public static let notExercised = "not exercised (AX bypassed the override)"
     /// The `cells` window's cell (like a terminal's character cell).
     public static let cell = (width: 9.0, height: 18.0)
     /// The `async` window applies a frame this long after it is asked.
@@ -53,8 +61,9 @@ public enum QCCheck {
         return out.isEmpty ? nil : out
     }
 
-    /// The frame the window should end with for `target`: fixed keeps its size, min stops at the minimum.
-    public static func expected(_ kind: QCKind, target: Rect, size: (width: Double, height: Double)) -> Rect {
+    /// The frame the window should end with for `target`: fixed keeps its size, min stops at `minSize` (the helper's).
+    public static func expected(_ kind: QCKind, target: Rect, size: (width: Double, height: Double),
+                                minSize: (width: Double, height: Double) = (0, 0)) -> Rect {
         switch kind {
         case .fixed: return Rect(x: target.x, y: target.y, width: size.width, height: size.height)
         case .minSize: return Rect(x: target.x, y: target.y, width: max(target.width, minSize.width),

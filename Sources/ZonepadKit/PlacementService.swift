@@ -44,6 +44,10 @@ public final class PlacementService {
     public var appName: (Int32) -> String = PlacementTrace.runningAppName
     /// §25.5 step 5 (ZP-94): the running tools that move windows too (K3), named in a ZE306 line; [] = none known.
     public var foreignWindowTools: () -> [String] = { [] }
+    /// §25.5 ZE306 (review M7): a frame change while a mouse button is down is the user's drag, not another tool's.
+    public var mouseButtonDown: () -> Bool = WindowModeService.systemMouseButtonDown
+    /// The frames zonepad asked of each window lately (newest last, a few kept): one that comes back late is an echo.
+    private var requested: [Int32: [Rect]] = [:]
     private var traceSerial = 0
     /// Traced placements from their start until their landing ends (or until they give up), by serial.
     private var tracedInFlight: [Int: WindowPort] = [:]
@@ -185,6 +189,7 @@ public final class PlacementService {
                               traceID: traceID, mover: activeMover)
         if takeCarried(window) { landing.bypass = true }  // §16.23: a swap stopped this window's landing first
         landing.lockedFrom = modes.lockFrame(of: window, near: current)  // §23.3: its lock moves with it
+        landing.from = current
         // An earlier landing of this window stops now, before the mover starts: a `live` move writes in-between
         // frames that its verify reads would take for drift and pull back to its old target. Its enhanced-UI
         // bypass passes to this placement, so enhanced UI never comes back on in between.
@@ -416,6 +421,8 @@ public final class PlacementService {
         /// fight was logged (once per landing).
         var wasReached = false
         var fightLogged = false
+        /// Where the window was when this placement started (its animation runs from here to `final`).
+        var from: Rect?
         var bypass = false
         var active = true
         init(window: WindowPort, final: Rect, resizable: Bool, order: FrameOrder, traceID: Int?, mover: WindowMover) {
@@ -436,6 +443,8 @@ public final class PlacementService {
 
     private func apply(_ l: Landing) {
         let pid = l.window.pid
+        requested[pid, default: []].append(l.final)
+        if requested[pid]!.count > 8 { requested[pid]!.removeFirst() }
         if let id = l.traceID {
             let event = l.corrections == 0 ? (l.resizable ? "setFrame" : "setOrigin") : "correct"
             trace.record(pid: pid, placement: id, event: event, frame: l.final,
@@ -476,7 +485,7 @@ public final class PlacementService {
         }
         guard let frame, let reached else { end(l, event: "gone", frame: nil, updatePin: false); return }
         // no beep on giving up: the window stays where it is
-        if !reached, l.wasReached, !l.mover.isMoving { logFight(l, frame: frame) }
+        if !reached, l.wasReached, !l.mover.isMoving, !mouseButtonDown(), !isOwnEcho(frame, of: l) { logFight(l, frame: frame) }
         if reached {
             l.wasReached = true
             l.lastOffRead = nil
@@ -534,6 +543,24 @@ public final class PlacementService {
                   logFields(l.window.pid, placement: l.traceID)
                       + [("target", AppLog.frame(l.final)), ("actual", AppLog.frame(frame)),
                          ("retries", String(l.corrections)), ("reason", reason ?? "-")])
+    }
+
+    /// Review M7: a frame zonepad itself asked for lately (an earlier request applied late), or one on the way from
+    /// where the placement started to its target (a late animation step: every edge the same share of the way), is
+    /// zonepad's own — no ZE306.
+    func isOwnEcho(_ f: Rect, of l: Landing) -> Bool {
+        if (requested[l.window.pid] ?? []).contains(where: { Self.reached(f, $0, resizable: l.resizable) }) { return true }
+        guard let from = l.from else { return false }
+        // an animation step: every edge the same share of the way from `from` to `final`
+        let t = Self.verifyTolerance
+        var shares: [Double] = []
+        for (v, a, b) in [(f.x, from.x, l.final.x), (f.y, from.y, l.final.y), (f.width, from.width, l.final.width),
+                          (f.height, from.height, l.final.height)] {
+            if abs(b - a) <= t { if abs(v - a) > t { return false }; continue }
+            shares.append((v - a) / (b - a))
+        }
+        guard let lo = shares.min(), let hi = shares.max() else { return false }
+        return lo >= -0.02 && hi <= 1.02 && hi - lo <= 0.05
     }
 
     /// §25.5 step 5: the window was in place, then moved off by another process — WARN ZE306 once per landing with

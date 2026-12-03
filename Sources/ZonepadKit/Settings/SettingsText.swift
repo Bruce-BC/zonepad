@@ -78,6 +78,8 @@ enum SettingsText {
     // §25.5 ZP-94: the conflict check and the prefix test (Advanced)
     static var conflictsUnavailable: String { L10n.t("settings.conflicts.unavailable") }
     static var probeUnavailable: String { L10n.t("settings.probe.unavailable") }
+    static var probeTapOff: String { L10n.t("settings.probe.tapOff") }
+    static var conflictsChecking: String { L10n.t("settings.conflicts.checking") }
 
     /// A summary, then `<risk> · <source> <chord> — <advice>` per finding, in `language` (nil = the one in effect).
     static func conflictLines(_ findings: [ConflictFinding], in language: Language? = nil) -> [String] {

@@ -113,6 +113,53 @@ final class ConflictScannerTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.subpathsOfDirectory(atPath: home.path).sorted(), listing)
     }
 
+    /// Review M3: the window mode says where it comes from; the CLI reads the app's saved mode without touching it.
+    func testWindowModeSource() throws {
+        var s = ConflictScanner(home: home)
+        XCTAssertTrue(s.scan(.defaults).text.hasSuffix("window mode: normal (config)"))
+        s.windowMode = { .magnet }
+        XCTAssertTrue(s.scan(.defaults).text.hasSuffix("window mode: magnet (saved)"))
+        let url = home.appendingPathComponent("modes.json")
+        XCTAssertNil(WindowModeStore.peek(url: url))
+        try Data(#"{"version":2,"mode":"locked"}"#.utf8).write(to: url)
+        XCTAssertEqual(WindowModeStore.peek(url: url), .locked)
+        try Data("not json".utf8).write(to: url)
+        XCTAssertNil(WindowModeStore.peek(url: url))
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "not json", "no .corrupt move, no rewrite")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path + ".corrupt"))
+    }
+
+    /// Review M8 · M9: the app's checks run off main, keep the latest result for doctor, reuse the app list when asked,
+    /// and log only a result that changed.
+    func testMonitorCachesAndLogsOnlyChanges() {
+        var logged: [String] = []
+        let m = ConflictMonitor(log: { logged.append($0.summary) })
+        var queued: [() -> Void] = []
+        m.run = { queued.append($0) }
+        m.deliver = { $0() }
+        m.now = { Date(timeIntervalSince1970: 0) }
+        var listed = 0
+        var s = ConflictScanner(home: home)
+        s.installedBundleIDs = { listed += 1; return ["id.arunt.magnet"] }
+        XCTAssertEqual(m.doctorLine, "other tools: not checked yet — list: zonepad doctor --conflicts")
+        var answered: [[ConflictFinding]] = []
+        m.check(s, configuration: .defaults) { answered.append($0) }
+        XCTAssertTrue(answered.isEmpty, "nothing runs on the caller's thread")
+        queued.removeFirst()()
+        XCTAssertEqual(answered.count, 1)
+        XCTAssertEqual(logged, ["conflicts: 1 (high 0, medium 0, info 1)"])
+        XCTAssertTrue(m.doctorLine.hasPrefix("other tools: conflicts: 1 (high 0, medium 0, info 1) · checked "), m.doctorLine)
+        m.check(s, configuration: .defaults, rescanInstalled: false)  // doctor: the cached app list
+        queued.removeFirst()()
+        XCTAssertEqual(listed, 1)
+        XCTAssertEqual(logged.count, 1, "the same result is not logged again")
+        s.running = { [ConflictScanner.RunningProcess(bundleID: "com.knollsoft.Rectangle", name: nil)] }
+        m.check(s, configuration: .defaults)
+        queued.removeFirst()()
+        XCTAssertEqual(listed, 2)
+        XCTAssertEqual(logged.last, "conflicts: 2 (high 0, medium 1, info 1)")
+    }
+
     /// The settings window's lines: a summary in the language in effect, then one line per finding.
     func testSettingsLines() {
         let f = [ConflictFinding(source: "AltTab", kind: .k1, risk: .high, chord: c("alt+tab"), binding: "prefix",

@@ -87,16 +87,25 @@ final class PrefixProbeTests: XCTestCase {
         L10n.language = .en
         var env = SettingsEnvironment()
         var pending: ((PrefixProbe.Result) -> Void)?
-        env.testPrefix = { pending = $0 }
+        var ready = true
+        env.testPrefix = { pending = $0; return ready }
         let m = model(env)
         m.press(.testPrefix)
         XCTAssertEqual(m.buttonNotes[.testPrefix], ["Press alt+tab now (5 s)…"])
         pending?(.received(try! KeyChord.parse("alt+tab")))
         XCTAssertEqual(m.buttonNotes[.testPrefix], ["Received alt+tab — the prefix reaches zonepad."])
         m.press(.testPrefix); pending?(.received(try! KeyChord.parse("cmd+tab")))
-        XCTAssertEqual(m.buttonNotes[.testPrefix], ["Received cmd+tab instead of alt+tab — a remapper may rewrite keys (K2)."])
+        // review M6: what was received, and what it may mean — never a cause stated as fact
+        XCTAssertEqual(m.buttonNotes[.testPrefix], ["Received cmd+tab, not alt+tab. If you pressed alt+tab, a key remapper may be "
+                                                    + "changing it (K2); if not, try again."])
         m.press(.testPrefix); pending?(.nothing)
-        XCTAssertEqual(m.buttonNotes[.testPrefix], ["Nothing reached zonepad in 5 s — another app may take alt+tab first (K1 · K4)."])
+        XCTAssertEqual(m.buttonNotes[.testPrefix], ["Nothing reached zonepad in 5 s. If you pressed alt+tab, another app may be "
+                                                    + "taking it first (K1 · K4); if not, try again."])
+        // no Accessibility permission or the tap stopped: no verdict at all
+        ready = false
+        m.press(.testPrefix)
+        XCTAssertEqual(m.buttonNotes[.testPrefix], ["The key test needs Accessibility permission and zonepad's key tap running — "
+                                                    + "see zonepad doctor."])
     }
 
     func testButtonsWithoutTheAppSayItIsUnavailable() {
@@ -111,9 +120,12 @@ final class PrefixProbeTests: XCTestCase {
     func testConflictButtonListsTheFindings() {
         L10n.language = .en
         var env = SettingsEnvironment()
-        env.checkConflicts = { [ConflictFinding(source: "Rectangle", kind: .k3, risk: .medium, advice: .oneWindowTool)] }
+        var answer: (([ConflictFinding]) -> Void)?
+        env.checkConflicts = { answer = $0 }  // off main in the app: the window says so meanwhile (review M8)
         let m = model(env)
         m.press(.checkConflicts)
+        XCTAssertEqual(m.buttonNotes[.checkConflicts], ["Checking…"])
+        answer?([ConflictFinding(source: "Rectangle", kind: .k3, risk: .medium, advice: .oneWindowTool)])
         XCTAssertEqual(m.buttonNotes[.checkConflicts]?.count, 2)
         XCTAssertEqual(m.buttonNotes[.checkConflicts]?.first, "1 found — high 0 · medium 1 · info 0")
     }

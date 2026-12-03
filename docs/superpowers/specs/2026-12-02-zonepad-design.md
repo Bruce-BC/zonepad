@@ -2367,6 +2367,10 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 - 결과 형식: 앱 · 종류 (K1–K6) · 위험도 (높음 · 중간 · 정보) · 겹치는 키 또는 동작 · 해결법 (예: 「zonepad prefix 를 설정 창 Keys 에서 바꾸기」 · 「AeroSpace 의 alt+tab 해제」 · 「Rectangle 의 같은 단축키 끄기」)
 - 위험도 기준: 기본 설정 그대로 zonepad 핵심 동작을 막음 = 높음 · 특정 설정에서만 = 중간 · 설치만 = 정보
+  - 설정 파일의 겹치는 chord (Task 12 · fix round 1): 그 파일을 읽는 도구가 실행 중 = 높음 · 설치만 = 중간 · 둘 다 아님 (남은 파일) = 정보 · 한 mode 안에서만 쓰는 키 (skhd `mode < …` · AeroSpace `[mode.<main 아님>.binding]`) = 한 단계 낮춤 (높음 → 중간 · 그 밖 정보)
+  - 단축키를 읽지 않는 도구 (Raycast · BetterTouchTool · Keyboard Maestro · Alfred) 가 실행 중 = 중간 (「자체 단축키 확인」) · 기본 chord 를 아는 도구 (AltTab · AeroSpace · Alfred) 는 그 설정 파일이 없거나 못 읽었을 때만 기본 chord 로 대조
+  - 해결법 추가: 남은 설정 파일 (`notRunning`) · 자체 단축키 확인 (`checkHotkeys`) · mode 안에서만 (`modalOnly`)
+- 자동 검사와 Q5 (§25.1) 의 관계 (Task 12 fix round 1 기록): 지금 자동 검사 = 앱 시작 · 설정 변경 때 main 밖에서 실행 → `zonepad.log` 의 `event=conflict-check` 줄 (결과가 바뀔 때만) · `zonepad doctor` 의 `other tools:` 줄 (마지막 결과 + 검사 시각) · 사용자에게 보이는 경고 (menu 줄 · 알림) 는 아직 없음 → Q5 「높음 충돌 전부에 자동 경고」 미충족 · 경고 형태 (menu 읽기 전용 줄 · 알림 · 설정 창 표시) 는 사용자 결정 대기 (확인 창 · 사용자 조작 요구는 안 씀)
 - 개인정보: 검사는 기기 안에서만 · 결과는 doctor · 설정 창 · 보고서 zip (§21.4) 에만 · 다른 앱 설정 파일 내용은 저장하지 않고 겹치는 키만 기록
 - QC 에서: 위 표의 앱을 VM · 실기에 하나씩 설치 (기본 설정) → zonepad 검사가 경고를 내는지 · 해결법대로 바꾸면 zonepad 가 동작하는지 · 결과를 `docs/qc/<version>/conflicts.md` 와 사이트 FAQ · MANUAL 「다른 도구와 함께 쓰기」 에 반영
 

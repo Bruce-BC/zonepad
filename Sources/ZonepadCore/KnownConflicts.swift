@@ -43,6 +43,8 @@ public enum ConflictAdvice: String, CaseIterable, Codable, Sendable {
     case notRunning
     /// a running tool with hotkeys of its own zonepad cannot read
     case checkHotkeys
+    /// a config file binds the chord only inside one of its modes
+    case modalOnly
 
     /// The advice in the language in effect (`in: .en` for doctor); `source` = the tool's or file's name.
     public func text(_ source: String, in language: Language? = nil) -> String {
@@ -57,6 +59,7 @@ public enum ConflictAdvice: String, CaseIterable, Codable, Sendable {
         case .installedOnly: return L10n.t("conflict.advice.installedOnly", in: language)
         case .notRunning: return L10n.t("conflict.advice.notRunning", source, in: language)
         case .checkHotkeys: return L10n.t("conflict.advice.checkHotkeys", source, in: language)
+        case .modalOnly: return L10n.t("conflict.advice.modalOnly", source, in: language)
         }
     }
 }
@@ -148,7 +151,7 @@ public enum ForeignConfigFile: String, CaseIterable, Sendable {
     /// Where it lives, relative to the home folder; the first that exists is read.
     public var homePaths: [String] {
         switch self {
-        case .skhd: return [".skhdrc", ".config/skhd/skhdrc"]
+        case .skhd: return [".config/skhd/skhdrc", ".skhdrc"]  // skhd's own order (review M5)
         case .aerospace: return [".aerospace.toml", ".config/aerospace/aerospace.toml"]
         case .karabiner: return [".config/karabiner/karabiner.json"]
         case .hammerspoon: return [".hammerspoon/init.lua"]

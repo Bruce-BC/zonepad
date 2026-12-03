@@ -17,12 +17,13 @@
 - 실행: `zonepad debug qc-windows` (전체) 또는 `--kinds free,fixed,min,cells,async`
 - 결과 줄 그대로 붙임 (`pass|FAIL <kind> <address> target … actual … <note>` · 끝 줄 `qc-windows: N/M passed`)
 - 이 결과는 실제 앱 행렬을 대신하지 않음
+- `FAIL … not exercised` = 시험 창의 흉내 동작을 그 배치가 거치지 않음 (판정 없음) — 그대로 적고 원인 조사 대상
 
 | kind | 흉내 내는 앱 | 0.3.1 | 0.3.w | 0.2.2 | 0.3.1w | 비고 |
 |---|---|---|---|---|---|---|
 | free | AppKit 기본 | | | | | |
 | fixed | 계산기 · 시스템 설정 | | | | | |
-| min | Office (최소 900×700) | | | | | |
+| min | Office (최소 = 화면 0.6 배) | | | | | |
 | cells | 터미널 (칸 9×18) | | | | | |
 | async | Electron (0.3 초 뒤 적용) | | | | | |
 

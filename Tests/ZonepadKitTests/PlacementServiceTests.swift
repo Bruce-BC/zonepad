@@ -337,6 +337,7 @@ final class PlacementServiceTests: XCTestCase {
         r.service.log = log
         r.service.appName = { _ in "Notes" }
         r.service.foreignWindowTools = { ["Rectangle", "yabai"] }
+        r.service.mouseButtonDown = { false }
         let w = win(100, 100)
         _ = r.service.place(.parse("2.3.1")!, window: w)
         let target = w.frame!
@@ -359,6 +360,51 @@ final class PlacementServiceTests: XCTestCase {
         r.sched.runAll()
         let after = (try? String(contentsOf: log.url, encoding: .utf8)) ?? ""
         XCTAssertEqual(after.components(separatedBy: " WARN ZE306 ").count - 1, 1, after)
+    }
+
+    /// Review M7: not another tool — the user dragging (a mouse button down), a frame zonepad asked for earlier coming
+    /// back late, a late animation step on the way to the target. None logs ZE306; the corrections run as before.
+    func testOwnEchoesAndMouseDragsAreNoFight() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-ze306b-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = AppLog(directory: dir, build: "b")
+        let r = Rig()
+        r.service.log = log
+        var mouse = false
+        r.service.mouseButtonDown = { mouse }
+        func fights() -> Int {
+            ((try? String(contentsOf: log.url, encoding: .utf8)) ?? "").components(separatedBy: " WARN ZE306 ").count - 1
+        }
+        // a drag: off while the button is down
+        let w = win(100, 100)
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        let first = w.frame!
+        r.sched.schedule(0.3) { mouse = true; w.frame = Rect(x: first.x + 50, y: first.y, width: first.width, height: first.height) }
+        r.sched.runAll()
+        XCTAssertEqual(fights(), 0)
+        mouse = false
+        // an earlier request applied late: placed at 2.3.1, re-placed at 2.3.2, then 2.3.1's frame comes back
+        _ = r.service.place(.parse("2.3.2")!, window: w)
+        let second = w.frame!
+        r.sched.schedule(0.3) { w.frame = first }
+        r.sched.runAll()
+        XCTAssertEqual(fights(), 0)
+        XCTAssertEqual(w.frame, second, "corrected as before")
+        // a late animation step: halfway from where it started to the target, every edge alike
+        let v = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 300)
+        _ = r.service.place(.parse("2.3.1")!, window: v)
+        let t = v.frame!
+        r.sched.schedule(0.3) {
+            v.frame = Rect(x: (100 + t.x) / 2, y: (100 + t.y) / 2, width: (400 + t.width) / 2, height: (300 + t.height) / 2)
+        }
+        r.sched.runAll()
+        XCTAssertEqual(fights(), 0)
+        // the same move with one edge off the line is another tool's
+        let u = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 301)
+        _ = r.service.place(.parse("2.3.1")!, window: u)
+        r.sched.schedule(0.3) { u.frame = Rect(x: (100 + t.x) / 2, y: t.y, width: t.width, height: t.height) }
+        r.sched.runAll()
+        XCTAssertEqual(fights(), 1)
     }
 
 }

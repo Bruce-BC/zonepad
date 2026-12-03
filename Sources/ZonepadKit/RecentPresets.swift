@@ -23,6 +23,23 @@ public final class RecentPresets: @unchecked Sendable {
         return byDisplay[id]
     }
 
+    /// Everything recorded, to put back later (`restore`): a debug run (`zonepad debug qc-windows`, §25.4) places
+    /// test windows without changing the user's recent split (`tab`) or a magnet monitor's base split (§23.2).
+    public struct State: Equatable, Sendable {
+        fileprivate var byDisplay: [String: PresetKey]
+        fileprivate var last: PresetKey?
+    }
+
+    public func state() -> State {
+        lock.lock(); defer { lock.unlock() }
+        return State(byDisplay: byDisplay, last: last)
+    }
+
+    public func restore(_ state: State) {
+        lock.lock(); defer { lock.unlock() }
+        byDisplay = state.byDisplay; last = state.last
+    }
+
     /// Records keyed by 1-based index in `orderedDisplayIDs` (displays not listed drop out), plus the latest
     /// preset on any display.
     public func snapshot(orderedDisplayIDs: [String]) -> (byIndex: [Int: PresetKey], last: PresetKey?) {

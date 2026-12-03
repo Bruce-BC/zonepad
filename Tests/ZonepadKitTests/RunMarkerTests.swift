@@ -15,13 +15,31 @@ final class RunMarkerTests: XCTestCase {
                   diagnostics: root.appendingPathComponent("DiagnosticReports"))
     }
 
-    func ips(_ name: String, modified: Date) throws -> URL {
+    func ips(_ name: String, modified: Date, body: String = "{}") throws -> URL {
         let dir = root.appendingPathComponent("DiagnosticReports")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let u = dir.appendingPathComponent(name)
-        try Data("{}".utf8).write(to: u)
+        try Data(body.utf8).write(to: u)
         try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: u.path)
         return u
+    }
+
+    /// Review M9: a crash report of another zonepad process (a `debug qc-windows` helper, a CLI call) is not the
+    /// marked run's crash; one with the run's pid, or none readable, is.
+    func testCrashReportsOfOtherZonepadProcessesAreNotTheRuns() throws {
+        let started = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = marker().begin(build: "aaa", now: started, pid: 4242)
+        let header = "{\"app_name\":\"zonepad\",\"bug_type\":\"309\"}\n"
+        let helper = try ips("zonepad-2027-01-15-101010.ips", modified: started.addingTimeInterval(60),
+                             body: header + "{\n  \"pid\" : 5151,\n  \"procPath\" : \"/Applications/Zonepad.app/Contents/MacOS/zonepad\"\n}")
+        let app = try ips("zonepad-2027-01-15-101011.ips", modified: started.addingTimeInterval(61),
+                          body: header + "{\n  \"pid\" : 4242\n}")
+        let unknown = try ips("zonepad-2027-01-15-101012.ips", modified: started.addingTimeInterval(62))
+        guard case .abnormal(_, _, let reports) = marker().peek() else { return XCTFail() }
+        XCTAssertEqual(Set(reports), [app, unknown])
+        XCTAssertFalse(reports.contains(helper))
+        XCTAssertEqual(RunMarker.processID(inReport: helper), 5151)
+        XCTAssertTrue(marker().crashReports(since: started).contains(helper), "the bug-report zip still gets every report")
     }
 
     func testCleanEndReportsClean() {
