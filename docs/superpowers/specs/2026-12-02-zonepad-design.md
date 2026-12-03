@@ -1906,6 +1906,15 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 동의 안 한 사용자: 지금처럼 ZE901 안내 (비모달, Task 9 수정) 에서 「보고서 만들기」 로 직접 보냄
 - 문서: privacy (사이트 · `docs/legal/privacy.md`) 에 보내는 항목 · 보관 기간 (issue 해결 뒤 90일 삭제) · 끄는 법 — lane O 담당
 
+**2a. 알림 때 동의 (2026-12-03 사용자 지시 2회째 — 「비정상 종료 알림시 자동으로 git으로 보고 + 동의」)**
+
+- ZE901 알림 (비모달 · Task 9 수정 `5f4b402`) 이 동의 상태에 따라 문구를 바꿈
+  - 동의함 (`auto_send = true`): 이미 보낸 뒤 알림 — *Crash report sent automatically (#<issue 번호>). Turn off in Settings.* · 버튼 `OK` (return) · `Settings…`
+  - 거절함 (`false` 를 명시로 저장): 지금처럼 `보고서 만들기` (return) · `닫기` (esc) — 다시 묻지 않음
+  - 아직 답 없음 (dmg 끌어 놓기 설치 · 첫 실행 질문 건너뜀): 그 자리에서 동의를 물음 — `Always send` (return · 이번 것 보내고 `true` 저장) · `Send this once` (이번만) · `Don't send` (esc · `false` 저장)
+- 알림이 떠 있는 동안 전송은 기다리지 않음 — 「아직 답 없음」 은 답을 받은 뒤 보냄 · 답 없이 닫히면 보내지 않음
+- 저장 값은 3가지 상태: 키 없음 (답 없음) · `true` · `false`
+
 **3. 시험**
 
 - 동의 안 함 → 네트워크 호출 0 (fake 전송기 호출 수) · 동의 → 비정상 종료 1회에 1건 · 정상 종료 → 0건
@@ -2302,8 +2311,66 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 링크 상수: `ZonepadSupportConfig.donationURL` (빈 값 = 메뉴 항목 숨김) — 사용자가 서비스 가입 · 주소를 정한 뒤 채움
 - 남은 사용자 일: GitHub Sponsors 개인 프로필 신청 (지원 지역 · 은행 · 세금 양식) · Ko-fi 계정 · 두 주소를 헤드에 전달 → `donationURL` = Sponsors 주소 · README · 사이트 = 둘 다
 
+### 26.6 후원 interface — 홈페이지 · GitHub · 앱 (2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「도네이션을 홈페이지/git/앱에서 쉽게 할 수 있게 인터페이스 구축」
+- 상태: 정책 기록 · 앱 메뉴 「후원…」 만 설치본에 있음 (`aa88f13`, 주소가 없어 숨김) · 나머지 구현 전
+- 링크 정본 1곳: 저장소 `support.json` (`{"github_sponsors": "", "ko_fi": ""}`) — 앱 build · 사이트 · README · `FUNDING.yml` 이 이 파일에서 만들어짐 (주소가 바뀌면 한 곳만 고침) · 빈 값 = 그 버튼 숨김
+
+| 위치 | interface | 담당 |
+|---|---|---|
+| 앱 메뉴 | 「Sponsor…」 (GitHub Sponsors) · 「Buy me a coffee…」 (Ko-fi) 두 항목 · 메뉴 맨 아래 Quit 위 | 개발 (Task 6d) |
+| 앱 설정 창 Support 탭 (§24.1) | 두 버튼 + 한 줄 *Free. If it saves you a reach for the mouse, you can buy me a coffee.* · 키보드 tab · return | 개발 (Task 11 와 함께) |
+| 앱 About 창 | 판 · build + 두 링크 | 개발 (Task 6d) |
+| CLI | `zonepad support` = Sponsors 열기 · `zonepad support ko-fi` | 개발 (Task 6d) |
+| GitHub | 공개 저장소 (§21.6 issue 저장소 · 사이트 저장소) 에 `.github/FUNDING.yml` (`github:` · `ko_fi:`) → 저장소 page 의 「Sponsor」 버튼 · README 위 badge 2개 | 개발 · 공개 저장소 생성 뒤 |
+| 홈페이지 | 머리글 「Sponsor」 버튼 · 다운로드 아래 한 줄 · 바닥글 두 링크 — 구매 버튼 자리 대체 (§19 판매 중지) | 사이트 lane |
+
+- 지키는 것: 앱 안 후원 팝업 없음 (ZP-68 그대로 — 무작위 알림은 star 요청 §27 만, 후원 링크를 그 알림에 넣지 않음) · 후원이 기능에 영향 없음
+- 사용자 일: GitHub Sponsors 프로필 · Ko-fi 계정 주소 전달 · 공개 저장소 생성 결정 (§21.6)
+
 ### 26.5 사용권 · 문구
 
 - 판매가 없어 §18.9 (판매 뒤 업데이트 중단 위험) 는 대상 없음 · 무료 배포 문구: *Free. If it saves you a reach for the mouse, you can buy me a coffee.* [초안 — 사이트 lane 확정]
 - 후원은 대가 없는 선물 — 기능 · 지원 · 업데이트 약속 없음 (사이트 · README 에 한 줄)
 - 상태: 정책 기록 2026-12-03 · 구현 plan Task 6c · 서비스 결정 완료 · 주소 대기
+
+## 27. GitHub star 요청 알림 (ZP-79, 2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「사용하다가 메세지 알림 띄워(사용하다 랜덤하게) git에 star 남겨달라고 하기. 근데 남겼는지 안남겼는지 파악을 못하니 적절한 빈도수로 요청할 수 있도록 정책 작성」
+- 상태: 정책 기록 · 구현 전 (설치본에 없음) · plan Task 11c
+- 전제: 소스 저장소는 비공개라 star 를 받을 수 없음 → star 대상 = 공개 저장소 (§21.6 issue 저장소 또는 사이트 저장소) [결정 필요 — 공개 저장소가 생길 때까지 기능 꺼짐]
+- star 여부 확인 안 함: GitHub 계정을 묻거나 API 를 부르지 않음 (네트워크 0) — 대신 사용자의 답과 횟수 상한으로 멈춤
+
+**1. 띄우는 조건 — 전부 충족**
+
+| 조건 | 값 [제안] |
+|---|---|
+| 처음 요청 | 첫 실행 뒤 7일 넘음 **그리고** 배치 성공 50회 넘음 (써 본 사람에게만) |
+| 무작위 | 조건을 넘긴 뒤 배치 성공마다 1/20 확률 — 「사용하다 무작위」 |
+| 시점 | 배치가 끝나고 animation · 검증이 끝난 뒤 3초 — key session · overlay · 편집기 · 창 선택 화면이 열려 있으면 다음 기회로 |
+| 하루 상한 | 하루 1회 · 같은 실행 중 1회 |
+| 다시 묻는 간격 | 「Later」 또는 무응답 닫힘 → 30일 그리고 배치 성공 100회 더 |
+| 평생 상한 | 3회 — 세 번째 뒤로는 묻지 않음 |
+| 영구 중지 | 「Star on GitHub」 를 누름 (남긴 것으로 봄) · 「Don't ask again」 · 설정 끔 |
+
+- 저장: `~/Library/Application Support/Zonepad/nudge.json` (첫 실행 시각 · 배치 성공 수 · 요청 횟수 · 마지막 요청 시각 · 중지 여부) — 0600 · Keychain 안 씀 (§18.11 ZP-65 와 같은 이유)
+- 시계를 되돌려도 간격이 줄지 않음 (§18.8 과 같은 `max(now, lastSeen)` 규칙)
+
+**2. 알림 모양**
+
+- 비모달 · 앱 활성화 안 함 (ZE901 알림과 같은 non-activating panel) · focus 를 빼앗지 않음 · 화면 오른쪽 위 작게 · 20초 뒤 저절로 닫힘 (= Later)
+- 문구 [초안 · 영어 기본 / 한국어 §24.5]: *Enjoying zonepad? A GitHub star helps other keyboard people find it.* · 버튼 `Star on GitHub` (return) · `Later` (esc) · `Don't ask again`
+- 버튼 키: 알림을 고르려면 마우스가 필요 없게 — 알림이 떠 있는 동안 prefix 없이 `return` · `esc` 를 가로채지 않음 (다른 앱 입력 방해 금지) → 키보드로 답하려면 prefix 세션 안 「알림 답」 키 [제안: 모니터 번호 화면에서 `n`] · 무시하면 20초 뒤 Later
+- 후원 링크를 같이 넣지 않음 (§26 ZP-68)
+
+**3. 켜고 끄기**
+
+- 설정 `[nudge] star_requests = true` (기본 켜짐 · 공개 저장소 주소가 없으면 효과 없음) · 설정 창 Support 탭 · CLI `zonepad nudge status|off|reset` (`reset` = 개발 · 시험용)
+
+**4. 시험**
+
+- Core (순수 규칙): 7일 · 50회 전 0회 · 확률 주입 (seed) 으로 첫 요청 시점 · 하루 1회 · 30일 + 100회 간격 · 평생 3회 · Star 누름 · Don't ask again 뒤 0회 · 시계 되돌림
+- Kit: session · overlay 열림 중 표시 안 함 · 네트워크 호출 0 · panel 이 앱을 활성화하지 않음 · 20초 자동 닫힘 = Later
+- 기대 빈도 계산 (보고용): 하루 배치 30회 사용자 기준 첫 요청은 조건 충족 뒤 평균 1일 안 · 평생 최대 3회 · 최소 간격 30일
+
