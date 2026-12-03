@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import ZonepadCore
 @testable import ZonepadKit
 
@@ -99,8 +99,47 @@ final class DemoPlate: PlatePort {
 
 private struct StillMotion: MotionSettings { var reduceMotion: Bool { false } }
 
+/// The picker's icons and previews (§17.3–17.4) for the demo windows: a plain lettered tile per window (no real app
+/// icon) and the window box itself as its preview — as if the screen recording permission were already granted.
+final class DemoPickerSource: WindowPickerSourcePort {
+    let titles: [Int32: (kind: Int, title: String)]
+    init(_ scene: DemoScene) {
+        titles = Dictionary(uniqueKeysWithValues: scene.windows.map { (Int32(100 + $0.id), ($0.id, $0.title)) })
+    }
+    func icon(pid: Int32) -> CGImage? {
+        guard let (kind, title) = titles[pid] else { return nil }
+        let side = 128
+        let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let r = CGRect(x: 8, y: 8, width: side - 16, height: side - 16)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: 26, cornerHeight: 26, transform: nil))
+        ctx.setFillColor(kind == DemoScene.terminal ? DemoRenderer.rgb(0x2f8f4e) : kind == DemoScene.browser
+                         ? DemoRenderer.rgb(0x3d7bf5) : DemoRenderer.rgb(0x8a5cf5))
+        ctx.fillPath()
+        DemoRenderer.text(String(title.prefix(1)), size: 64, weight: .bold, color: .white, centredIn: r, ctx: ctx)
+        return ctx.makeImage()
+    }
+    func titles(for windows: [PickerWindow]) -> [Int: String] { [:] }
+    func canCapturePreviews() -> Bool { true }
+    func capturePreviews(_ windows: [PickerWindow], budget: TimeInterval, completion: @escaping ([Int: CGImage]) -> Void) {
+        var out: [Int: CGImage] = [:]
+        for w in windows {
+            guard let (kind, title) = titles[w.pid] else { continue }
+            let width = Int(w.frame.width / 2), height = Int(w.frame.height / 2)
+            let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            DemoRenderer.drawWindow(title: title, kind: kind, frame: CGRect(x: 0, y: 0, width: width, height: height),
+                                    active: true, ctx: ctx)
+            out[w.id] = ctx.makeImage()
+        }
+        completion(out)
+    }
+}
+
 enum DemoRecorder {
-    static func run(_ scene: DemoScene, configuration c: ZonepadConfiguration = .defaults) -> DemoRun {
+    static func run(_ scene: DemoScene) -> DemoRun {
+        let c = scene.configuration
         final class Clock { var now: Millis = 0 }
         let clock = Clock()
         let ax = FakeAccessibility()
@@ -114,21 +153,27 @@ enum DemoRecorder {
                                        configuration: c)
         service.schedule = { delay, work in scheduler.schedule(delay, work) }
         service.now = { scheduler.now }
+        var windows: [Int: FakeWindow] = [:]
+        for w in scene.windows.reversed() {  // the window list is front to back, as the system lists it
+            let fake = FakeWindow(frame: w.frame, pid: Int32(100 + w.id))
+            windows[w.id] = fake
+            ax.windows.append((WindowSnapshot(id: w.id, pid: fake.pid, app: w.title, title: w.title, frame: w.frame), fake))
+        }
+        // placed (and so pinned) before the scene starts: no animation, the GIF opens on the result
+        for (id, address) in scene.placedBefore {
+            _ = service.place(ZoneAddress.parse(address)!, window: windows[id])
+            scheduler.runAll()
+        }
         let ghost = GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate)
         service.mover = AnimationCoordinator(mode: c.animationMode, motion: StillMotion(), immediate: ImmediateMover(),
                                              ghost: ghost, live: ghost)
-        var windows: [Int: FakeWindow] = [:]
-        for w in scene.windows {
-            let fake = FakeWindow(frame: w.frame, pid: Int32(100 + w.id))
-            windows[w.id] = fake
-            ax.add(id: w.id, app: w.title, fake)
-        }
         var focused = scene.focused
         ax.focused = windows[focused]
         let overlay = FakeOverlay()
         let session = SessionController(service: service, overlay: overlay, feedback: feedback, clock: { clock.now },
                                         configuration: c)
         session.plate = plate
+        session.pickerSource = DemoPickerSource(scene)
         session.motion = StillMotion()
 
         var timeline: [DemoSnapshot] = []

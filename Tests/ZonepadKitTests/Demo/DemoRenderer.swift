@@ -20,6 +20,11 @@ struct DemoKeyPress {
         case .escape: caps.append("esc")
         case .space: caps.append("space")
         case .returnKey: caps.append("↩")
+        case .grave: caps.append("`")
+        case .left: caps.append("←")
+        case .right: caps.append("→")
+        case .up: caps.append("↑")
+        case .down: caps.append("↓")
         default: caps.append(key.name.uppercased())  // printed as on the keycap (`l` would read as `I` or `1`)
         }
         return caps
@@ -125,7 +130,7 @@ enum DemoRenderer {
 
     // MARK: - desktop
 
-    static func drawDesktop(_ d: DisplayInfo, canvas: Canvas, ctx: CGContext, menuIcon: Bool) {
+    static func drawDesktop(_ d: DisplayInfo, canvas: Canvas, ctx: CGContext, menuIcon: Bool, mode: WindowMode = .normal) {
         let r = canvas.rect(d.frame)
         ctx.saveGState()
         ctx.clip(to: r)
@@ -135,13 +140,13 @@ enum DemoRenderer {
         let bar = canvas.rect(Rect(x: d.frame.x, y: d.frame.y, width: d.frame.width, height: d.visibleFrame.y - d.frame.y))
         ctx.setFillColor(rgb(0xffffff, 0.22))
         ctx.fill(bar)
-        if menuIcon, bar.height >= 12 { drawMenuIcon(in: bar, ctx: ctx) }
+        if menuIcon, bar.height >= 12 { drawMenuIcon(in: bar, mode: mode, ctx: ctx) }
         ctx.restoreGState()
     }
 
-    /// zonepad's own menu bar icon (normal mode), white, near the right end of the bar.
-    static func drawMenuIcon(in bar: CGRect, ctx: CGContext) {
-        guard let image = MenuBarIcon.for(status: AppStatus(trusted: true, secureInput: false, configError: nil), mode: .normal)
+    /// zonepad's own menu bar icon for `mode` (§23.5: normal, magnet badge, lock), white, near the right end of the bar.
+    static func drawMenuIcon(in bar: CGRect, mode: WindowMode = .normal, ctx: CGContext) {
+        guard let image = MenuBarIcon.for(status: AppStatus(trusted: true, secureInput: false, configError: nil), mode: mode)
             .image() else { return }
         let side = bar.height * 0.72
         let r = CGRect(x: bar.maxX - side * 3.2, y: bar.midY - side / 2, width: side, height: side)

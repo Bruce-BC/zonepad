@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: scripts/gen-demo.sh
-# spec §28.3 ZP-103: renders the README demo GIFs (docs/media/{place,merge,focus,settings}.gif + *-still.png) from
+# spec §28.3 ZP-103: renders the README demo GIFs (docs/media/<name>.gif + <name>-still.png, the names below) from
 # the real overlay and settings window — no screen recording, no permission, no user action — then checks each is
 # 800 px wide and at most 2 MB. Local only: CI never runs this (its plain `swift test` checks the scenes' keys
 # against the current key table instead and fails when the GIFs need making again). Needs a logged-in session
@@ -9,6 +9,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 LIMIT=2000000
+NAMES="place merge focus multi picker hints favorites wildcard swap esc split-editor monitor-order settings modes language"
 
 LOG="$(mktemp -t zonepad-gen-demo)"
 trap 'rm -f "$LOG"' EXIT
@@ -20,7 +21,8 @@ fi
 grep -E '^demo:' "$LOG" || true
 
 status=0
-for name in place merge focus settings; do
+# keep in step with DemoGIFTests.names (DemoScene.tour + SettingsDemo.scripts)
+for name in $NAMES; do
   gif="docs/media/$name.gif"
   still="docs/media/$name-still.png"
   if [ ! -f "$gif" ] || [ ! -f "$still" ]; then echo "FAIL: $gif or $still missing" >&2; status=1; continue; fi

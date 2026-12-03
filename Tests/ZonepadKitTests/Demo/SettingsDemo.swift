@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ZonepadCore
 @testable import ZonepadKit
 
@@ -12,17 +13,81 @@ enum SettingsDemo {
         case key(PhysicalKey, Modifiers)
     }
 
-    static let steps: [(at: Millis, step: Step)] = [
+    /// One settings-window GIF: the keys, the GIF's length and the one value it changes (`DemoGIFTests` checks it is
+    /// the only one).
+    struct Script {
+        let name: String
+        let steps: [(at: Millis, step: Step)]
+        let duration: Millis
+        let field: String
+        /// §24.5 ZP-89: the app switches `L10n.language` when the saved language changes (no restart) — the demo does
+        /// the same after each key, and puts the language back at the end.
+        var followsLanguage = false
+        /// One window for the whole script (as on screen), so the list scrolls to the focused field — a field below
+        /// the fold is only seen this way. Otherwise each picture is a fresh `SettingsWindowController.render`.
+        var keepsWindow = false
+    }
+
+    /// `SettingsWindowController.render` with the window kept between pictures: the root view's own scroll-to-focus
+    /// (`onChange(of: focusIndex)`) runs as it does on screen.
+    final class LiveWindow {
+        let host: NSHostingView<SettingsRootView>
+        let window: NSWindow
+        init(model: SettingsModel) {
+            let size = SettingsWindowController.size
+            host = NSHostingView(rootView: SettingsRootView(model: model))
+            host.frame = NSRect(origin: .zero, size: size)
+            window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .aqua)
+            window.contentView = host
+            window.orderBack(nil)
+        }
+        deinit { window.orderOut(nil) }
+        func picture() -> CGImage? {
+            for _ in 0..<3 {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            }
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            return rep.cgImage
+        }
+    }
+
+    /// §28.2 `settings.gif`.
+    static let settings = Script(name: "settings", steps: [
         (800, .open),
         (1_700, .key(.tab, [])),  // Numbers on the first prefix
         (2_400, .key(.tab, [])),  // Start at login
         (3_100, .key(.tab, [])),  // Wildcard
         (4_000, .key(.space, [])),  // Wildcard off
         (5_200, .key(.escape, [])),
-    ]
-    static let duration: Millis = 6_500
-    /// The value the scene changes (`DemoGIFTests` checks it is the only one).
-    static let field = "wildcard.enabled"
+    ], duration: 6_500, field: "wildcard.enabled")
+
+    /// §23 `modes.gif`: `⌘4` = the Window modes tab → `→` Magnet → `→` Locked; the menu bar icon follows (§23.5).
+    static let modes = Script(name: "modes", steps: [
+        (800, .open),
+        (1_800, .key(.digit4, .command)),
+        (2_900, .key(.right, [])),  // Magnet
+        (4_300, .key(.right, [])),  // Locked
+        (5_900, .key(.escape, [])),
+    ], duration: 7_000, field: "window_mode.default")
+
+    /// §24.5 ZP-89 `language.gif`: `⇧⇥` = the last field of General (Language) → `→` 한국어: the window speaks Korean.
+    static let language = Script(name: "language", steps: [
+        (800, .open),
+        (1_800, .key(.tab, .shift)),  // Language (the last field: shift+tab wraps)
+        (2_900, .key(.right, [])),  // 한국어
+        (5_000, .key(.escape, [])),
+    ], duration: 6_200, field: "general.language", followsLanguage: true, keepsWindow: true)
+
+    static let scripts = [settings, modes, language]
+
+    static var steps: [(at: Millis, step: Step)] { settings.steps }
+    static var duration: Millis { settings.duration }
+    /// The value `settings.gif` changes.
+    static var field: String { settings.field }
 
     /// A small desktop: the window and the menu fill most of it.
     static let display = DisplayInfo(id: "S", frame: Rect(x: 0, y: 0, width: 900, height: 770),
@@ -36,6 +101,10 @@ enum SettingsDemo {
         let menuOpen: Bool
         /// nil = the window is closed.
         let picture: CGImage?
+        /// The window mode saved at this point — the menu bar icon shows it (§23.5).
+        var mode: WindowMode = .normal
+        /// The window's title in the language of that moment.
+        var title = SettingsText.windowTitle
     }
 
     struct Run {
@@ -46,7 +115,9 @@ enum SettingsDemo {
         let presses: [DemoKeyPress]
     }
 
-    static func run(render: Bool) throws -> Run {
+    static func run(_ script: Script = settings, render: Bool) throws -> Run {
+        let language = L10n.language
+        defer { L10n.language = language }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-demo-settings-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -61,12 +132,21 @@ enum SettingsDemo {
         model.onClose = { open = false; closed = true }
         let before = Dictionary(uniqueKeysWithValues: SettingsRegistry.entries.map { ($0.id, model.value($0.id)) })
 
+        var live: LiveWindow?
         func picture() -> CGImage? {
             guard render, open else { return nil }
+            if script.keepsWindow {
+                if live == nil { live = LiveWindow(model: model) }
+                return live?.picture()
+            }
             return SettingsWindowController.render(model: model, appearance: .aqua)?.cgImage
         }
-        var states = [State(at: 0, menuOpen: true, picture: nil)]
-        for (t, step) in steps {
+        func mode() -> WindowMode {
+            if case .text(let v) = model.value("window_mode.default"), let m = WindowMode(rawValue: v) { return m }
+            return .normal
+        }
+        var states = [State(at: 0, menuOpen: true, picture: nil, mode: mode())]
+        for (t, step) in script.steps {
             switch step {
             case .open:
                 model.refresh()
@@ -75,29 +155,32 @@ enum SettingsDemo {
             case .key(let k, let mods):
                 model.handle(k, mods)
             }
-            states.append(State(at: t, menuOpen: false, picture: picture()))
+            if script.followsLanguage, case .text(let v) = model.value("general.language"), let l = Language(rawValue: v) {
+                L10n.language = l
+            }
+            states.append(State(at: t, menuOpen: false, picture: picture(), mode: mode(), title: SettingsText.windowTitle))
         }
         let changed = SettingsRegistry.entries.map(\.id).filter { model.value($0) != before[$0] }
-        let presses = steps.map { t, step -> DemoKeyPress in
+        let presses = script.steps.map { t, step -> DemoKeyPress in
             switch step {
             case .open: return DemoKeyPress(caps: ["⌘", ","], down: t, up: t + 140)
             case .key(let k, let m): return DemoKeyPress(caps: DemoKeyPress.caps(k, m), down: t, up: t + 140)
             }
         }
-        return Run(states: states, changed: changed, closed: closed && !open, duration: duration, presses: presses)
+        return Run(states: states, changed: changed, closed: closed && !open, duration: script.duration, presses: presses)
     }
 
-    static func frames(fps: Int) throws -> [CGImage] {
-        let run = try run(render: true)
+    static func frames(_ script: Script = settings, fps: Int) throws -> [CGImage] {
+        let run = try run(script, render: true)
         let canvas = DemoRenderer.Canvas(viewport: display.frame)
         let count = run.duration * fps / 1000
         return (0...count).map { k in
             let t = Millis(k) * 1000 / Millis(fps)
             let state = run.states.last { $0.at <= t } ?? run.states[0]
             let ctx = canvas.context()
-            DemoRenderer.drawDesktop(display, canvas: canvas, ctx: ctx, menuIcon: true)
+            DemoRenderer.drawDesktop(display, canvas: canvas, ctx: ctx, menuIcon: true, mode: state.mode)
             if state.menuOpen { drawMenu(canvas: canvas, ctx: ctx) }
-            if let picture = state.picture { drawWindow(picture, canvas: canvas, ctx: ctx) }
+            if let picture = state.picture { drawWindow(picture, title: state.title, canvas: canvas, ctx: ctx) }
             DemoRenderer.drawStrip(run.presses, at: t, width: canvas.width, ctx: ctx)
             return ctx.makeImage()!
         }
@@ -105,7 +188,7 @@ enum SettingsDemo {
 
     // MARK: - drawing
 
-    static func drawWindow(_ content: CGImage, canvas: DemoRenderer.Canvas, ctx: CGContext) {
+    static func drawWindow(_ content: CGImage, title: String, canvas: DemoRenderer.Canvas, ctx: CGContext) {
         let outer = canvas.rect(window)
         let radius = 10 * canvas.scale
         let path = CGPath(roundedRect: outer, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -126,7 +209,7 @@ enum SettingsDemo {
         ctx.interpolationQuality = .high
         ctx.draw(content, in: CGRect(x: outer.minX, y: outer.minY, width: outer.width, height: bar.minY - outer.minY))
         ctx.restoreGState()
-        DemoRenderer.text(SettingsText.windowTitle, size: 13 * canvas.scale, color: NSColor(white: 0.15, alpha: 1),
+        DemoRenderer.text(title, size: 13 * canvas.scale, color: NSColor(white: 0.15, alpha: 1),
                           centredIn: bar, ctx: ctx)
     }
 

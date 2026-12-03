@@ -11,7 +11,7 @@ final class DemoGIFTests: XCTestCase {
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
     static let media = root.appendingPathComponent("docs/media", isDirectory: true)
-    static let names = ["place", "merge", "focus", "settings"]
+    static let names = DemoScene.tour.map(\.name) + SettingsDemo.scripts.map(\.name)
 
     func target(_ address: String, _ scene: DemoScene) throws -> Rect {
         let ordered = MonitorOrdering.ordered(scene.displays, order: .leftToRight)
@@ -37,6 +37,157 @@ final class DemoGIFTests: XCTestCase {
         XCTAssertEqual(DemoScene.focusEast, c.focus[.east])
         XCTAssertEqual(c.presets[.three]?.name, "quarters", "preset key 3 is the 4-way split")
         XCTAssertEqual(c.presets[.three]?.zone(forKey: .q), 4, "q = bottom left of the 4-way split")
+        // the feature tour
+        XCTAssertEqual(DemoScene.pickerChord, c.focusControlPrefix, "picker.gif opens with alt+`")
+        XCTAssertEqual(c.keys.multi, .g, "multi.gif: g on the monitor numbers")
+        XCTAssertTrue(c.multi.enabled)
+        XCTAssertEqual(c.keys.confirm, .space, "multi.gif: space ends the picking")
+        XCTAssertEqual(c.keys.order, .r, "monitor-order.gif: r")
+        XCTAssertEqual(c.keys.splitEditor, .t, "split-editor.gif: t")
+        XCTAssertEqual(c.presets[.a]?.name, "thirds", "multi.gif: preset a = thirds")
+        XCTAssertEqual(c.presets[.two]?.name, "halves", "picker.gif: preset 2 = halves")
+        XCTAssertEqual(Array(c.focusControlLabels.prefix(3)), [.digit1, .digit2, .digit3], "labels 1 2 3 first")
+        XCTAssertTrue(c.wildcardEnabled, "wildcard.gif: on by default")
+        XCTAssertTrue(c.pinningEnabled, "swap.gif: placed zones are pinned by default")
+        XCTAssertEqual(c.pinningOnOccupied, .swap, "swap.gif: swap is the default")
+        XCTAssertNil(c.presets[.z], "split-editor.gif: slot z starts empty")
+        XCTAssertEqual(c.monitorOrder, .leftToRight, "monitor-order.gif starts left to right")
+    }
+
+    func kinds(_ run: DemoRun) -> [String] {
+        var out: [String] = []
+        for s in run.timeline {
+            let k: String
+            switch s.overlay {
+            case nil: k = "none"
+            case .observation?: k = "monitors"
+            case .presets?: k = "presets"
+            case .zones?: k = "zones"
+            case .hints?: k = "hints"
+            case .windowPicker?: k = "picker"
+            case .missionControl?: k = "mc"
+            case .splitSlots?: k = "slots"
+            case .splitEditor?: k = "editor"
+            case .monitorOrder?: k = "order"
+            case .hud?: k = "hud"
+            }
+            if out.last != k { out.append(k) }
+        }
+        return out
+    }
+
+    func testMultiPlacesThreePickedWindowsOneByOne() throws {
+        let scene = DemoScene.multi
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(kinds(run), ["none", "monitors", "picker", "monitors", "presets", "zones", "none"])
+        for (id, address) in [(DemoScene.editor, "2.a.1"), (DemoScene.browser, "2.a.2"), (DemoScene.terminal, "2.a.3")] {
+            XCTAssertEqual(run.finalFrames[id], try target(address, scene), address)
+        }
+        let decks = run.timeline.compactMap { s -> [Int]? in
+            if case .zones(_, _, _, _, _, _, _, _, let deck?, _)? = s.overlay { return deck.cards.map(\.id) }
+            return nil
+        }
+        XCTAssertEqual(decks.first, [DemoScene.editor, DemoScene.browser, DemoScene.terminal], "the deck, head first")
+        XCTAssertTrue(decks.contains([DemoScene.terminal]), "one card left before the last zone")
+        XCTAssertTrue((9_000...11_000).contains(run.duration))
+    }
+
+    func testPickerPicksTheTerminalAndPlacesIt() throws {
+        let scene = DemoScene.picker
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(kinds(run), ["none", "picker", "monitors", "presets", "zones", "none"])
+        XCTAssertEqual(run.focusHistory.dropFirst().first, DemoScene.terminal, "label 3 = the Terminal, raised and focused")
+        XCTAssertEqual(run.finalFrames[DemoScene.terminal], try target("1.2.2", scene))
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], scene.windows.first { $0.id == DemoScene.editor }?.frame)
+    }
+
+    func testHintsFocusTheTerminalAndMoveNothing() {
+        let scene = DemoScene.hints
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(kinds(run), ["none", "monitors", "hints", "none"])
+        XCTAssertEqual(run.focusHistory, [DemoScene.editor, DemoScene.terminal])
+        for w in scene.windows { XCTAssertEqual(run.finalFrames[w.id], w.frame, w.title) }
+    }
+
+    func testFavoritesCycleToTheThirdAndPlaceIt() throws {
+        let scene = DemoScene.favorites
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        let captions = run.timeline.compactMap { s -> String? in
+            if case .zones(_, _, _, _, _, _, _, let caption?, _, _)? = s.overlay { return caption }
+            return nil
+        }
+        XCTAssertEqual(Array(NSOrderedSet(array: captions)) as? [String], ["★1 1.2.1", "★2 2.3.1w", "★3 2.a.3"])
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("2.a.3", scene))
+    }
+
+    func testWildcardFindsTheEmptyMonitorAndTheRecentSplit() throws {
+        let scene = DemoScene.wildcard
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertTrue(run.timeline.contains { s in
+            if case .observation(_, let wildcard, let cursor)? = s.overlay { return wildcard == 2 && cursor == 2 }
+            return false
+        }, "the second tab puts the cursor on the empty monitor 2")
+        XCTAssertTrue(run.timeline.contains { s in
+            if case .presets(let d, _, let recent, _)? = s.overlay { return d.id == "B" && recent == .two }
+            return false
+        }, "letting go of alt opens monitor 2's splits, halves marked ⇥ tab (landscape, no history)")
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("2.2.1", scene))
+    }
+
+    func testSwapTradesThePinnedBrowserForTheEditor() throws {
+        let scene = DemoScene.swap
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(run.timeline.first?.frames[DemoScene.browser], try target("1.3.1", scene), "pinned before the scene")
+        XCTAssertTrue(run.timeline.contains { s in
+            if case .zones(_, _, _, _, _, _, let locked, _, _, let mark)? = s.overlay { return locked == [1] && mark == .swap }
+            return false
+        }, "zone 1 carries ⇄")
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("1.3.1", scene))
+        XCTAssertEqual(run.finalFrames[DemoScene.browser], scene.windows.first { $0.id == DemoScene.editor }?.frame,
+                       "the Browser takes the Editor's old place")
+    }
+
+    func testEscStepsBackOneScreenAtATime() {
+        let scene = DemoScene.esc
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(kinds(run), ["none", "monitors", "presets", "zones", "presets", "monitors", "none"])
+        for w in scene.windows { XCTAssertEqual(run.finalFrames[w.id], w.frame, w.title) }
+    }
+
+    func testSplitEditorMakesATwoOneOneSplitAndPlaces() throws {
+        let scene = DemoScene.splitEditor
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(kinds(run), ["none", "monitors", "presets", "slots", "editor", "zones", "none"])
+        let grid = try XCTUnwrap(run.timeline.lazy.compactMap { s -> PresetGrid? in
+            if case .zones(_, let g, _, _, _, _, _, _, _, _)? = s.overlay { return g }
+            return nil
+        }.first)
+        XCTAssertEqual(grid.rowSpecs, ["1 2 3"])
+        let d = scene.displays[0]
+        let wide = LayoutEngine.frame(for: grid.cells(of: 1)!, in: grid, usable: d.visibleFrame, gap: scene.configuration.gap)
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], wide)
+        XCTAssertEqual(wide.width / d.visibleFrame.width, 0.5, accuracy: 0.02, "the first column is twice as wide")
+    }
+
+    func testMonitorOrderSwapsTheNumbers() {
+        let scene = DemoScene.monitorOrder
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertEqual(kinds(run), ["none", "monitors", "order", "monitors", "none"])
+        let orders = run.timeline.compactMap { s -> [String]? in
+            if case .observation(let d, _, _)? = s.overlay { return d.map(\.id) }
+            return nil
+        }
+        XCTAssertEqual(orders.first, ["A", "B"])
+        XCTAssertEqual(orders.last, ["B", "A"], "the right monitor is number 1 after the save")
     }
 
     func testPlaceLandsBottomLeftOfMonitorTwo() throws {
@@ -78,6 +229,20 @@ final class DemoGIFTests: XCTestCase {
         XCTAssertEqual(run.changed, [SettingsDemo.field], "one value changed, by keys only")
         XCTAssertTrue(run.closed, "esc closes the window")
         XCTAssertTrue((5_000...7_000).contains(run.duration), "\(run.duration) ms")
+    }
+
+    func testModesAndLanguageScriptsChangeOneValueEach() throws {
+        let before = L10n.language
+        let modes = try SettingsDemo.run(SettingsDemo.modes, render: false)
+        XCTAssertEqual(modes.changed, ["window_mode.default"])
+        XCTAssertEqual(modes.states.map(\.mode).reduce(into: [WindowMode]()) { if $0.last != $1 { $0.append($1) } },
+                       [.normal, .magnet, .locked], "the menu bar icon goes normal → magnet → locked")
+        XCTAssertTrue(modes.closed)
+        let language = try SettingsDemo.run(SettingsDemo.language, render: false)
+        XCTAssertEqual(language.changed, ["general.language"])
+        XCTAssertEqual(language.states.last?.title, L10n.t("settings.windowTitle", in: .ko), "the window speaks Korean")
+        XCTAssertTrue(language.closed)
+        XCTAssertEqual(L10n.language, before, "the demo puts the language back")
     }
 
     /// Task 13 review I1: the preview plate, once its spring has settled, is drawn exactly where the window then lands
@@ -156,6 +321,13 @@ final class DemoGIFTests: XCTestCase {
 
     // MARK: - committed files (§28.2)
 
+    func testGenDemoScriptChecksEveryGIF() throws {
+        let script = try String(contentsOf: Self.root.appendingPathComponent("scripts/gen-demo.sh"), encoding: .utf8)
+        let line = try XCTUnwrap(script.split(separator: "\n").first { $0.hasPrefix("NAMES=") })
+        let names = line.dropFirst("NAMES=".count).trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: " ")
+        XCTAssertEqual(names.map(String.init), Self.names, "scripts/gen-demo.sh NAMES = DemoScene.tour + SettingsDemo.scripts")
+    }
+
     func testCommittedGIFsMeetTheLimits() throws {
         for name in Self.names {
             let gif = Self.media.appendingPathComponent("\(name).gif")
@@ -177,13 +349,11 @@ final class DemoGIFTests: XCTestCase {
         }
         guard !NSScreen.screens.isEmpty else { throw XCTSkip("no window server") }
         try FileManager.default.createDirectory(at: Self.media, withIntermediateDirectories: true)
-        let movies: [(String, () throws -> [CGImage])] = [
-            ("place", { DemoRenderer.frames(DemoRecorder.run(.place), fps: 12) }),
-            ("merge", { DemoRenderer.frames(DemoRecorder.run(.merge), fps: 12) }),
-            ("focus", { DemoRenderer.frames(DemoRecorder.run(.focus), fps: 12) }),
-            ("settings", { try SettingsDemo.frames(fps: 12) }),
-        ]
-        for (name, make) in movies {
+        let only = ProcessInfo.processInfo.environment["ZONEPAD_DEMO_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        let movies: [(String, () throws -> [CGImage])] =
+            DemoScene.tour.map { scene in (scene.name, { DemoRenderer.frames(DemoRecorder.run(scene), fps: 12) }) }
+            + SettingsDemo.scripts.map { script in (script.name, { try SettingsDemo.frames(script, fps: 12) }) }
+        for (name, make) in movies where only?.contains(name) ?? true {
             let frames = try make()
             let first = try XCTUnwrap(frames.first, name)
             XCTAssertEqual(first.width, 800, name)
