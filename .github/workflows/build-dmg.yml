@@ -31,6 +31,11 @@ jobs:
           sudo xcode-select -s "$XCODE"
           swift --version
 
+      # spec §25.9 ZP-102: an expression this compiler is slow to type-check fails here with its file and line,
+      # before `swift test` would stop on "unable to type-check this expression in reasonable time"
+      - name: Check type-check time
+        run: scripts/check-type-time.sh
+
       - name: Test
         run: swift test
 

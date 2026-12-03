@@ -51,10 +51,15 @@ struct Arrangement: View {
     private func tile(_ i: Int, _ f: CGRect) -> some View {
         let isSelected = i == selected
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        // §25.9 ZP-102: colours and sizes first, so the view chain type-checks in time
+        let fill: Color = isSelected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08)
+        let stroke: Color = isSelected ? Color.accentColor : Color.primary.opacity(0.2)
+        let lineWidth: CGFloat = isSelected ? 2 : 1
+        let fontSize: CGFloat = min(34, f.height * 0.5)
         return shape
-            .fill(isSelected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08))
-            .overlay(shape.strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.2), lineWidth: isSelected ? 2 : 1))
-            .overlay(Text("\(i + 1)").font(.system(size: min(34, f.height * 0.5), weight: .bold, design: .rounded)))
+            .fill(fill)
+            .overlay(shape.strokeBorder(stroke, lineWidth: lineWidth))
+            .overlay(Text("\(i + 1)").font(.system(size: fontSize, weight: .bold, design: .rounded)))
             .frame(width: f.width, height: f.height)
             .position(x: f.midX, y: f.midY)
     }

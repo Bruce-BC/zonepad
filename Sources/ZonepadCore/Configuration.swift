@@ -892,42 +892,66 @@ struct ScreenKeys {
         var focus: [KeyBinding] = zip(KeyMap.sessionFocusAliases, directions).map { KeyBinding(key: $0, action: "focus \($1.rawValue)") }
         focus += zip(k.sessionFocus, directions).map { keyed($0, "focus \($1.rawValue)", "session_focus") }
 
-        let monitor = ScreenKeys(name: "monitor numbers", bindings:
-            fixed(digits, "monitor numbers") + fixed([.tab] + arrows, "the monitor cursor") + fixed([.grave], "favourites (grave)")
-            + fixed([.f], "window hints (f)") + back
-            + [KeyBinding(key: KeyMap.orderAlias, action: "the order editor")]
-            + [KeyBinding(key: c.prefix.key, action: "the prefix key", source: KeySource(name: "prefix", table: nil, key: "prefix"),
-                          isPrefix: true)]
-            + confirm + focus
-            + [KeyBinding(key: k.multi, action: "multi-mapping", source: multiSource),
-               keyed(k.order, "the order editor", "order")]
-            + (k.notice.map { [keyed($0, "the notice answer", "notice")] } ?? [])
-            + (k.unlock.map { [keyed($0, "unlocking the window", "unlock")] } ?? []))
-        let preset = ScreenKeys(name: "preset screen", bindings:
-            PresetKey.allCases.map { KeyBinding(key: $0.physicalKey, action: "preset \($0.rawValue)") }
-            + fixed([.tab], "the recent split (tab)") + fixed(arrows, "the preset cursor") + back
-            + [KeyBinding(key: KeyMap.splitEditorAlias, action: "the split editor")]
-            + confirm + [keyed(k.splitEditor, "the split editor", "split_editor")])
+        // §25.9 ZP-102: each table is built with append(contentsOf:) — one long `+` chain here made the CI compiler
+        // (Swift 6.2) give up type-checking ("unable to type-check this expression in reasonable time")
+        var monitorKeys: [KeyBinding] = []
+        monitorKeys.append(contentsOf: fixed(digits, "monitor numbers"))
+        monitorKeys.append(contentsOf: fixed([.tab] + arrows, "the monitor cursor"))
+        monitorKeys.append(contentsOf: fixed([.grave], "favourites (grave)"))
+        monitorKeys.append(contentsOf: fixed([.f], "window hints (f)"))
+        monitorKeys.append(contentsOf: back)
+        monitorKeys.append(KeyBinding(key: KeyMap.orderAlias, action: "the order editor"))
+        monitorKeys.append(KeyBinding(key: c.prefix.key, action: "the prefix key",
+                                      source: KeySource(name: "prefix", table: nil, key: "prefix"), isPrefix: true))
+        monitorKeys.append(contentsOf: confirm)
+        monitorKeys.append(contentsOf: focus)
+        monitorKeys.append(KeyBinding(key: k.multi, action: "multi-mapping", source: multiSource))
+        monitorKeys.append(keyed(k.order, "the order editor", "order"))
+        if let notice = k.notice { monitorKeys.append(keyed(notice, "the notice answer", "notice")) }
+        if let unlock = k.unlock { monitorKeys.append(keyed(unlock, "unlocking the window", "unlock")) }
+        let monitor = ScreenKeys(name: "monitor numbers", bindings: monitorKeys)
+
+        var presetKeys: [KeyBinding] = PresetKey.allCases.map { KeyBinding(key: $0.physicalKey, action: "preset \($0.rawValue)") }
+        presetKeys.append(contentsOf: fixed([.tab], "the recent split (tab)"))
+        presetKeys.append(contentsOf: fixed(arrows, "the preset cursor"))
+        presetKeys.append(contentsOf: back)
+        presetKeys.append(KeyBinding(key: KeyMap.splitEditorAlias, action: "the split editor"))
+        presetKeys.append(contentsOf: confirm)
+        presetKeys.append(keyed(k.splitEditor, "the split editor", "split_editor"))
+        let preset = ScreenKeys(name: "preset screen", bindings: presetKeys)
+
         // §16.20: every grid character names a zone (1 2 3 q w e a s d, digits 4–9 the same slots)
         let zoneKeys: [PhysicalKey] = [.digit1, .digit2, .digit3, .q, .w, .e, .a, .s, .d,
                                        .digit4, .digit5, .digit6, .digit7, .digit8, .digit9]
-        let zone = ScreenKeys(name: "zone screen", bindings:
-            fixed(zoneKeys, "zone keys") + fixed([.tab] + arrows, "the zone cursor") + back + confirm
-            + [KeyBinding(key: c.multi.skipKey, action: "the multi skip",
-                          source: KeySource(name: "multi.skip_key", table: "multi", key: "skip_key"))])
-        let picker = ScreenKeys(name: "window picker", bindings:
-            c.focusControlLabels.map { KeyBinding(key: $0, action: "window labels",
-                                                  source: KeySource(name: "focus_control.labels", table: "focus_control", key: "labels")) }
-            + back + confirm)
+        var zoneBindings = fixed(zoneKeys, "zone keys")
+        zoneBindings.append(contentsOf: fixed([.tab] + arrows, "the zone cursor"))
+        zoneBindings.append(contentsOf: back)
+        zoneBindings.append(contentsOf: confirm)
+        zoneBindings.append(KeyBinding(key: c.multi.skipKey, action: "the multi skip",
+                                       source: KeySource(name: "multi.skip_key", table: "multi", key: "skip_key")))
+        let zone = ScreenKeys(name: "zone screen", bindings: zoneBindings)
+
+        let labelSource = KeySource(name: "focus_control.labels", table: "focus_control", key: "labels")
+        var pickerKeys: [KeyBinding] = c.focusControlLabels.map { KeyBinding(key: $0, action: "window labels", source: labelSource) }
+        pickerKeys.append(contentsOf: back)
+        pickerKeys.append(contentsOf: confirm)
+        let picker = ScreenKeys(name: "window picker", bindings: pickerKeys)
+
         // §16.17 / §20.1: the split editor's keys (one set over its stages) and the order editor's (§16.18)
-        let split = ScreenKeys(name: "split editor", bindings:
-            fixed([.w, .a, .s, .d, .h, .j, .k, .l] + arrows, "the cell cursor")
-            + fixed([.q, .e, .leftBracket, .rightBracket], "the weights")
-            + fixed([.x, .delete], "clearing cells") + fixed(Array(digits.dropFirst()), "zone digits")
-            + fixed([.escape], "back (esc)") + confirm)
-        let order = ScreenKeys(name: "order editor", bindings:
-            fixed(digits, "monitor numbers") + fixed([.z, .delete], "undo") + fixed([.c], "reset")
-            + fixed([.escape], "back (esc)") + confirm)
+        var splitKeys = fixed([.w, .a, .s, .d, .h, .j, .k, .l] + arrows, "the cell cursor")
+        splitKeys.append(contentsOf: fixed([.q, .e, .leftBracket, .rightBracket], "the weights"))
+        splitKeys.append(contentsOf: fixed([.x, .delete], "clearing cells"))
+        splitKeys.append(contentsOf: fixed(Array(digits.dropFirst()), "zone digits"))
+        splitKeys.append(contentsOf: fixed([.escape], "back (esc)"))
+        splitKeys.append(contentsOf: confirm)
+        let split = ScreenKeys(name: "split editor", bindings: splitKeys)
+
+        var orderKeys = fixed(digits, "monitor numbers")
+        orderKeys.append(contentsOf: fixed([.z, .delete], "undo"))
+        orderKeys.append(contentsOf: fixed([.c], "reset"))
+        orderKeys.append(contentsOf: fixed([.escape], "back (esc)"))
+        orderKeys.append(contentsOf: confirm)
+        let order = ScreenKeys(name: "order editor", bindings: orderKeys)
         return [monitor, preset, zone, picker, split, order] + (k.notice == nil ? [] : [noticeAnswer(k)])
     }
 

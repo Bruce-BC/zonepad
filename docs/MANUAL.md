@@ -50,6 +50,7 @@ open ~/Applications/Zonepad.app
 - `zonepad-dev` 인증서로 서명하면 다시 빌드 · 설치해도 손쉬운 사용 승인이 유지됨
 - 설치본이 임시 서명이면 `install-local.sh` 가 경고를 출력
 - 설치본의 build commit 확인: `/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist` · 또는 `zonepad doctor` 첫 줄 `build: <commit>`
+- push 전 검사: `scripts/check-type-time.sh` (식 하나의 type-check 가 300 ms 를 넘으면 실패 · CI 도 `swift test` 앞에서 실행, spec §25.9) → `swift test` → `swift build -c release`
 
 ## 2. 권한 — 손쉬운 사용
 

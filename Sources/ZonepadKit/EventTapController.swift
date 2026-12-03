@@ -55,7 +55,8 @@ public enum MonotonicClock {
     /// ticks × numer / denom = nanoseconds.
     public static func millis(fromMachTime t: UInt64, numer: UInt32, denom: UInt32) -> Millis {
         guard denom != 0 else { return Int(t / 1_000_000) }
-        return Int(Double(t) * Double(numer) / Double(denom) / 1_000_000)
+        let nanos: Double = Double(t) * Double(numer) / Double(denom)  // §25.9: two steps type-check fast
+        return Int(nanos / 1_000_000)
     }
 }
 

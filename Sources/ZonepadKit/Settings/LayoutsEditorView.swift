@@ -87,14 +87,20 @@ struct GridPicture: View {
             let usable = Rect(x: 0, y: 0, width: geo.size.width, height: geo.size.height)
             ForEach(grid.zones, id: \.self) { z in
                 if let cells = grid.cells(of: z) {
+                    // §25.9 ZP-102: the numbers are worked out first so the view chain type-checks in time
                     let f = LayoutEngine.frame(for: cells, in: grid, usable: usable, gap: gap)
+                    let fill: Color = ZoneColors.color(z).opacity(z == highlight ? 0.9 : 0.55)
+                    let fontSize: CGFloat = min(14, max(9, CGFloat(f.height) * 0.32))
+                    let width: CGFloat = max(0, CGFloat(f.width))
+                    let height: CGFloat = max(0, CGFloat(f.height))
+                    let centre = CGPoint(x: CGFloat(f.x + f.width / 2), y: CGFloat(f.y + f.height / 2))
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(ZoneColors.color(z).opacity(z == highlight ? 0.9 : 0.55))
+                        .fill(fill)
                         .overlay(Text(String(grid.label(for: z)))
-                            .font(.system(size: min(14, max(9, f.height * 0.32)), weight: .semibold, design: .rounded))
+                            .font(.system(size: fontSize, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white))
-                        .frame(width: max(0, f.width), height: max(0, f.height))
-                        .position(x: f.x + f.width / 2, y: f.y + f.height / 2)
+                        .frame(width: width, height: height)
+                        .position(centre)
                 }
             }
         }
