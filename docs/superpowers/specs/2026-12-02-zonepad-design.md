@@ -2635,7 +2635,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 ## 29. Copyright 표기 (ZP-106–107, 2026-12-03 사용자 지시)
 
 - 사용자 지시 [사용자]: 「copyright 넣는 정책 작성. 내 git 주소, 이름으로 (Bruce Kang)」
-- 상태: 정책 기록 · 구현 전 · plan Task 14
+- 상태: 정책 확정 (2026-12-03 사용자 「권장안으로 가자」 — §29 의 [제안] 전부 채택) · 구현 전 · plan Task 14
 - 근거 사실 [확인]: 소스 전부 비공개 (§4 2026-12-02 결정) · 무료 배포 + 후원 (§26) · 외부 의존성 1개 = `TOMLDecoder` 0.4.5 (MIT, 「Copyright (c) 2019 TOMLDecoder contributors」) — MIT 는 배포본에 저작권 표시 + 허가 문구를 함께 넣을 것을 조건으로 함 · 지금 앱 · README 어디에도 copyright 표기 없음 (`Resources/Info.plist` 에 `NSHumanReadableCopyright` 없음)
 
 ### 29.1 ZP-106 표기 문구 — 하나의 정본
@@ -2648,7 +2648,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 | 긴 문구 (영어 UI · README · LICENSE) | `Copyright © 2026 Bruce Kang (https://github.com/Bruce-BC). All rights reserved.` |
 | 짧은 문구 (좁은 자리) | `© 2026 Bruce Kang` |
 
-- 정본 1곳: `support.json` 에 `"copyright": { "holder": "Bruce Kang", "url": "https://github.com/Bruce-BC", "since": 2026 }` 를 더함 → 기존 생성기 `scripts/gen-support.sh` 가 Swift 상수 · README 표기 구역을 같이 씀 (후원 링크와 같은 경로 · 같은 lenient / strict 규칙, §26.6) · 손으로 여러 곳에 적지 않음 [제안]
+- 정본 1곳: `support.json` 에 `"copyright": { "holder": "Bruce Kang", "url": "https://github.com/Bruce-BC", "since": 2026 }` 를 더함 → 기존 생성기 `scripts/gen-support.sh` 가 Swift 상수 · README 표기 구역을 같이 씀 (후원 링크와 같은 경로 · 같은 lenient / strict 규칙, §26.6) · 손으로 여러 곳에 적지 않음 [결정]
 - 끝 연도: 생성기가 build 시점 연도를 씀 (`since` 와 같으면 연도 1개) — 손으로 매년 고치지 않음
 - 한국어 UI (§24.5): 문구 번역 안 함 (copyright 줄은 언어와 무관하게 영어 그대로)
 - 사용자 표기 이름이 법적 본명과 다름: 필명 (pseudonym) 표기는 저작권 표시로 유효 · 법적 분쟁 · 등록 때 본명 확인 필요 — 출시 전 법률 확인 권장 (§25 QC 목록에 1줄) [확인 필요 — 법률 조언 아님]
@@ -2665,7 +2665,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 | 사이트 lane (§22) footer | 짧은 문구 + 주소 링크 | 사이트 lane 이 같은 `support.json` 값 사용 |
 | 공개 issue 저장소 (§21.6, 만들 때) README 끝 | 긴 문구 | 사용자가 저장소를 만들 때 |
 
-- 넣지 않는 자리 [제안]: 소스 파일마다 머리 주석 (비공개 소스라 효과 작음 · 모든 파일 diff 를 만듦) · overlay · 메뉴 막대 menu (작업 화면을 가리지 않음) · 시연 GIF (§28) 프레임 안 · DMG 배경 그림
+- 넣지 않는 자리 [결정]: 소스 파일마다 머리 주석 (비공개 소스라 효과 작음 · 모든 파일 diff 를 만듦) · overlay · 메뉴 막대 menu (작업 화면을 가리지 않음) · 시연 GIF (§28) 프레임 안 · DMG 배경 그림
 - 시연 GIF (§28): 화면 안에 넣지 않음 — README 의 copyright 줄이 함께 보임
 
 ### 29.3 ZP-107 외부 구성 요소 고지 (Acknowledgements)
@@ -2679,7 +2679,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 ### 29.4 법률 문서 · 이전 결정과의 관계
 
-- `docs/legal/eula.md` 의 `TODO(user): licensor legal name`: 판매 중단 (§26) 으로 EULA 는 보류 문서 · 공개 판에 쓸 때 권리자 = `Bruce Kang` 로 채우되 법적 본명 병기 여부는 법률 확인 뒤 사용자 결정 [결정 필요]
+- `docs/legal/eula.md` 의 `TODO(user): licensor legal name`: 판매 중단 (§26) 으로 EULA 는 보류 문서 — 지금 채우지 않음 · 모든 공개 표기는 `Bruce Kang` 만 [결정, 2026-12-03 권장안] · EULA 를 다시 쓰게 되면 (유료 · 계약 필요 시) 법률 확인 뒤 본명 병기 여부를 그때 결정
 - `docs/legal/privacy.md` 등 다른 문서: 문서 끝에 짧은 문구 1줄 (같은 정본)
 - 오픈소스 license 를 붙이지 않음: 소스 비공개 결정 (§4) 과 같음 · `LICENSE` 는 「All rights reserved」 전제
 
