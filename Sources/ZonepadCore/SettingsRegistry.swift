@@ -155,6 +155,8 @@ public enum SettingsRegistry {
                      "A zone already filled in this batch may take another window.") { .bool($0.multi.allowSameZone) },
         SettingEntry("multi", "visible_cards", .int(MultiSettings.visibleCardsRange, step: 1), .general, "Multi: cards shown",
                      "Cards in the right-edge deck; the rest show as +N.") { .int($0.multi.visibleCards) },
+        SettingEntry("general", "language", .choice(Language.allCases.map(\.rawValue)), .general, "Language",
+                     "Menus, overlay notes, notices and this window. CLI, doctor and logs stay English.") { .text($0.language.rawValue) },
 
         // Keys
         SettingEntry("focus_control", "prefix", .chord(optional: false), .keys, "Window picker",

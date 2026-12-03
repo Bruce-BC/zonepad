@@ -73,7 +73,7 @@ final class OccupiedPlacementTests: XCTestCase {
         let (swap, sm) = moves(.swap, all)
         XCTAssertEqual(swap.action, .overlap, "two windows cannot take one place: that placement overlaps")
         XCTAssertEqual(swap.occupants, [pinA, pinB])
-        XCTAssertEqual(swap.caption, "고정 창 2개 — 겹쳐 배치")
+        XCTAssertEqual(swap.caption, "2 pinned windows — placed on top")
         XCTAssertEqual(sm, [OccupiedPlacement.Move(from: movingFrom, to: target(all), moving: true)])
 
         let (overlap, om) = moves(.overlap, all)
@@ -88,7 +88,7 @@ final class OccupiedPlacementTests: XCTestCase {
 
     func testSwapFallbackIsOneFunction() {
         XCTAssertNil(OccupiedPlacement.swapFallback(occupants: 1))
-        XCTAssertEqual(OccupiedPlacement.swapFallback(occupants: 3), "고정 창 3개 — 겹쳐 배치")
+        XCTAssertEqual(OccupiedPlacement.swapFallback(occupants: 3), "3 pinned windows — placed on top")
     }
 
     /// §16.23 (review I3): A pinned in 1, B in 2; A merged over 1-2 — B's place (zone 1) is under A: overlap.
@@ -97,7 +97,7 @@ final class OccupiedPlacementTests: XCTestCase {
                                           previous: frames[1]!)
         XCTAssertEqual(plan.action, .overlap)
         XCTAssertEqual(plan.occupants, [pinB2])
-        XCTAssertEqual(plan.caption, "자리 겹침 — 겹쳐 배치")
+        XCTAssertEqual(plan.caption, "Spot taken — placed on top")
         XCTAssertEqual(plan.moves(target: target([1, 2]), movingFrom: frames[1]!, previous: frames[1]!),
                        [OccupiedPlacement.Move(from: frames[1]!, to: target([1, 2]), moving: true)], "B stays")
         // A elsewhere (zone w): the swap is defined
@@ -114,7 +114,7 @@ final class OccupiedPlacementTests: XCTestCase {
         XCTAssertNil(OccupiedPlacement.swapFallback(previous: Rect(x: 90, y: 0, width: 50, height: 100), zones: [1],
                                                     zoneFrames: frames), "exactly 10 % of zone 1")
         XCTAssertEqual(OccupiedPlacement.swapFallback(previous: Rect(x: 89, y: 0, width: 50, height: 100), zones: [1],
-                                                      zoneFrames: frames), "자리 겹침 — 겹쳐 배치")
+                                                      zoneFrames: frames), "Spot taken — placed on top")
     }
 
     // MARK: - where the displaced window goes

@@ -40,6 +40,8 @@ public final class CommandHandler {
     public var makeReport: ((TimeInterval, URL?) -> ZonepadResponse)?
     /// §24.1 ZP-85: opens the settings window (main); nil = not wired.
     public var openSettings: (() -> Void)?
+    /// §24.5 ZP-89: `config.toml`, where `zonepad language en|ko` writes `[general] language`; nil = cannot set.
+    public var configURL: URL?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
                 doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
@@ -72,7 +74,7 @@ public final class CommandHandler {
             Task {
                 let outcome = command == .deactivate ? await license.deactivate() : await license.activate(key: Self.key(command))
                 var message = outcome.message
-                if outcome.limitReached, let portal = ZonepadLicenseConfig.portalURL { message += "\n기기 관리: \(portal.absoluteString)" }
+                if outcome.limitReached, let portal = ZonepadLicenseConfig.portalURL { message += "\nManage devices: \(portal.absoluteString)" }
                 let response = ZonepadResponse(ok: outcome.ok, message: message)
                 DispatchQueue.main.async { reply(response) }
             }
@@ -169,6 +171,8 @@ public final class CommandHandler {
             guard let openSettings else { return ZonepadResponse(ok: false, message: "the settings window is not available in this process") }
             openSettings()
             return ZonepadResponse(ok: true, message: "settings window open")
+        case .language(let language):  // §24.5: no permission or license needed
+            return changeLanguage(language)
         case .report(let since, let out):  // §21.4: no permission, license or network involved
             guard let makeReport else { return ZonepadResponse(ok: false, message: "report is not available in this process") }
             return makeReport(since, out.map { URL(fileURLWithPath: $0, isDirectory: true) })
@@ -291,6 +295,38 @@ public final class CommandHandler {
                                + lines.joined(separator: "\n"))
     }
 
+    /// §24.5 ZP-89: `language status` names the language in effect; `language en|ko` writes `[general] language` to
+    /// config.toml (the line goes for the default, English) the way the settings window does, then reloads — menus,
+    /// overlay notes and the settings window follow at once. The reply itself is English.
+    private func changeLanguage(_ language: Language?) -> ZonepadResponse {
+        guard let language else {
+            let l = service.configuration.language
+            return ZonepadResponse(ok: true, message: "language: \(l.rawValue) (\(L10n.t(l == .ko ? "language.ko" : "language.en", in: .en)))")
+        }
+        guard let url = configURL, let entry = SettingsRegistry.entry("general.language") else {
+            return ZonepadResponse(ok: false, message: "the language cannot be set in this process")
+        }
+        let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let op: ConfigEditor.Operation = entry.literal(for: .text(language.rawValue))
+            .map { .set(table: "general", key: "language", literal: $0) } ?? .remove(table: "general", key: "language")
+        switch ConfigEditor.edit(old, [op], validate: { (t: String) throws(ConfigError) in _ = try ConfigurationLoader.parse(t) }) {
+        case .failure(let e):
+            return ZonepadResponse(ok: false, message: "not saved — \(e.message)", code: e.code)
+        case .success(let text):
+            if text != old {
+                do {
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try text.write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    return ZonepadResponse(ok: false, message: "cannot write \(url.path): \(error)")
+                }
+            }
+        }
+        let r = reload()
+        guard r.ok else { return r }
+        return ZonepadResponse(ok: true, message: "language: \(language.rawValue)")
+    }
+
     /// §26.1 ZP-67: opens the donation page once; no permission, license or network check of its own.
     private func support() -> ZonepadResponse {
         guard let url = donationURL else { return ZonepadResponse(ok: false, message: ZonepadSupportConfig.notSetMessage) }
@@ -334,7 +370,7 @@ public final class CommandHandler {
     private func windowMode(_ mode: WindowMode?) -> ZonepadResponse {
         let modes = service.modes
         if let mode { modes.setMode(mode) }
-        let lines = [MenuBarIcon.modeLine(modes.mode) + " (\(modes.source))", "locked windows: \(modes.locks.locks.count)"]
+        let lines = [MenuBarIcon.modeLine(modes.mode, in: .en) + " (\(modes.source))", "locked windows: \(modes.locks.locks.count)"]
         return ZonepadResponse(ok: true, message: lines.joined(separator: "\n"))
     }
 

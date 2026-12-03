@@ -96,12 +96,12 @@ final class LicenseStateTests: XCTestCase {
 
     func testStatusLines() {
         let sub = record(.subscription, expires: day(30))
-        XCTAssertEqual(LicenseState.menuLine(.trial(daysLeft: 6), license: nil, timeZone: cal.timeZone), "체험 6일 남음")
-        XCTAssertEqual(LicenseState.menuLine(.licensed(.lifetime), license: record(.lifetime), timeZone: cal.timeZone), "라이선스: 평생")
-        XCTAssertEqual(LicenseState.menuLine(.licensed(.subscription), license: sub, timeZone: cal.timeZone), "구독 (만료 2027-01-01)")
-        XCTAssertEqual(LicenseState.menuLine(.licensed(.subscription), license: record(.subscription), timeZone: cal.timeZone), "구독")
-        XCTAssertEqual(LicenseState.menuLine(.grace(daysLeft: 3), license: sub, timeZone: cal.timeZone), "구독 유예 3일 남음")
-        XCTAssertEqual(LicenseState.menuLine(.expired, license: nil, timeZone: cal.timeZone), "체험 종료")
+        XCTAssertEqual(LicenseState.menuLine(.trial(daysLeft: 6), license: nil, timeZone: cal.timeZone), "Trial: 6 days left")
+        XCTAssertEqual(LicenseState.menuLine(.licensed(.lifetime), license: record(.lifetime), timeZone: cal.timeZone), "License: lifetime")
+        XCTAssertEqual(LicenseState.menuLine(.licensed(.subscription), license: sub, timeZone: cal.timeZone), "Subscription (until 2027-01-01)")
+        XCTAssertEqual(LicenseState.menuLine(.licensed(.subscription), license: record(.subscription), timeZone: cal.timeZone), "Subscription")
+        XCTAssertEqual(LicenseState.menuLine(.grace(daysLeft: 3), license: sub, timeZone: cal.timeZone), "Subscription grace: 3 days left")
+        XCTAssertEqual(LicenseState.menuLine(.expired, license: nil, timeZone: cal.timeZone), "Trial ended")
         XCTAssertEqual(LicenseState.plainLine(.trial(daysLeft: 6), license: nil, timeZone: cal.timeZone), "trial, 6 days left")
         XCTAssertEqual(LicenseState.plainLine(.licensed(.subscription), license: sub, timeZone: cal.timeZone),
                        "subscription (expires 2027-01-01)")

@@ -248,6 +248,10 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - 열기: 메뉴 막대 「설정…」 (`cmd+,`) · CLI `zonepad settings`
 - 원칙: 모든 option 을 파일을 열지 않고 키보드만으로 변경 · 파일 (`config.toml` · `layouts.toml`) 은 저장 형식 · 아래 14.3 은 고급 사용자용
 - 탭 8개 (`cmd+1`–`cmd+8`): General · Keys · Layouts · Window modes · Monitors · Appearance · Advanced · Support
+- 언어 (예정 · Task 11b, §24.5 ZP-89): General 탭 「Language」 `←` `→` = English (기본) · 한국어 · 바꾸는 즉시 메뉴 · overlay 안내 · 알림 · 설정 창 문구가 바뀜 (재시작 없음)
+  - CLI 응답 · `zonepad doctor` · log · 오류 코드 · 설정 파일 오류 문구 = 영어 고정 (script · 버그 보고 비교용) · macOS 언어는 따르지 않음
+  - 설정 `[general] language = "en"` (기본) · `"ko"` · 그 밖의 값 = 설정 오류 (줄 번호) · CLI `zonepad language en|ko|status`
+  - 설치본 `8db7d31` = 메뉴 · 알림 한국어 · 설정 창 영어 · 언어 칸 없음
 - 키
   - `tab` · `shift+tab` = 다음 · 이전 칸 (탭 안 모든 칸 순회 · 끝에서 처음으로) · `↑` `↓` = 목록이 아닌 칸에서 같은 이동
   - 켜기 / 끄기 칸 = `space` · 선택 칸 = `←` `→` (`a` `d`) · 숫자 칸 = `←` `→` 한 단계 · `return` = 직접 입력
@@ -292,6 +296,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `multi.enabled` | general | true | true · false | The multi key on the monitor numbers picks several windows to place one by one. |
 | `multi.allow_same_zone` | general | false | true · false | A zone already filled in this batch may take another window. |
 | `multi.visible_cards` | general | 5 | 1–8 | Cards in the right-edge deck; the rest show as +N. |
+| `general.language` | general | en | en · ko | Menus, overlay notes, notices and this window. CLI, doctor and logs stay English. |
 | `focus_control.prefix` | keys | alt+` | ctrl/alt/cmd + key | The chord that opens the window picker (focus-control). |
 | `focus.west` | keys | alt+h | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the west. |
 | `focus.south` | keys | alt+j | ctrl/alt/cmd + key · "" = off | Global chord: focus the window below. |
@@ -402,6 +407,7 @@ grid = ["123",
 | `zonepad doctor` | 권한 · 설정 · 단축키 충돌 · `prefix → overlay: N ms` · `wildcard: on\|off` |
 | `zonepad reload` · `zonepad quit` | 설정 다시 읽기 · 앱 종료 |
 | `zonepad settings` | 설정 창 열기 (14.1) |
+| `zonepad language en\|ko\|status` | 인터페이스 언어 (예정 · Task 11b, 14.1) · `config.toml` 의 `[general] language` 를 고치고 다시 읽음 · 응답은 영어 |
 
 - Mission Control 진단 (§20.2 spike): `zonepad debug mc-dump [--overlay] [--out <path>]` → Mission Control 을 잠시 열어 Dock AX tree · overlay 층을 기록하고 닫음 · 결과 `~/Library/Logs/Zonepad/mc-dump-*.json` · 같은 이름 `.txt` 요약 · 창 제목은 `--titles` 때만
 - 배치 진단 기록: `[debug] placement_trace = true` → 배치마다 시작 · 전체 화면 해제 확인 읽기 · 적용 frame · 0.2 · 0.5 · 1.0 초 뒤 frame · Space 전환 시각을 `~/Library/Logs/Zonepad/placement.log` 에 한 줄씩 · 창 제목은 기록 안 함 · 끄면 파일 안 만듦
@@ -411,6 +417,7 @@ grid = ["123",
 - 상태 표시: 정상 · 권한 없음 · Secure Input · 설정 오류 (줄 번호)
 - 항목: 설정 다시 읽기 · 설정 열기 · 로그인 시 시작 · 종료
 - 「설정…」 (`cmd+,`) — 설정 창 (14.1)
+- 메뉴 이름: 이 매뉴얼은 한국어 이름 · 영어 (기본, 예정 · Task 11b) = 「Settings…」 · 「Reload Config」 · 「Open Config」 · 「Start at Login」 · 「Pin Placed Zones」 · 「Window Mode」 · 「Unlock This Window」 · 「Edit Splits…」 · 「Monitor Order…」 · 「Report a Bug…」 · 「Sponsor…」 · 「Quit zonepad」
 - 「배치 구역 고정」 항목: check 표시 = 지금 켜짐 여부 · 누르면 켜기 / 끄기
 
 ## 18. 문제 해결

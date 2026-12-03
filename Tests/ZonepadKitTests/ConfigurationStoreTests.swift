@@ -204,7 +204,7 @@ final class ConfigurationStoreTests: XCTestCase {
     func testPinMenuItemTitleCheckAndToggle() {
         let pins = PinStore()
         var c = ZonepadConfiguration.defaults
-        XCTAssertEqual(MenuBarController.pinMenuTitle, "배치 구역 고정")
+        XCTAssertEqual(MenuBarController.pinMenuTitle, "Pin Placed Zones")
         XCTAssertTrue(MenuBarController.pinMenuChecked(pins: pins, configuration: c), "config default on")
         c.pinningEnabled = false
         XCTAssertFalse(MenuBarController.pinMenuChecked(pins: pins, configuration: c), "follows the config")

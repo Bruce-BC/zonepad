@@ -113,16 +113,19 @@ public enum LicenseState {
     // MARK: - text (§18.3 표시)
 
     /// Menu bar status line.
-    public static func menuLine(_ e: Entitlement, license: LicenseRecord?, timeZone: TimeZone = .current) -> String {
+    public static func menuLine(_ e: Entitlement, license: LicenseRecord?, timeZone: TimeZone = .current,
+                                language: Language? = nil) -> String {
         switch e {
-        case .trial(let n): return "체험 \(n)일 남음"
-        case .expired: return "체험 종료"
-        case .grace(let n): return "구독 유예 \(n)일 남음"
-        case .licensed(.lifetime): return "라이선스: 평생"
+        case .trial(let n): return L10n.t("license.line.trial", n, in: language)
+        case .expired: return L10n.t("license.line.expired", in: language)
+        case .grace(let n): return L10n.t("license.line.grace", n, in: language)
+        case .licensed(.lifetime): return L10n.t("license.line.lifetime", in: language)
         case .licensed(.subscription):
-            return license?.expiresAt.map { "구독 (만료 \(day($0, timeZone)))" } ?? "구독"
+            return license?.expiresAt.map { L10n.t("license.line.subscriptionUntil", day($0, timeZone), in: language) }
+                ?? L10n.t("license.line.subscription", in: language)
         case .licensed(.test):
-            return license?.expiresAt.map { "테스트 키 (만료 \(day($0, timeZone)))" } ?? "테스트 키"
+            return license?.expiresAt.map { L10n.t("license.line.testUntil", day($0, timeZone), in: language) }
+                ?? L10n.t("license.line.test", in: language)
         }
     }
 

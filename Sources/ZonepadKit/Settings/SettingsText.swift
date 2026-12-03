@@ -93,6 +93,8 @@ enum SettingsText {
         case "left-to-right": return "Left to right"
         case "top-to-bottom": return "Top to bottom"
         case "uuids": return "UUID list"
+        case "en": return Language.en.name  // §24.5: each language in its own name
+        case "ko": return Language.ko.name
         default: return value.prefix(1).uppercased() + value.dropFirst()
         }
     }

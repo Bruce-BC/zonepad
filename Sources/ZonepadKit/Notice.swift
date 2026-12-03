@@ -185,13 +185,11 @@ public final class AbnormalExitNotice {
 
     public static func notice(for previous: PreviousRun, keyName: String? = "b", prefixTwice: Bool = false) -> Notice {
         let prefix = prefixTwice ? "prefix ×2" : "prefix"
-        let keyboard = keyName.map {
-            "\n키보드: \(prefix) → 모니터 번호 화면에서 \($0) → return = 보고서 만들기 · x = 닫기 · esc = 뒤로 (메뉴 막대에도 항목)"
-        }
-            ?? "\n메뉴 막대 「지난번 비정상 종료 — 보고서 만들기…」 로도 답할 수 있음"
-        return Notice(title: "지난번 zonepad 가 비정상 종료됐습니다 (\(ErrorCode.ze901.rawValue))",
-                      message: previous.doctorLine + "\n보고서 (zip) 는 이 Mac 에만 만들어지고 자동으로 보내지지 않음" + keyboard,
-                      primary: "보고서 만들기", secondary: "닫기")
+        let keyboard = keyName.map { L10n.t("notice.abnormalExit.keyboard", prefix, $0) }
+            ?? L10n.t("notice.abnormalExit.menuOnly", MenuBarController.abnormalExitMenuTitle)
+        return Notice(title: L10n.t("notice.abnormalExit.title", ErrorCode.ze901.rawValue),
+                      message: previous.doctorLine + "\n" + L10n.t("notice.abnormalExit.local") + "\n" + keyboard,
+                      primary: L10n.t("notice.makeReport"), secondary: L10n.t("common.close"))
     }
 
     /// Returns at once; nothing for a clean exit.

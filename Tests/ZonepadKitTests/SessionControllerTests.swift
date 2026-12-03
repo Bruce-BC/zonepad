@@ -778,7 +778,7 @@ final class SessionControllerTests: XCTestCase {
         down(s, .digit1); down(s, .digit2)
         guard case .zones(_, _, _, let lit, _, _, _, let caption, _, _) = o.lastScene else { return XCTFail() }
         XCTAssertEqual(lit, [1, 2])
-        XCTAssertEqual(caption, "고정 창 2개 — 겹쳐 배치")
+        XCTAssertEqual(caption, "2 pinned windows — placed on top")
         up(s, .digit2); up(s, .digit1)
         XCTAssertEqual(w.setFrameCalls, [r.expected("2.3.12")])
         XCTAssertEqual(a.setFrameCalls.count, 1); XCTAssertEqual(b.setFrameCalls.count, 1)
@@ -796,7 +796,7 @@ final class SessionControllerTests: XCTestCase {
         prefix(s); tap(s, .digit2); tap(s, .digit3)
         down(s, .digit1); down(s, .digit2)
         guard case .zones(_, _, _, _, _, _, _, let caption, _, _) = o.lastScene else { return XCTFail() }
-        XCTAssertEqual(caption, "자리 겹침 — 겹쳐 배치")
+        XCTAssertEqual(caption, "Spot taken — placed on top")
         up(s, .digit2); up(s, .digit1)
         XCTAssertEqual(a.setFrameCalls.last, r.expected("2.3.12"))
         XCTAssertEqual(b.setFrameCalls.count, 1, "B stays")
@@ -812,7 +812,7 @@ final class SessionControllerTests: XCTestCase {
         let w = win(1000, 600); r.ax.focused = w
         prefix(s); tap(s, .grave)
         guard case .zones(_, _, _, _, _, _, _, let caption, _, _) = o.lastScene else { return XCTFail() }
-        XCTAssertEqual(caption, "★1 2.3.12 · 고정 창 2개 — 겹쳐 배치")
+        XCTAssertEqual(caption, "★1 2.3.12 · 2 pinned windows — placed on top")
     }
 
     func testPinModeOverrideTakesEffectInTheNextSession() {

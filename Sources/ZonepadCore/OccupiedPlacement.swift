@@ -78,7 +78,7 @@ public enum OccupiedPlacement {
     /// windows) that placement overlaps instead. Returns the caption saying so, nil when the swap is defined. Kept in
     /// this one function so the rule can change.
     public static func swapFallback(occupants n: Int) -> String? {
-        n >= 2 ? "고정 창 \(n)개 — 겹쳐 배치" : nil
+        n >= 2 ? L10n.t("overlay.swapFallback", n) : nil
     }
 
     /// §16.23 [제안 — 사용자 확인 필요] (Task 3i review I3): when the moving window's previous frame overlaps the target
@@ -87,7 +87,7 @@ public enum OccupiedPlacement {
     /// Kept next to `swapFallback(occupants:)` so the rules can change together.
     public static func swapFallback(previous: Rect, zones: Set<Int>, zoneFrames: [Int: Rect]) -> String? {
         let frames = zoneFrames.filter { zones.contains($0.key) }
-        return ZoneLocking.locked(zoneFrames: frames, pinned: [previous]).isEmpty ? nil : "자리 겹침 — 겹쳐 배치"
+        return ZoneLocking.locked(zoneFrames: frames, pinned: [previous]).isEmpty ? nil : L10n.t("overlay.overlapTaken")
     }
 
     /// Where the displaced window goes: `previous` (the moving window's frame, re-read from the OS just before the

@@ -69,7 +69,7 @@ final class LicenseServiceTests: XCTestCase {
         now = now.addingTimeInterval(5 * 86_400)
         let late = makeService(FakeLicenseProvider(), store: store)
         XCTAssertFalse(late.allowsTiling)
-        XCTAssertEqual(late.menuLine, "체험 종료")
+        XCTAssertEqual(late.menuLine, "Trial ended")
     }
 
     // MARK: - activate / refresh / deactivate
@@ -89,7 +89,7 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(saved?.activationID, "act-1")
         XCTAssertEqual(saved?.lastValidated, now)
         XCTAssertEqual(s.entitlement, .licensed(.lifetime))
-        XCTAssertEqual(s.menuLine, "라이선스: 평생")
+        XCTAssertEqual(s.menuLine, "License: lifetime")
         XCTAssertFalse(outcome.message.contains("ZP-AAAA-1234"), "never echo the key")
 
         // the same key again on this Mac → no second seat
@@ -107,7 +107,7 @@ final class LicenseServiceTests: XCTestCase {
         let outcome = await s.activate(key: "ZP-AAAA-1234")
         XCTAssertFalse(outcome.ok)
         XCTAssertTrue(outcome.limitReached)
-        XCTAssertEqual(outcome.message, "이 키는 2대에서 쓰는 중 — 『기기 관리』 에서 쓰지 않는 Mac 을 해제")
+        XCTAssertEqual(outcome.message, "This key is in use on 2 Macs — deactivate one you no longer use in Manage Devices")
         XCTAssertNil(store.items[LicenseService.licenseAccount])
         XCTAssertEqual(s.entitlement, .trial(daysLeft: 7), "the trial keeps running")
 
@@ -124,7 +124,7 @@ final class LicenseServiceTests: XCTestCase {
         let s = makeService(nil)
         let outcome = await s.activate(key: "ZP-1")
         XCTAssertFalse(outcome.ok)
-        XCTAssertEqual(outcome.message, "라이선스 서버 설정 없음")
+        XCTAssertEqual(outcome.message, "No license server configured")
         XCTAssertEqual(s.entitlement, .trial(daysLeft: 7), "trial logic still works")
         await s.refresh()  // no provider: nothing to check
     }
@@ -195,8 +195,8 @@ final class LicenseServiceTests: XCTestCase {
         XCTAssertEqual(store.items[LicenseService.trialAccount], saved, "no trial written over the real one")
         XCTAssertEqual(store.writes, 0)
         XCTAssertTrue(s.allowsTiling, "fail-open while unreadable")
-        XCTAssertEqual(s.menuLine, "라이선스 저장소 읽기 실패")
-        XCTAssertTrue(s.doctorLine.hasPrefix("license: 라이선스 저장소 읽기 실패"), s.doctorLine)
+        XCTAssertEqual(s.menuLine, "Cannot read the license store")
+        XCTAssertTrue(s.doctorLine.hasPrefix("license: Cannot read the license store"), s.doctorLine)
         await s.tick()  // still failing: nothing written, no provider call
         XCTAssertEqual(store.writes, 0)
         XCTAssertTrue(s.allowsTiling)
@@ -205,7 +205,7 @@ final class LicenseServiceTests: XCTestCase {
         await s.tick()  // the read succeeds → real records in effect
         XCTAssertEqual(s.entitlement, .expired, "the real trial, not a fresh one")
         XCTAssertFalse(s.allowsTiling)
-        XCTAssertEqual(s.menuLine, "체험 종료")
+        XCTAssertEqual(s.menuLine, "Trial ended")
         let after = store.items[LicenseService.trialAccount].flatMap { try? JSONDecoder().decode(TrialRecord.self, from: $0) }
         XCTAssertEqual(after?.firstLaunch, realTrial.firstLaunch)
     }
@@ -217,7 +217,7 @@ final class LicenseServiceTests: XCTestCase {
         let s = makeService(FakeLicenseProvider(), store: store)
         XCTAssertEqual(store.items[LicenseService.trialAccount], Data("not json".utf8), "never overwritten")
         XCTAssertTrue(s.allowsTiling)
-        XCTAssertEqual(s.menuLine, "라이선스 저장소 읽기 실패")
+        XCTAssertEqual(s.menuLine, "Cannot read the license store")
     }
 
     func testRefreshUpdatesSubscriptionValidation() async throws {

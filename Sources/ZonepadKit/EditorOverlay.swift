@@ -35,22 +35,22 @@ enum SplitEditorLayout {
 
 /// The editors' key hints (top of the display; §20.1 left-hand keys, aliases in the manual).
 enum EditorCaption {
-    static let slots = "분할 편집 — 칸 키 (1 2 3 q w e a s d z x c) · esc 뒤로"
+    static var slots: String { L10n.t("editor.slots") }
 
     static func splitEditor(_ preset: PresetKey, _ e: SplitEditor) -> String {
         let confirm = e.confirmKey.name
         switch e.stage {
         case .size:
-            return "\(preset.rawValue) 크기 \(e.columnCount) × \(e.rowCount) — a d 열 · w s 행 · \(confirm) 다음 · x 칸 비우기 · esc 취소"
+            return L10n.t("editor.size", preset.rawValue, e.columnCount, e.rowCount, confirm)
         case .paint:
-            return "\(preset.rawValue) 구역 — w a s d 커서 · shift 선택 · 1–9 구역 · x 지우기 · \(confirm) 다음 · esc 뒤로"
+            return L10n.t("editor.zones", preset.rawValue, confirm)
         case .weights:
-            return "\(preset.rawValue) 비율 — q e 열 · shift+q e 행 · w a s d 커서 · \(confirm) 저장 · esc 뒤로"
+            return L10n.t("editor.weights", preset.rawValue, confirm)
         }
     }
 
     static func monitorOrder(_ e: MonitorOrderEditor) -> String {
-        "새 \(e.pressed.count + 1)번이 될 모니터의 지금 번호 — z 되돌리기 · c 기본 순서 · space 저장 · esc 취소"
+        L10n.t("editor.order", e.pressed.count + 1)
     }
 }
 

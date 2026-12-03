@@ -25,11 +25,14 @@ public enum WindowMode: String, CaseIterable, Codable, Sendable {
     }
 
     /// The word the menu, the HUD and the CLI show (`Mode: Magnet`).
-    public var title: String {
+    /// The interface name (§24.5: the language in effect).
+    public var title: String { title(in: nil) }
+
+    public func title(in language: Language?) -> String {
         switch self {
-        case .normal: return "Normal"
-        case .magnet: return "Magnet"
-        case .locked: return "Locked"
+        case .normal: return L10n.t("mode.normal", in: language)
+        case .magnet: return L10n.t("mode.magnet", in: language)
+        case .locked: return L10n.t("mode.locked", in: language)
         }
     }
 }

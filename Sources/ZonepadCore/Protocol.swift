@@ -65,6 +65,9 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case unlock
     /// §24.1 ZP-85: `zonepad settings` — open the settings window.
     case settings
+    /// §24.5 ZP-89: `zonepad language en|ko|status` — the interface language (written to config.toml `[general]
+    /// language`); nil = status. CLI replies themselves stay English.
+    case language(Language?)
 }
 
 /// §21.4: `zonepad report` defaults and parsing.
@@ -188,6 +191,7 @@ public enum CLIParser {
       preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
       monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
       settings                                      open the settings window (every option, keyboard only)
+      language <en|ko|status>                       interface language of menus, overlay and settings (CLI stays English)
       reload                                        reload config.toml
       doctor                                        check config, shortcuts, permission, license
       license <activate <key>|status|deactivate>    license commands (the free build answers: not required)
@@ -242,6 +246,12 @@ public enum CLIParser {
             case "settings": return req(.settings)
             default: return req(.quit)
             }
+        case "language":  // §24.5
+            let usage = "language needs one of: en ko status"
+            guard a.count == 1 else { return fail(usage) }
+            if a[0] == "status" { return req(.language(nil)) }
+            guard let l = Language(rawValue: a[0]) else { return fail(usage) }
+            return req(.language(l))
         case "mode":  // §23.1
             let usage = "mode needs one of: normal magnet locked status --reset"
             guard let first = a.first else { return fail(usage) }

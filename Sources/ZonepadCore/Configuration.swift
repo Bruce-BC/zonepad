@@ -142,6 +142,9 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     /// §21.5 ZP-74 · §21.6: `[report] issues_repo` — `owner/name` of the GitHub repository whose bug form 「버그 보고…」
     /// opens; empty (default, §21.6 not decided yet) = the menu makes the zip and opens the guideline only.
     public var reportIssuesRepo: String = ""
+    /// §24.5 ZP-89: `[general] language` — `"en"` (default) or `"ko"`; menus, overlay notes, notices and the settings
+    /// window. CLI replies, doctor and logs stay English.
+    public var language: Language = .en
     /// §17.8 ZP-55: `[multi]` multi-mapping settings.
     public var multi = MultiSettings()
     /// §20.1 ZP-56: `[keys]` left-hand keys of the session screens.
@@ -216,6 +219,7 @@ private struct RawConfig: Decodable {
     var pinning: RawPinning?
     var focusControl: RawFocusControl?
     var wildcard: RawWildcard?
+    var general: RawGeneral?
     var debug: RawDebug?
     var multi: RawMulti?
     var keys: RawKeys?
@@ -226,7 +230,7 @@ private struct RawConfig: Decodable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
-        case placement, report
+        case placement, report, general
         case windowMode = "window_mode"
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
@@ -283,6 +287,11 @@ private struct RawPinning: Decodable {
     var enabled: Bool?
     var onOccupied: String?
     enum CodingKeys: String, CodingKey, CaseIterable { case enabled; case onOccupied = "on_occupied" }
+}
+
+private struct RawGeneral: Decodable {
+    var language: String?
+    enum CodingKeys: String, CodingKey, CaseIterable { case language }
 }
 
 private struct RawWildcard: Decodable {
@@ -506,6 +515,7 @@ public struct ConfigurationLoader {
             "pinning": keys(RawPinning.CodingKeys.self, "pinning"),
             "focus_control": keys(RawFocusControl.CodingKeys.self, "focus_control"),
             "wildcard": keys(RawWildcard.CodingKeys.self, "wildcard"),
+            "general": keys(RawGeneral.CodingKeys.self, "general"),
             "debug": keys(RawDebug.CodingKeys.self, "debug"),
             "multi": keys(RawMulti.CodingKeys.self, "multi"),
             "keys": keys(RawKeys.CodingKeys.self, "keys"),
@@ -660,6 +670,10 @@ public struct ConfigurationLoader {
             c.pinningOnOccupied = policy
         }
         if let b = raw.wildcard?.enabled { c.wildcardEnabled = b }
+        if let v = raw.general?.language {
+            guard let l = Language(rawValue: v) else { throw err("general.language must be en or ko, got '\(v)'", "general", "language") }
+            c.language = l
+        }
         if let b = raw.look?.native { c.lookNative = b }
         if let b = raw.debug?.placementTrace { c.placementTrace = b }
         if let v = raw.debug?.logLevel {

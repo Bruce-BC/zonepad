@@ -83,6 +83,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// The files changed (the store reloaded): the open window shows the new values.
     public func refresh() {
+        window?.title = SettingsText.windowTitle  // §24.5: the language may have changed
         guard isVisible else { return }
         model.refresh()
     }

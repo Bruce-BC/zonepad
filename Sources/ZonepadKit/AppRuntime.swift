@@ -136,6 +136,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         store.reload()
         let config = store.current
         appLog.level = config.logLevel
+        L10n.language = config.language  // §24.5 ZP-89: before any menu, overlay or notice text
         let licenseService = LicenseService.app()  // started; nil in the free build
         license = licenseService
         service = PlacementService(accessibility: accessibility, displays: SystemDisplays(), feedback: SystemFeedback(),
@@ -506,6 +507,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func configurationChanged(_ result: Result<ZonepadConfiguration, ConfigError>) {
         // the session applies it when idle and hands it back through `configurationApplied` (mover, overlay)
         if case .success(let c) = result { appLog.level = c.logLevel }  // §21.2 `[debug] log_level`
+        if case .success(let c) = result, c.language != L10n.language {  // §24.5 ZP-89: no restart
+            L10n.language = c.language
+            menu?.languageChanged()  // the icon's description and tooltip; the menu itself is rebuilt each time it opens
+        }
         if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
         settings?.refresh()  // §24.4: a hand edit shows in the open window (its error too)
@@ -592,6 +597,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                        openURL: { NSWorkspace.shared.open($0) })  // §26.1 ZP-67 `zonepad support`
         handler.lastExit = { [weak self] in self?.runMarker.previous }  // §21.3 doctor `last_exit:`
         handler.openSettings = { [weak self] in self?.settings?.show() }  // §24.1 `zonepad settings`
+        handler.configURL = store.url  // §24.5 `zonepad language en|ko`
         handler.makeReport = { [weak self] since, out in  // §21.4 `zonepad report`
             guard let self else { return Self.gone }
             switch self.buildReport(since: since, out: out) {
@@ -646,7 +652,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let extra = store.warnings.map { "\nwarning: \($0)" }.joined()
             return ZonepadResponse(ok: true, message: "reloaded \(store.url.path)" + extra)
         case .failure(let e):
-            return ZonepadResponse(ok: false, message: "\(AppStatus.configErrorText(e)): \(e.message) — previous configuration kept",
+            return ZonepadResponse(ok: false, message: "\(AppStatus.configErrorText(e, in: .en)): \(e.message) — previous configuration kept",
                                    code: e.code)
         }
     }
@@ -662,7 +668,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append(CommandHandler.windowModeLine(service.modes.mode, source: service.modes.source,
                                                    mouse: tap.isMouseListening))  // §23
         if let e = store.lastError {
-            lines.append("config: \(AppStatus.configErrorText(e)) \(e.code.rawValue): \(e.message) (\(store.url.path)) — previous configuration in use")
+            lines.append("config: \(AppStatus.configErrorText(e, in: .en)) \(e.code.rawValue): \(e.message) (\(store.url.path)) — previous configuration in use")
         } else {
             lines.append("config: ok (\(store.url.path))")
         }

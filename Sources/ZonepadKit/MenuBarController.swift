@@ -20,16 +20,17 @@ public struct AppStatus: Equatable {
         return .normal
     }
 
-    public static func configErrorText(_ e: ConfigError) -> String {
-        e.line.map { "config error (line \($0))" } ?? "config error"
+    /// `language` nil = the language in effect; the CLI and doctor pass `.en` (§24.5).
+    public static func configErrorText(_ e: ConfigError, in language: Language? = nil) -> String {
+        e.line.map { L10n.t("status.configErrorLine", $0, in: language) } ?? L10n.t("status.configError", in: language)
     }
 
     public var lines: [String] {
         var l: [String] = []
-        if !trusted { l.append("No Accessibility permission") }
-        if secureInput { l.append("Secure Input on — keys blocked") }
+        if !trusted { l.append(L10n.t("status.noPermission")) }
+        if secureInput { l.append(L10n.t("status.secureInput")) }
         if let e = configError { l.append(Self.configErrorText(e)) }
-        return l.isEmpty ? ["zonepad: running"] : l
+        return l.isEmpty ? [L10n.t("status.running")] : l
     }
 }
 
@@ -52,23 +53,25 @@ public struct MenuBarIcon: Hashable {
     public static func `for`(status: AppStatus?, mode: WindowMode) -> MenuBarIcon {
         switch status?.kind ?? .normal {
         case .noPermission:
-            return MenuBarIcon(symbols: ["exclamationmark.triangle"], badge: nil, description: "zonepad — No Accessibility permission")
+            return MenuBarIcon(symbols: ["exclamationmark.triangle"], badge: nil, description: L10n.t("icon.noPermission"))
         case .secureInput:
-            return MenuBarIcon(symbols: secureInputSymbols, badge: nil, description: "zonepad — Secure Input on, keys blocked")
+            return MenuBarIcon(symbols: secureInputSymbols, badge: nil, description: L10n.t("icon.secureInput"))
         case .configError:
-            return MenuBarIcon(symbols: ["exclamationmark.circle"], badge: nil, description: "zonepad — config error")
+            return MenuBarIcon(symbols: ["exclamationmark.circle"], badge: nil, description: L10n.t("icon.configError"))
         case .normal:
             break
         }
         switch mode {
-        case .normal: return MenuBarIcon(symbols: [baseSymbol], badge: nil, description: "zonepad — Normal mode")
-        case .magnet: return MenuBarIcon(symbols: [baseSymbol], badge: .magnet, description: "zonepad — Magnet mode")
-        case .locked: return MenuBarIcon(symbols: [baseSymbol], badge: .lock, description: "zonepad — Locked mode")
+        case .normal: return MenuBarIcon(symbols: [baseSymbol], badge: nil, description: L10n.t("icon.mode", mode.title))
+        case .magnet: return MenuBarIcon(symbols: [baseSymbol], badge: .magnet, description: L10n.t("icon.mode", mode.title))
+        case .locked: return MenuBarIcon(symbols: [baseSymbol], badge: .lock, description: L10n.t("icon.mode", mode.title))
         }
     }
 
     /// The menu's first line: `Mode: Magnet`.
-    public static func modeLine(_ mode: WindowMode) -> String { "Mode: \(mode.title)" }
+    public static func modeLine(_ mode: WindowMode, in language: Language? = nil) -> String {
+        L10n.t("menu.modeLine", mode.title(in: language), in: language)
+    }
 
     /// The 18 pt template image: the symbol, and the badge in the bottom-right corner over a knocked-out disc so it
     /// reads on light and dark menu bars alike.
@@ -181,24 +184,25 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public var onUnlockWindow: (() -> Void)?
     private var shownMode: WindowMode = .normal
 
-    public static let settingsMenuTitle = "설정…"
-    public static let splitEditorMenuTitle = "분할 편집…"
-    public static let monitorOrderMenuTitle = "모니터 순서…"
+    // §24.5 ZP-89: computed — the menu is rebuilt each time it opens, so a language change shows at once
+    public static var settingsMenuTitle: String { L10n.t("menu.settings") }
+    public static var splitEditorMenuTitle: String { L10n.t("menu.splitEditor") }
+    public static var monitorOrderMenuTitle: String { L10n.t("menu.monitorOrder") }
 
-    public static let licenseMenuTitle = "라이선스…"
-    public static let deactivateMenuTitle = "이 Mac 해제"
-    public static let manageDevicesMenuTitle = "기기 관리…"
+    public static var licenseMenuTitle: String { L10n.t("menu.license") }
+    public static var deactivateMenuTitle: String { L10n.t("menu.deactivate") }
+    public static var manageDevicesMenuTitle: String { L10n.t("menu.manageDevices") }
     /// §26.1 ZP-67 / ZP-68: the only in-app donation mention — no popup, no launch-count reminder.
-    public static let supportMenuTitle = "후원…"
+    public static var supportMenuTitle: String { L10n.t("menu.support") }
     /// §21.4 / §21.5: same as `zonepad report` (+ the bug form when `[report] issues_repo` is set).
-    public static let bugReportMenuTitle = "버그 보고…"
-    public static let abnormalExitMenuTitle = "지난번 비정상 종료 — 보고서 만들기…"
-    /// §23.1 / §23.3 (user-facing strings in one place; Task 11b moves them to the string table).
-    public static let windowModeMenuTitle = "창 모드"
-    public static let unlockMenuTitle = "이 창 고정 풀기"
+    public static var bugReportMenuTitle: String { L10n.t("menu.bugReport") }
+    public static var abnormalExitMenuTitle: String { L10n.t("menu.abnormalExit") }
+    /// §23.1 / §23.3.
+    public static var windowModeMenuTitle: String { L10n.t("menu.windowMode") }
+    public static var unlockMenuTitle: String { L10n.t("menu.unlock") }
 
     /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
-    public static let pinMenuTitle = "배치 구역 고정"
+    public static var pinMenuTitle: String { L10n.t("menu.pin") }
 
     public static func pinMenuChecked(pins: PinStore, configuration: ZonepadConfiguration) -> Bool {
         pins.isEnabled(configuration)
@@ -231,6 +235,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         shownMode = mode
         refreshIcon()
     }
+
+    /// §24.5 ZP-89: the language changed — the icon's description and tooltip follow at once.
+    public func languageChanged() { refreshIcon() }
 
     private func refreshIcon() {
         let icon = MenuBarIcon.for(status: status, mode: shownMode)
@@ -293,7 +300,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         for line in status?.lines ?? [] { info(line) }
         if let line = license?.statusLine() { info(line) }
         if status?.trusted == false {
-            items.append(action("Open Accessibility Settings…", #selector(MenuBarController.openAccessibility)))
+            items.append(action(L10n.t("menu.openAccessibility"), #selector(MenuBarController.openAccessibility)))
         }
         items.append(.separator())
         if settings {  // §24.1: the main way to change options; the file items stay for advanced users
@@ -302,9 +309,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             s.keyEquivalentModifierMask = .command
             items.append(s)
         }
-        items.append(action("Reload Config", #selector(MenuBarController.reload)))
-        items.append(action("Open Config", #selector(MenuBarController.openConfig)))
-        let login = action("Start at Login", #selector(MenuBarController.toggleLogin))
+        items.append(action(L10n.t("menu.reloadConfig"), #selector(MenuBarController.reload)))
+        items.append(action(L10n.t("menu.openConfig"), #selector(MenuBarController.openConfig)))
+        let login = action(L10n.t("menu.startAtLogin"), #selector(MenuBarController.toggleLogin))
         login.state = loginOn ? .on : .off
         items.append(login)
         let pins = action(Self.pinMenuTitle, #selector(MenuBarController.togglePinsItem))
@@ -327,7 +334,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         items.append(.separator())
         if bugReport { items.append(action(Self.bugReportMenuTitle, #selector(MenuBarController.bugReportItem))) }
         if donationURL != nil { items.append(action(Self.supportMenuTitle, #selector(MenuBarController.openSupport))) }
-        items.append(action("Quit zonepad", #selector(MenuBarController.quit)))
+        items.append(action(L10n.t("menu.quit"), #selector(MenuBarController.quit)))
         return items
     }
 
@@ -353,7 +360,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func toggleLogin() {
         if let message = LoginItem.setEnabled(!LoginItem.isEnabled) {
             let alert = NSAlert()
-            alert.messageText = "Start at Login could not be changed"
+            alert.messageText = L10n.t("alert.loginFailed")
             alert.informativeText = message
             NSApp.activate()  // an accessory app's alert would otherwise open behind the frontmost app
             alert.runModal()
@@ -378,7 +385,7 @@ final class ModeChoice: NSObject {
 public enum DiagnosticDialogs {
     /// A report that could not be made (disk, permission) — shown without blocking main (`NoticePresenting`).
     public static func reportFailed(_ message: String) -> Notice {
-        Notice(title: "보고서를 만들지 못했습니다", message: message, primary: "확인", secondary: "닫기")
+        Notice(title: L10n.t("notice.reportFailed"), message: message, primary: L10n.t("common.ok"), secondary: L10n.t("common.close"))
     }
 }
 
@@ -406,10 +413,10 @@ public enum LicenseDialogs {
     /// 「라이선스…」: the key, or nil when cancelled.
     public static func askKey(statusLine: String?) -> String? {
         let alert = NSAlert()
-        alert.messageText = "라이선스 키 입력"
-        alert.informativeText = [statusLine, "구매 메일의 키를 붙여 넣고 return"].compactMap { $0 }.joined(separator: "\n")
-        alert.addButton(withTitle: "활성화")
-        alert.addButton(withTitle: "취소").keyEquivalent = "\u{1b}"  // esc (NSAlert maps it only for "Cancel")
+        alert.messageText = L10n.t("license.askKey.title")
+        alert.informativeText = [statusLine, L10n.t("license.askKey.help")].compactMap { $0 }.joined(separator: "\n")
+        alert.addButton(withTitle: L10n.t("license.activate"))
+        alert.addButton(withTitle: L10n.t("common.cancel")).keyEquivalent = "\u{1b}"  // esc (NSAlert maps it only for "Cancel")
         let field = KeyField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         field.placeholderString = "ZP-…"
         field.usesSingleLineMode = true
@@ -428,14 +435,15 @@ public enum LicenseDialogs {
     /// 「기기 관리」 opens `portal`; otherwise `portal` is nil and both choices just close it.
     public static func notice(_ outcome: LicenseOutcome, portal: URL?) -> (notice: Notice, portal: URL?) {
         let offerPortal = outcome.limitReached && portal != nil
-        let n = Notice(title: outcome.ok ? "zonepad 라이선스" : "라이선스 처리 실패", message: outcome.message,
-                       primary: offerPortal ? "기기 관리" : "확인", secondary: "닫기")
+        let n = Notice(title: L10n.t(outcome.ok ? "license.notice.ok" : "license.notice.failed"), message: outcome.display,
+                       primary: offerPortal ? L10n.t("license.manageDevices") : L10n.t("common.ok"), secondary: L10n.t("common.close"))
         return (n, offerPortal ? portal : nil)
     }
 
     /// §18.8: a zonepad chord pressed after the trial (licensed variant only); primary = 「라이선스…」. Shown through
     /// `NoticePresenting` — it appears on a key press, not a menu choice, so it must not block main (Task 9 fix 1).
-    public static let trialEnded = Notice(title: "zonepad 체험 종료",
-                                          message: "7일 체험이 끝나 단축키가 꺼짐 — 라이선스 키를 넣으면 바로 다시 동작",
-                                          primary: "라이선스…", secondary: "닫기")
+    public static var trialEnded: Notice {
+        Notice(title: L10n.t("license.trialEnded.title"), message: L10n.t("license.trialEnded.message"),
+               primary: L10n.t("menu.license"), secondary: L10n.t("common.close"))
+    }
 }

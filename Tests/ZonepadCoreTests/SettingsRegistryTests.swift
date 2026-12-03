@@ -8,6 +8,7 @@ final class SettingsRegistryTests: XCTestCase {
         "prefix": [.text("ctrl+alt+z")],
         "overlay.show_on_prefix": [.bool(false)],
         "wildcard.enabled": [.bool(false)],
+        "general.language": [.text("ko")],
         "placement.target_fullscreen": [.text("refuse")],
         "gap": [.double(4), .double(0)],
         "cursor_follows_focus": [.bool(true)],

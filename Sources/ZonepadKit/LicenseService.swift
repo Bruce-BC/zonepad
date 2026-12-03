@@ -4,11 +4,23 @@ import ZonepadCore
 /// What a license action tells the menu / CLI.
 public struct LicenseOutcome: Equatable, Sendable {
     public var ok: Bool
+    /// English: the CLI reply (§24.5 — CLI stays English).
     public var message: String
+    /// The interface language (§24.5): the notice shows this.
+    public var display: String
     /// The key already has the maximum number of Macs: offer 「기기 관리」 (the customer portal).
     public var limitReached: Bool
     public init(ok: Bool, message: String, limitReached: Bool = false) {
-        self.ok = ok; self.message = message; self.limitReached = limitReached
+        self.ok = ok; self.message = message; self.display = message; self.limitReached = limitReached
+    }
+
+    /// A table text: English for the CLI, the language in effect for the notice.
+    public init(ok: Bool, _ text: (Language?) -> String, limitReached: Bool = false) {
+        self.ok = ok; self.message = text(.en); self.display = text(nil); self.limitReached = limitReached
+    }
+
+    public init(ok: Bool, key: String, limitReached: Bool = false) {
+        self.init(ok: ok, { L10n.t(key, in: $0) }, limitReached: limitReached)
     }
 }
 
@@ -19,9 +31,7 @@ public final class LicenseService: @unchecked Sendable {
     public static let licenseAccount = "license"
     public static let trialAccount = "trial"
     public static let notRequiredLine = "license: not required (free build)"
-    public static let limitMessage = "이 키는 2대에서 쓰는 중 — 『기기 관리』 에서 쓰지 않는 Mac 을 해제"
-    public static let notConfiguredMessage = "라이선스 서버 설정 없음"
-    public static let storeUnreadableMessage = "라이선스 저장소 읽기 실패"
+    public static func storeUnreadableMessage(_ language: Language? = nil) -> String { L10n.t("license.msg.storeUnreadable", in: language) }
     /// Between two checks with the provider (§18.3: at launch and every 24 h).
     public static let refreshInterval: TimeInterval = 24 * 3_600
 
@@ -130,14 +140,20 @@ public final class LicenseService: @unchecked Sendable {
     /// Menu bar status line; nil in the license-free build (no license items).
     public var menuLine: String? {
         guard LicenseState.isRequired else { return nil }
-        if storeUnreadable { return Self.storeUnreadableMessage }
-        return LicenseState.menuLine(entitlement, license: license, timeZone: calendar.timeZone)
+        return menuLine(in: nil)
+    }
+
+    /// The status line in `language` (nil = the language in effect); nil in the license-free build.
+    func menuLine(in language: Language?) -> String? {
+        guard LicenseState.isRequired else { return nil }
+        if storeUnreadable { return Self.storeUnreadableMessage(language) }
+        return LicenseState.menuLine(entitlement, license: license, timeZone: calendar.timeZone, language: language)
     }
 
     /// `zonepad doctor` / `zonepad license status`.
     public var doctorLine: String {
         guard LicenseState.isRequired else { return Self.notRequiredLine }
-        if storeUnreadable { return "license: \(Self.storeUnreadableMessage) (license file) — tiling stays on; read retried hourly" }
+        if storeUnreadable { return "license: \(Self.storeUnreadableMessage(.en)) (license file) — tiling stays on; read retried hourly" }
         let r = license
         let e = entitlement
         var line = "license: " + LicenseState.plainLine(e, license: r, timeZone: calendar.timeZone)
@@ -150,12 +166,12 @@ public final class LicenseService: @unchecked Sendable {
     public func activate(key raw: String) async -> LicenseOutcome {
         guard LicenseState.isRequired else { return LicenseOutcome(ok: false, message: Self.notRequiredLine) }
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return LicenseOutcome(ok: false, message: "키가 비어 있음") }
-        guard let provider else { return LicenseOutcome(ok: false, message: Self.notConfiguredMessage) }
+        guard !key.isEmpty else { return LicenseOutcome(ok: false, key: "license.msg.emptyKey") }
+        guard let provider else { return LicenseOutcome(ok: false, key: "license.msg.notConfigured") }
         let device = deviceID()
         let previous = license
         if let p = previous, p.key == key, p.deviceID == device {  // §18.10: the same Mac never takes a second seat
-            return LicenseOutcome(ok: true, message: "이미 활성화됨 — \(menuLine ?? "")")
+            return LicenseOutcome(ok: true, { L10n.t("license.msg.alreadyActive", self.menuLine(in: $0) ?? "", in: $0) })
         }
         var r: LicenseRecord
         do {
@@ -168,26 +184,26 @@ public final class LicenseService: @unchecked Sendable {
             try store.save(r, account: Self.licenseAccount)
         } catch {
             try? await provider.deactivate(r)  // give the seat back: the app could not keep the record
-            return LicenseOutcome(ok: false, message: "라이선스 파일에 저장 실패 — 다시 시도")
+            return LicenseOutcome(ok: false, key: "license.msg.saveFailed")
         }
         lock.withLock { record = r; lastRefresh = now() }
         if let p = previous { try? await provider.deactivate(p) }  // the replaced key's seat on this Mac, best effort
         changed()
-        return LicenseOutcome(ok: true, message: "활성화됨 — \(menuLine ?? "")")
+        return LicenseOutcome(ok: true, { L10n.t("license.msg.activated", self.menuLine(in: $0) ?? "", in: $0) })
     }
 
     /// 「이 Mac 해제」: frees the seat with the provider, then forgets the record; offline → kept, retry later.
     public func deactivate() async -> LicenseOutcome {
         guard LicenseState.isRequired else { return LicenseOutcome(ok: false, message: Self.notRequiredLine) }
-        guard let r = license else { return LicenseOutcome(ok: false, message: "이 Mac 에 활성화된 라이선스 없음") }
-        guard let provider else { return LicenseOutcome(ok: false, message: Self.notConfiguredMessage) }
+        guard let r = license else { return LicenseOutcome(ok: false, key: "license.msg.noLicense") }
+        guard let provider else { return LicenseOutcome(ok: false, key: "license.msg.notConfigured") }
         do {
             try await provider.deactivate(r)
         } catch {
-            return LicenseOutcome(ok: false, message: "해제 실패 (오프라인) — 이 Mac 의 라이선스는 그대로 · 네트워크 연결 뒤 다시 시도")
+            return LicenseOutcome(ok: false, key: "license.msg.offlineDeactivate")
         }
         forget(r)
-        return LicenseOutcome(ok: true, message: "이 Mac 해제됨 — 자리 반환")
+        return LicenseOutcome(ok: true, key: "license.msg.deactivated")
     }
 
     /// §18.3 / §18.9: asks the provider about the stored key. Only an explicit revoke removes it; network errors
@@ -234,10 +250,10 @@ public final class LicenseService: @unchecked Sendable {
 
     static func outcome(_ e: LicenseError) -> LicenseOutcome {
         switch e {
-        case .limitReached: return LicenseOutcome(ok: false, message: limitMessage, limitReached: true)
-        case .invalidKey: return LicenseOutcome(ok: false, message: "키를 확인할 수 없음 — 입력한 키를 다시 확인")
-        case .network: return LicenseOutcome(ok: false, message: "라이선스 서버에 연결할 수 없음 — 네트워크 확인 뒤 다시 시도")
-        case .notConfigured: return LicenseOutcome(ok: false, message: notConfiguredMessage)
+        case .limitReached: return LicenseOutcome(ok: false, key: "license.msg.limit", limitReached: true)
+        case .invalidKey: return LicenseOutcome(ok: false, key: "license.msg.invalidKey")
+        case .network: return LicenseOutcome(ok: false, key: "license.msg.network")
+        case .notConfigured: return LicenseOutcome(ok: false, key: "license.msg.notConfigured")
         }
     }
 }

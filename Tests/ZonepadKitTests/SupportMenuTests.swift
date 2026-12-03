@@ -20,12 +20,12 @@ final class SupportMenuTests: XCTestCase {
 
     func testDonationItemShownWithLink() {
         let t = titles(donationURL: URL(string: "https://example.org/donate")!)
-        XCTAssertEqual(MenuBarController.supportMenuTitle, "후원…")
-        XCTAssertEqual(t.filter { $0 == "후원…" }.count, 1, "\(t)")
-        XCTAssertEqual(t.suffix(2), ["후원…", "Quit zonepad"])
+        XCTAssertEqual(MenuBarController.supportMenuTitle, "Sponsor…")
+        XCTAssertEqual(t.filter { $0 == "Sponsor…" }.count, 1, "\(t)")
+        XCTAssertEqual(t.suffix(2), ["Sponsor…", "Quit zonepad"])
         let item = MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
                                            monitorOrder: false, donationURL: URL(string: "https://example.org/donate")!,
-                                           target: nil).first { $0.title == "후원…" }
+                                           target: nil).first { $0.title == "Sponsor…" }
         XCTAssertEqual(item?.keyEquivalent, "", "no shortcut; reached through the menu")
     }
 
@@ -33,10 +33,10 @@ final class SupportMenuTests: XCTestCase {
         let menu = LicenseMenu(statusLine: { "체험 3일 남음" }, hasLicense: { false }, onEnterKey: {}, onDeactivate: {},
                                onManageDevices: nil)
         let licensed = titles(license: menu, donationURL: nil)
-        XCTAssertTrue(licensed.contains("라이선스…"))
+        XCTAssertTrue(licensed.contains("License…"))
         XCTAssertTrue(licensed.contains("체험 3일 남음"))
         let free = titles(license: nil, donationURL: nil)
-        for title in ["라이선스…", "이 Mac 해제", "기기 관리…"] { XCTAssertFalse(free.contains(title), title) }
+        for title in ["License…", "Deactivate This Mac", "Manage Devices…"] { XCTAssertFalse(free.contains(title), title) }
     }
 
     /// Runs in both builds: the free build (`-Xswiftc -DZONEPAD_NO_LICENSE`) builds no service, so no license menu,

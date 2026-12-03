@@ -193,7 +193,7 @@ public final class WindowModeService {
         apply()
     }
 
-    public static func hudText(_ mode: WindowMode) -> String { "Mode: \(mode.title)" }
+    public static func hudText(_ mode: WindowMode) -> String { L10n.t("menu.modeLine", mode.title) }
 
     /// The configuration changed: saved modes stay (they beat the file until set back or reset).
     public func configurationChanged() { apply() }
@@ -658,7 +658,7 @@ public final class WindowModeService {
         }
     }
 
-    public static let lockedHUDText = "Locked"
+    public static var lockedHUDText: String { L10n.t("overlay.lockedHUD") }
 
     /// §23.2: the zones under the cursor on a magnet monitor with a base split (the last split placed there).
     func magnetHit(_ cursor: Point) -> MagnetHit? {

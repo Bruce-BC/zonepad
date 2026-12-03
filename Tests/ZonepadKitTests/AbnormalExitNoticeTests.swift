@@ -30,8 +30,8 @@ final class AbnormalExitNoticeTests: XCTestCase {
         XCTAssertEqual(presenter.shown.count, 1)
         XCTAssertTrue(notice.pending)
         XCTAssertEqual(reports, 0, "nothing chosen yet")
-        XCTAssertEqual(presenter.shown[0].primary, "보고서 만들기")
-        XCTAssertEqual(presenter.shown[0].secondary, "닫기")
+        XCTAssertEqual(presenter.shown[0].primary, "Make Report")
+        XCTAssertEqual(presenter.shown[0].secondary, "Close")
         XCTAssertTrue(presenter.shown[0].title.contains("ZE901"))
 
         // the CLI handler answers while the notice is up
@@ -80,7 +80,7 @@ final class AbnormalExitNoticeTests: XCTestCase {
                                     monitorOrder: false, donationURL: nil, bugReport: true,
                                     abnormalExitPending: pending, target: nil).map(\.title)
         }
-        XCTAssertEqual(MenuBarController.abnormalExitMenuTitle, "지난번 비정상 종료 — 보고서 만들기…")
+        XCTAssertEqual(MenuBarController.abnormalExitMenuTitle, "Last Run Quit Unexpectedly — Make Report…")
         XCTAssertFalse(titles(false).contains(MenuBarController.abnormalExitMenuTitle))
         XCTAssertEqual(titles(true).first, MenuBarController.abnormalExitMenuTitle)
     }
@@ -88,14 +88,14 @@ final class AbnormalExitNoticeTests: XCTestCase {
     /// Fix round 3 (review M7, spec §27.2): the panel is non-modal, non-activating and never takes the keyboard — no
     /// key window, no default button — so a Return typed into another app cannot answer it.
     func testPanelPresenterNeverTakesTheKeyboard() {
-        let notice = Notice(title: "t", message: "m", primary: "보고서 만들기", secondary: "닫기")
+        let notice = Notice(title: "t", message: "m", primary: "Make Report", secondary: "Close")
         let panel = PanelNoticePresenter.makePanel(notice, onChoice: { _ in })
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
         XCTAssertFalse(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertTrue(panel.becomesKeyOnlyIfNeeded)
         let buttons = panel.contentView.map(allButtons) ?? []
-        XCTAssertEqual(buttons.map(\.title).sorted(), ["닫기", "보고서 만들기"])
+        XCTAssertEqual(buttons.map(\.title).sorted(), ["Close", "Make Report"])
         XCTAssertTrue(buttons.allSatisfy { $0.keyEquivalent.isEmpty }, "no default-button key grab")
         // shown on screen: still not key
         let presenter = PanelNoticePresenter()
@@ -115,8 +115,8 @@ final class AbnormalExitNoticeTests: XCTestCase {
         let notice = AbnormalExitNotice(presenter: presenter, keyName: "z", makeReport: { reports += 1 })
         notice.onPendingChange = { changes.append($0) }
         notice.present(abnormal)
-        XCTAssertTrue(presenter.shown[0].message.contains("모니터 번호 화면에서 z"), presenter.shown[0].message)
-        XCTAssertTrue(presenter.shown[0].message.contains("return = 보고서 만들기 · x = 닫기 · esc = 뒤로"), presenter.shown[0].message)
+        XCTAssertTrue(presenter.shown[0].message.contains("z on the monitor numbers"), presenter.shown[0].message)
+        XCTAssertTrue(presenter.shown[0].message.contains("return = make report · x = close · esc = back"), presenter.shown[0].message)
         notice.answer(true)
         XCTAssertEqual(reports, 1)
         XCTAssertEqual(presenter.dismissed, [NoticeID(raw: 1)])
@@ -127,8 +127,8 @@ final class AbnormalExitNoticeTests: XCTestCase {
 
         let closed = AbnormalExitNotice(presenter: presenter, keyName: nil, makeReport: { reports += 1 })
         closed.present(abnormal)
-        XCTAssertFalse(presenter.shown[1].message.contains("모니터 번호 화면에서"), "key off: menu only")
-        XCTAssertTrue(presenter.shown[1].message.contains("메뉴 막대"))
+        XCTAssertFalse(presenter.shown[1].message.contains("on the monitor numbers"), "key off: menu only")
+        XCTAssertTrue(presenter.shown[1].message.contains("menu bar"))
         closed.answer(false)  // esc = 닫기
         XCTAssertFalse(closed.pending)
         XCTAssertEqual(reports, 1)
@@ -179,12 +179,12 @@ final class AbnormalExitNoticeTests: XCTestCase {
     func testLicenseOutcomeIsANoticeWithThePortalChoice() {
         let portal = URL(string: "https://example.org/portal")!
         let limit = LicenseDialogs.notice(LicenseOutcome(ok: false, message: "2 Macs", limitReached: true), portal: portal)
-        XCTAssertEqual(limit.notice.primary, "기기 관리")
-        XCTAssertEqual(limit.notice.secondary, "닫기")
+        XCTAssertEqual(limit.notice.primary, "Manage Devices")
+        XCTAssertEqual(limit.notice.secondary, "Close")
         XCTAssertEqual(limit.portal, portal)
         let plain = LicenseDialogs.notice(LicenseOutcome(ok: true, message: "activated"), portal: portal)
-        XCTAssertEqual(plain.notice.title, "zonepad 라이선스")
-        XCTAssertEqual(plain.notice.primary, "확인")
+        XCTAssertEqual(plain.notice.title, "zonepad License")
+        XCTAssertEqual(plain.notice.primary, "OK")
         XCTAssertNil(plain.portal)
         XCTAssertNil(LicenseDialogs.notice(LicenseOutcome(ok: false, message: "x", limitReached: true), portal: nil).portal)
     }
@@ -255,8 +255,8 @@ final class NoticeRound4Tests: XCTestCase {
     func testNoticeTextSaysPrefixTwiceWhenTheFirstPrefixOnlyArms() {
         let once = AbnormalExitNotice.notice(for: abnormal, keyName: "b", prefixTwice: false).message
         let twice = AbnormalExitNotice.notice(for: abnormal, keyName: "b", prefixTwice: true).message
-        XCTAssertTrue(once.contains("prefix → 모니터 번호 화면에서 b"), once)
-        XCTAssertTrue(twice.contains("prefix ×2 → 모니터 번호 화면에서 b"), twice)
+        XCTAssertTrue(once.contains("prefix → b on the monitor numbers"), once)
+        XCTAssertTrue(twice.contains("prefix ×2 → b on the monitor numbers"), twice)
     }
 
     /// Minor 3: a reload that changes `[keys] notice` (or `show_on_prefix`) re-renders the pending notice's text;
@@ -270,9 +270,9 @@ final class NoticeRound4Tests: XCTestCase {
         notice.setKeyboard(keyName: "c", prefixTwice: true)
         XCTAssertEqual(presenter.updated.count, 1)
         XCTAssertEqual(presenter.updated.first?.0, NoticeID(raw: 1))
-        XCTAssertTrue(presenter.updated.first?.1.message.contains("prefix ×2 → 모니터 번호 화면에서 c") == true)
+        XCTAssertTrue(presenter.updated.first?.1.message.contains("prefix ×2 → c on the monitor numbers") == true)
         notice.setKeyboard(keyName: nil, prefixTwice: false)  // the default stepped aside: menu only
-        XCTAssertFalse(presenter.updated.last?.1.message.contains("모니터 번호 화면에서") ?? true)
+        XCTAssertFalse(presenter.updated.last?.1.message.contains("on the monitor numbers") ?? true)
         notice.answer(false)
         notice.setKeyboard(keyName: "d", prefixTwice: false)
         XCTAssertEqual(presenter.updated.count, 2, "answered: nothing to re-render")

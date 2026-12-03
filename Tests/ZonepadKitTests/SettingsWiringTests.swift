@@ -11,14 +11,14 @@ final class SettingsWiringTests: XCTestCase {
                                             pinsOn: false, loginOn: false, editSplit: true, monitorOrder: true, donationURL: nil,
                                             settings: true, target: nil)
         let item = try XCTUnwrap(items.first { $0.title == MenuBarController.settingsMenuTitle })
-        XCTAssertEqual(item.title, "설정…")
+        XCTAssertEqual(item.title, "Settings…")
         XCTAssertEqual(item.keyEquivalent, ",")
         XCTAssertEqual(item.keyEquivalentModifierMask, .command)
         let titles = items.filter { !$0.isSeparatorItem }.map(\.title)
-        XCTAssertLessThan(titles.firstIndex(of: "설정…")!, titles.firstIndex(of: "Reload Config")!, "settings before the file items")
+        XCTAssertLessThan(titles.firstIndex(of: "Settings…")!, titles.firstIndex(of: "Reload Config")!, "settings before the file items")
         let without = MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
                                               monitorOrder: false, donationURL: nil, target: nil)
-        XCTAssertFalse(without.contains { $0.title == "설정…" })
+        XCTAssertFalse(without.contains { $0.title == "Settings…" })
     }
 
     func testCLISettingsCommand() {

@@ -370,7 +370,7 @@ final class CommandHandlerTests: XCTestCase {
         h.handle(.license(.activate(key: "ZP-1")), reply: { res in
             // §26.2: the free build answers every license command with the not-required line, exit 0
             XCTAssertEqual(res.ok, !LicenseState.isRequired)
-            XCTAssertEqual(res.message, LicenseState.isRequired ? "라이선스 서버 설정 없음" : "license: not required (free build)")
+            XCTAssertEqual(res.message, LicenseState.isRequired ? "No license server configured" : "license: not required (free build)")
             done.fulfill()
         })
         wait(for: [done], timeout: 2)
@@ -488,8 +488,8 @@ final class CommandHandlerTests: XCTestCase {
             MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
                                     monitorOrder: false, donationURL: nil, bugReport: bug, target: nil).map(\.title)
         }
-        XCTAssertEqual(MenuBarController.bugReportMenuTitle, "버그 보고…")
-        XCTAssertFalse(titles(false).contains("버그 보고…"))
-        XCTAssertEqual(titles(true).suffix(2), ["버그 보고…", "Quit zonepad"])
+        XCTAssertEqual(MenuBarController.bugReportMenuTitle, "Report a Bug…")
+        XCTAssertFalse(titles(false).contains("Report a Bug…"))
+        XCTAssertEqual(titles(true).suffix(2), ["Report a Bug…", "Quit zonepad"])
     }
 }
