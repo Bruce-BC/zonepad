@@ -85,14 +85,14 @@
   - `f` = 창 hint (`[focus_control] labels`, 기본 `12345qwertasdfgzxcvb`) · label 키 = 그 창 focus 후 종료
   - `g` = 다중 매핑 (§17.8 ZP-55, `[multi] key`) — 아래 「다중 매핑」
 - 프리셋 화면: `1 2 3 q w e a s d` · `tab` = 모니터와 무관하게 가장 최근 쓴 분할 (기록이 없고 와일드카드 켜짐이면 가로형 `2` · 세로형 `s`) · 화살표 + `return` = 커서 프리셋 · 커서 없이 `return` = 그 모니터 맨 앞 창 focus
-- 구역 화면: 구역 키 (누른 채 병합 · 두 구역 = 감싸는 직사각형) · `tab` · `shift+tab` · 화살표 = 커서 (고정 구역: `block` 은 건너뜀 · `swap` · `overlap` 은 빈 구역 뒤에) · `return` = 커서 구역에 배치
+- 구역 화면: 구역 키 (누른 채 병합 · 두 구역 = 감싸는 직사각형) · `tab` · `shift+tab` · 화살표 = 커서 (고정 구역: `block` 은 건너뜀 · `swap` · `overlap` 은 `tab` · `shift+tab` 만 빈 구역 뒤에, 화살표는 방향대로 고정 구역에 바로 감) · `return` = 커서 구역에 배치
 - 구역 키 = 그 프리셋 격자에 적힌 글자 (4분할 `1 2 / 3 4` 는 숫자 · 6분할 `q` 는 `1 2 3` / `q w e`, `1+w` · `q+2` = 왼쪽 2/3 · `w+3` · `2+e` = 오른쪽 2/3) · 주소 · 격자 설정에서는 숫자 `4`–`9` = `q w e a s d` 와 같은 칸
 - `esc` · `delete` = 한 단계 뒤로 (구역 → 프리셋 → 모니터 번호 → 종료 · 즐겨찾기 순환 · 창 hint → 모니터 번호)
 - 배치 구역 고정 (`[pinning] enabled`, 기본 켜짐 · menu · `zonepad pin`): zonepad 로 놓은 창이 그 자리에 있는 동안 그 구역을 고정 · 기록은 앱 실행 중 메모리만
-  - 고정 구역에 다시 배치 = `[pinning] on_occupied` (§16.23 ZP-69, Task 3i · 설치 전 · 기기 미확인) · `zonepad pin mode swap|overlap|block|status`
+  - 고정 구역에 다시 배치 = `[pinning] on_occupied` (§16.23 ZP-69, Task 3i · 설치본 `28c094d` · 기기 미확인) · `zonepad pin mode swap|overlap|block|status`
   - `"swap"` (기본): 구역에 번호 + ⇄ · 옮기는 창이 그 구역 · 고정 창은 옮기는 창이 있던 자리 · 고정 창 2개 이상 또는 이전 자리가 대상과 겹치면 그 배치만 겹쳐 배치
   - `"overlap"`: 번호 + 겹침 표시 · 고정 창 위에 겹쳐 배치 · 두 고정 유지
-  - `"block"`: 지금 설치본 동작 — 잠금 표시 · 그 구역 키 = 경고음 · 병합 거부
+  - `"block"`: 이전 기본 동작 — 잠금 표시 · 그 구역 키 = 경고음 · 병합 거부
   - `swap` · `overlap` 의 `tab` · 즐겨찾기 순환 = 빈 구역 먼저 · 고정 구역은 뒤
 - 전체 화면 창: 전체 화면을 끝낸 뒤 배치
 - 즐겨찾기 = 설정 `[favorites] list` 만 (자동 목록 없음) · 최근 분할 기록은 앱 실행 중 메모리만 · 사용 기록 파일(`usage.json` 등) 없음
