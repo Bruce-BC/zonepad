@@ -11,10 +11,14 @@ import ZonepadCore
 /// - Managed windows: only windows zonepad placed (a `PinStore` record, or a lock) — others are free in every mode.
 /// - The mouse: `drag` turns the listen-only tap's events into drags; the app turns that tap on only while a monitor
 ///   is magnet or locked (`needsMouse`, §23.4).
-/// - Locked windows are watched through AX (`watcher`): a frame the app changes goes back within `lockCheckDelay`; more
-///   than `RevertBudget.maxReverts` reverts in 10 s release the lock (ZE305). Only the app's own changes count: never
-///   a change while the mouse button is down (the user's — checked at the release), a monitor change (the lock moves
-///   with its monitor), another Space / minimize, or the user's own placement still landing.
+/// - Locked windows are watched through AX (`watcher`). §23.7 ZP-101: frame changes from outside zonepad (the mouse,
+///   macOS's own tiling, the app) are gathered into one change burst — it ends `burstQuietMs` after its last change
+///   (at most `burstCapMs` after its first), never while the mouse button is down; then the frame is read from the
+///   OS once and a window off its lock goes back once. More than `RevertBudget.maxReverts` charged bursts in 10 s
+///   release the lock (ZE305). Only the app's own changes are charged: never a change while the mouse button is down
+///   (the user's), a monitor change (the lock moves with its monitor), another Space / minimize, or the user's own
+///   placement still landing. A restore's own AX notifications (its echo) open no burst.
+/// - Magnet drops wait the same way for the dropped window's frame to settle (macOS's tile), then snap once.
 public final class WindowModeService {
     unowned let service: PlacementService
     /// §23.3: the lock records (`locks.json` in the app; memory only by default). A failed write is logged (ZE405).
@@ -61,6 +65,10 @@ public final class WindowModeService {
     static let reconfigureHold = 1.0
     /// A change this soon after a release is still the user's (the window server's last frame of the drag).
     static let releaseGraceMs: Millis = 500
+    /// §23.7 ZP-101: a change burst ends this long after its last frame change …
+    static let burstQuietMs: Millis = 250
+    /// … or this long after its first (a window that never settles is still checked).
+    static let burstCapMs: Millis = 1500
 
     /// One locked window watched through AX.
     final class Watch {
@@ -76,6 +84,12 @@ public final class WindowModeService {
         /// Paired by the restart scan from a full-screen window (a guess: pid + display, DIRECTIVES §7 ①). Confirmed
         /// when the window leaves full screen onto its lock; anywhere else the guess was wrong and the lock goes.
         var inferred = false
+        /// §23.7: the open change burst — when it began (nil = none open) and the serial of its latest change.
+        var burstStart: Millis?
+        var burstSerial = 0
+        /// An echo ignored while a restore landed was off the lock (the window moved under it): looked at again when
+        /// that restore ends (`landingEnded`).
+        var echoOffLock = false
         init(window: WindowPort, frame: Rect) { self.window = window; self.frame = frame }
     }
     private(set) var watches: [Watch] = []
@@ -109,6 +123,8 @@ public final class WindowModeService {
     /// A poll for a release the tap may have lost is scheduled.
     private var releasePollPending = false
     private var lastRelease: Millis?
+    /// §23.7: the magnet drop waiting for its window to settle (a newer drop or a new press drops it).
+    private var dropSerial = 0
     /// ZE404 / ZE405 lines already written (once each).
     private var loggedProblems: Set<String> = []
 
@@ -285,7 +301,18 @@ public final class WindowModeService {
             unwatch(window)
             return
         }
-        guard let frame, !restoring else { return }
+        guard let frame else { return }
+        if restoring {
+            // §23.7: changes while the restore landed were its echo (its verification answered them); one that moved
+            // the window and a restore that still ended off its lock (it gave up against them) is a change from
+            // outside — a new burst decides once. A window that never moved (it refuses the frame) is not fought again.
+            if let w = watches.first(where: { $0.window.isSameWindow(as: window) }) {
+                let moved = w.echoOffLock
+                w.echoOffLock = false
+                if moved, !PinStore.near(frame, w.frame) { noteChange(w) }
+            }
+            return
+        }
         if let d = display(of: frame), d.mode == .locked {
             locks.lock(pid: window.pid, frame: frame, display: d.info.id, visible: d.info.visibleFrame, replacing: lockedFrom)
             watch(window, frame: frame)
@@ -325,11 +352,13 @@ public final class WindowModeService {
 
     private func hold() {
         holdSerial += 1
+        if !holding { trace("reconfigure-hold", pid: nil) }
         holding = true
         let serial = holdSerial
         service.schedule(Self.reconfigureHold) { [weak self] in
             guard let self, self.holdSerial == serial else { return }
             self.holding = false
+            self.trace("reconfigure-end", pid: nil)
             for w in self.watches { w.uncharged = true; self.check(w, charge: false) }
         }
     }
@@ -406,11 +435,36 @@ public final class WindowModeService {
         }
     }
 
-    /// AX says a locked window moved or resized: checked shortly after (one check per burst of notifications).
+    /// AX says a locked window moved or resized: one more change of its burst (§23.7), checked when the burst ends.
     func windowChanged(_ w: Watch) {
         drag.windowChanged(w.window)
         if holding { w.uncharged = true }  // moved along with its monitor
-        scheduleCheck(w)
+        // §23.7: zonepad's own restore is landing — its frames are its echo, not a change from outside
+        if service.isLanding(w.window), !service.isPlacing(w.window) {
+            let f = w.window.frame
+            if let f, !PinStore.near(f, w.frame) { w.echoOffLock = true }
+            trace("echo", w, [("frame", AppLog.frame(f))])
+            return
+        }
+        trace("change", w, [("frame", AppLog.frame(w.window.frame)), ("mouse", mouseIsDown ? "down" : "up")])
+        noteChange(w)
+    }
+
+    /// §23.7: `w`'s burst gets a change now — it ends `burstQuietMs` after the last one, at most `burstCapMs` after the
+    /// first; then `check` reads the frame from the OS once.
+    private func noteChange(_ w: Watch) {
+        let t = now()
+        if w.burstStart == nil { w.burstStart = t }
+        w.burstSerial += 1
+        let serial = w.burstSerial
+        let left = Self.burstCapMs - (t - (w.burstStart ?? t))
+        let delay = Double(max(0, min(Self.burstQuietMs, left))) / 1000
+        service.schedule(delay) { [weak self, weak w] in
+            guard let self, let w, w.burstSerial == serial else { return }
+            w.burstStart = nil
+            self.trace("burst-end", w, [])
+            self.check(w, charge: true)  // never while the mouse is down: then it waits for the release (`released`)
+        }
     }
 
     private func scheduleCheck(_ w: Watch) {
@@ -456,6 +510,7 @@ public final class WindowModeService {
         }
         if w.away { w.away = false; charged = false }
         if charged, !w.budget.allow(at: now()) {
+            trace("ze305", w, [("actual", AppLog.frame(f))])
             // §23.3 다투기 방지: the app keeps moving it — release instead of fighting
             locks.remove(pid: w.window.pid, near: w.frame)
             watches.removeAll { $0 === w }
@@ -465,7 +520,15 @@ public final class WindowModeService {
             onChange?()
             return
         }
-        service.restore(w.window, to: w.frame, lockedFrom: w.frame)
+        settledOffLock(w, frame: f, charged: charged)
+    }
+
+    /// §23.7: a locked window settled off its lock (once per burst). The rule's open choice — go back (권고: locked =
+    /// 「마우스로 창 이동 불가」, the default) or keep the frame macOS gave it as the new lock (`[window_mode]
+    /// locked_accepts_os_tile`, a user decision still pending) — switches here and nowhere else. For now: go back.
+    private func settledOffLock(_ w: Watch, frame f: Rect, charged: Bool) {
+        trace("restore", w, [("lock", AppLog.frame(w.frame)), ("actual", AppLog.frame(f)), ("charged", charged ? "yes" : "no")])
+        service.restore(w.window, to: w.frame, lockedFrom: w.frame)  // ends its landings / animation first (DIRECTIVES §7 ②)
     }
 
     private var recentlyReleased: Bool { lastRelease.map { now() - $0 < Self.releaseGraceMs } ?? false }
@@ -495,10 +558,14 @@ public final class WindowModeService {
         return true
     }
 
-    /// Every release: the locked windows changed while the button was down are checked now, at no budget.
+    /// Every release: the locked windows changed while the button was down get a burst from now (§23.7: macOS may
+    /// still be applying its tile), checked when it settles — at no budget (`uncharged`).
     private func released() {
         lastRelease = now()
-        for w in watches where w.uncharged { check(w, charge: false) }
+        for w in watches where w.uncharged {
+            w.burstStart = nil  // the cap counts from the release
+            noteChange(w)
+        }
     }
 
     /// Changes wait for the release. When the OS says the button is up but no release came (the tap lost it), the
@@ -578,8 +645,14 @@ public final class WindowModeService {
             active = nil
             hideOverlay()
             switch ended {
-            case .magnet(let w, _)?: dropMagnet(w, cursor: cursor, shift: shift)
-            case .locked(let w, let frame)?: service.restore(w.window, to: frame, lockedFrom: frame)  // §23.3 되돌림
+            case .magnet(let w, _)?: dropWhenSettled(w, cursor: cursor, shift: shift)
+            case .locked(let w, let frame)?:
+                // §23.3 되돌림, §23.7: once the frames after the release settle (macOS's tile), not against each of them
+                if let watch = watches.first(where: { $0.window.isSameWindow(as: w.window) }) {
+                    watch.uncharged = true  // `released` (right after) opens its burst from the release
+                } else {
+                    service.restore(w.window, to: frame, lockedFrom: frame)  // not watched: at once, as before
+                }
             case nil: break
             }
         }
@@ -597,10 +670,30 @@ public final class WindowModeService {
         return MagnetMath.hit(cursor: cursor, displays: displays, basePresets: grids, gap: service.configuration.gap)
     }
 
-    private func dropMagnet(_ w: DragWindow, cursor: Point, shift: Bool) {
+    /// §23.7: the dropped window's frame is read every `burstQuietMs` until two reads agree (at most `burstCapMs`) —
+    /// macOS's tile lands first — then the drop snaps once. A new press or a placement of the window drops the wait.
+    private func dropWhenSettled(_ w: DragWindow, cursor: Point, shift: Bool) {
+        guard !shift else { return }  // §23.2: shift = this one drop is free
+        dropSerial += 1
+        let serial = dropSerial, start = now()
+        let released = w.window.frame  // the user's gesture (move or resize) is the frame at the release, not macOS's tile
+        var last = released
+        func poll() {
+            service.schedule(Double(Self.burstQuietMs) / 1000) { [weak self] in
+                guard let self, self.dropSerial == serial else { return }
+                guard !self.mouseIsDown, !self.service.isPlacing(w.window) else { return }  // the user has it again
+                let f = w.window.frame
+                if f != last, self.now() - start < Self.burstCapMs { last = f; poll(); return }
+                self.dropMagnet(w, cursor: cursor, shift: false, releasedFrame: released)
+            }
+        }
+        poll()
+    }
+
+    private func dropMagnet(_ w: DragWindow, cursor: Point, shift: Bool, releasedFrame: Rect?) {
         guard !shift, let now = w.window.frame else { return }  // §23.2: shift = this one drop is free
-        let s = w.startFrame
-        let resized = abs(now.width - s.width) > Self.resizeTolerance || abs(now.height - s.height) > Self.resizeTolerance
+        let s = w.startFrame, g = releasedFrame ?? now
+        let resized = abs(g.width - s.width) > Self.resizeTolerance || abs(g.height - s.height) > Self.resizeTolerance
         if resized {
             // §23.2 크기 조절: edges within 20 pt of a zone edge of the base split move onto it
             guard let d = display(of: now), d.mode == .magnet, let key = service.recent.preset(forDisplay: d.info.id),
@@ -611,6 +704,20 @@ public final class WindowModeService {
         }
         guard let hit = magnetHit(cursor), let key = service.recent.preset(forDisplay: hit.displayID) else { return }
         _ = service.place(ZoneAddress(monitor: .index(hit.displayIndex), preset: key, zones: hit.zones), window: w.window)
+    }
+
+    // MARK: - trace (§23.7)
+
+    /// `[trace] lock` lines in the app log at debug level (`[debug] log_level = "debug"`): pid · app · frames — never
+    /// a window title.
+    private func trace(_ event: String, _ w: Watch, _ fields: [(String, String)]) {
+        trace(event, pid: w.window.pid, fields)
+    }
+
+    private func trace(_ event: String, pid: Int32?, _ fields: [(String, String)] = []) {
+        guard let log = service.log, log.level >= .debug else { return }
+        let who = pid.map { service.logFields($0, placement: nil) } ?? []
+        log.log(.debug, nil, [("trace", "lock"), ("event", event)] + who + fields)
     }
 
     // MARK: - overlay
