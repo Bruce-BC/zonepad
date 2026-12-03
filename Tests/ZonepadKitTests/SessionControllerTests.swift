@@ -206,7 +206,7 @@ final class SessionControllerTests: XCTestCase {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         let source = win(100, 100); r.ax.focused = source; r.ax.add(id: 1, source)
         let east = win(900, 100); r.ax.add(id: 2, east)
-        XCTAssertTrue(down(s, .d, .option)); up(s, .d)  // §20.1: alt+d = east
+        XCTAssertTrue(down(s, .l, .option)); up(s, .l)  // §20.3: alt+l = east
         XCTAssertEqual(east.focusCalls, 1)
         XCTAssertTrue(o.events.isEmpty)
     }

@@ -116,7 +116,7 @@ public final class CommandHandler {
     public static func specialCharacterLine(_ c: ZonepadConfiguration) -> String? {
         let chords = ShortcutAudit.specialCharacterChords(configuration: c)
         guard !chords.isEmpty else { return nil }
-        return "warning: alt+letter chords block typing macOS special characters (alt+a = å, alt+s = ß): "
+        return "warning: alt+letter chords block typing macOS special characters (alt+h = ˙, alt+j = ∆): "
             + chords.map { "\($0.binding) \($0.chord.text)" }.joined(separator: ", ") + " — change or remove them in config.toml"
     }
 

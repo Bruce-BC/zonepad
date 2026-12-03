@@ -269,7 +269,7 @@ final class SettingsFixRound1Tests: XCTestCase {
         m.handle(.x)  // = delete: an optional chord goes off
         XCTAssertNil(try parsed().focus[.west])
         m.handle(.x, .shift)  // = cmd+delete: back to the default
-        XCTAssertEqual(try parsed().focus[.west], KeyChord(modifiers: .option, key: .a))
+        XCTAssertEqual(try parsed().focus[.west], KeyChord(modifiers: .option, key: .h))  // §20.3
         focus(m, .field("report.issues_repo"))
         m.handle(.returnKey); m.text = "someone/x"; m.handle(.returnKey)
         m.handle(.x)

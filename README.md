@@ -114,20 +114,21 @@
 
 ### 8.1 다음 판 — 왼손 키 (§20.1 ZP-56, Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음)
 
-- 원칙: 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키 (`return` · 화살표 · `delete` · `h j k l` · `o` · `=`) 는 같은 동작의 별칭으로 남음
+- 원칙: 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키 (`return` · 화살표 · `delete` · `o` · `=`) 는 같은 동작의 별칭으로 남음
+- 예외 — focus 키 `h j k l` (§20.3 ZP-100 · 예정 · Task 11d · 설치본 `4f48bd5` 은 `a s w d` 기본): 사용자 지시로 방향 focus 만 오른손 `h j k l` 이 기본 · `a s w d` 는 세션 안 별칭
 - `space` = 세션 안 확정 (`return` 과 같음: 모니터 · 프리셋 · 구역 커서 · 즐겨찾기 순환 · 다중 선택 끝) · 세션 밖 `space` 는 삼키지 않음 · 전역 단축키 · prefix 에는 안 씀
-- 세션 안 방향 focus: 모니터 번호 화면 `a s w d` (서 · 남 · 북 · 동) · 별칭 `h j k l`
-- 평소 방향 focus 기본값: `alt+a` `alt+s` `alt+w` `alt+d` (설정 파일에 `[focus]` 표를 직접 적었으면 그 값 유지 · 파일이 있는데 `[focus]` 가 없으면 지금처럼 비활성)
-- 특수 문자 주의: `alt+a` (å) · `alt+s` (ß) 등 `alt`+글자 chord 는 macOS 특수 문자 입력 자리 → 켜 두면 그 문자 입력 불가 · `[focus]` 표에서 끄거나 `ctrl+alt+…` 로 바꿈 · `zonepad doctor` 충돌 목록 아래 `warning: alt+letter chords …` 한 줄 (이전 `alt+h/j/k/l` 도 같은 성질)
+- 세션 안 방향 focus: 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · 별칭 `a s w d` (§20.3)
+- 평소 방향 focus 기본값: `alt+h` `alt+j` `alt+k` `alt+l` · 별칭 없음 (설정 파일에 `[focus]` 표를 직접 적었으면 그 값 유지 · 예전 `alt+a s w d` 도 그대로)
+- 특수 문자 주의: `alt+h` (˙) · `alt+j` (∆) · `alt+k` (˚) · `alt+l` (¬) 등 `alt`+글자 chord 는 macOS 특수 문자 입력 자리 → 켜 두면 그 문자 입력 불가 (`å ß ∑ ∂` 는 다시 입력됨) · 설정 창 Keys 탭에서 그 칸 `x` 로 끄거나 `[focus]` 표에서 `ctrl+alt+…` 로 바꿈 · `zonepad doctor` 충돌 목록 아래 `warning: alt+letter chords …` 한 줄
 - 모니터 순서 편집 `r` (별칭 `o`) · 분할 편집기 `t` (별칭 `=`) — 키만 예약, 편집기 구현 전이라 경고음
 
 | 화면 | 동작 | 왼손 키 (기본) | 별칭 |
 |---|---|---|---|
 | 평소 | prefix · 창 선택 화면 | `alt+tab` · ``alt+` `` | — |
-| 평소 | 방향 focus | `alt+a s w d` | `[focus]` 설정 |
+| 평소 | 방향 focus | `alt+h j k l` (§20.3) | `[focus]` 설정 |
 | 모니터 번호 | 확정 | 숫자 · `alt` 놓기 · `space` | `return` |
 | 모니터 번호 | 커서 | `tab` · `shift+tab` | 화살표 |
-| 모니터 번호 | 세션 안 방향 focus | `a s w d` | `h j k l` |
+| 모니터 번호 | 세션 안 방향 focus | `h j k l` (§20.3) | `a s w d` |
 | 모니터 번호 | 즐겨찾기 · 창 hint · 다중 매핑 | `` ` `` · `f` · `g` | — |
 | 모니터 번호 | 모니터 순서 편집 (구현 전) | `r` | `o` |
 | 프리셋 | 프리셋 · 최근 분할 | `1 2 3 q w e a s d` · `tab` | — |
@@ -146,7 +147,7 @@ confirm = "space"                       # 세션 안 확정
 multi = "g"                             # 모니터 번호 화면 다중 매핑 (옛 이름 [multi] key 도 읽음 · 둘 다 적으면 [keys] 우선 + 경고)
 order = "r"                             # 모니터 번호 화면 순서 편집 (구현 전)
 split_editor = "t"                      # 프리셋 화면 분할 편집기 (구현 전)
-session_focus = ["a", "s", "w", "d"]    # 서 · 남 · 북 · 동
+session_focus = ["h", "j", "k", "l"]    # 서 · 남 · 북 · 동 (§20.3 · 별칭 a s w d)
 notice = "b"                            # 모니터 번호 화면에서 떠 있는 알림 (ZE901) 에 답 → return = 보고서 · x = 닫기 · esc = 뒤로 (설치 전)
 ```
 

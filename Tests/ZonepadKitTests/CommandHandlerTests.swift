@@ -296,9 +296,9 @@ final class CommandHandlerTests: XCTestCase {
     // MARK: - §20.1 ZP-56 special characters
 
     func testDoctorWarnsAltLetterChords() {
-        XCTAssertEqual(CommandHandler.specialCharacterLine(.defaults),
-                       "warning: alt+letter chords block typing macOS special characters (alt+a = å, alt+s = ß): "
-                       + "focus.west alt+a, focus.south alt+s, focus.north alt+w, focus.east alt+d — change or remove them in config.toml")
+        XCTAssertEqual(CommandHandler.specialCharacterLine(.defaults),  // §20.3: alt+h j k l = ˙ ∆ ˚ ¬
+                       "warning: alt+letter chords block typing macOS special characters (alt+h = ˙, alt+j = ∆): "
+                       + "focus.west alt+h, focus.south alt+j, focus.north alt+k, focus.east alt+l — change or remove them in config.toml")
         var c = ZonepadConfiguration.defaults
         c.focus = [:]
         XCTAssertNil(CommandHandler.specialCharacterLine(c), "alt+tab and alt+grave are no letters")
@@ -307,7 +307,7 @@ final class CommandHandlerTests: XCTestCase {
         c.focus = [.east: KeyChord(modifiers: [.option, .shift], key: .l)]
         c.prefix = KeyChord(modifiers: .option, key: .p)
         XCTAssertEqual(CommandHandler.specialCharacterLine(c),
-                       "warning: alt+letter chords block typing macOS special characters (alt+a = å, alt+s = ß): "
+                       "warning: alt+letter chords block typing macOS special characters (alt+h = ˙, alt+j = ∆): "
                        + "prefix alt+p, focus.east alt+shift+l — change or remove them in config.toml")
     }
 

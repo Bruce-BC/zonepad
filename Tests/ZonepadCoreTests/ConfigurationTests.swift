@@ -44,7 +44,7 @@ final class ConfigurationTests: XCTestCase {
         let d = ZonepadConfiguration.defaults
         XCTAssertEqual(d.prefix.text, "alt+tab"); XCTAssertEqual(d.modalTimeoutMs, 3000); XCTAssertEqual(d.mergeReleaseGraceMs, 80)
         XCTAssertEqual(d.gap, 1); XCTAssertEqual(d.overlayDim, 0.25); XCTAssertEqual(d.labelWhite, 0.92)
-        XCTAssertEqual(d.animationMode, .ghost); XCTAssertEqual(d.animationDurationMs, 250); XCTAssertEqual(d.focus[.west]?.text, "alt+a")
+        XCTAssertEqual(d.animationMode, .ghost); XCTAssertEqual(d.animationDurationMs, 250); XCTAssertEqual(d.focus[.west]?.text, "alt+h")  // §20.3
         XCTAssertEqual(d.reserved.count, 5)
     }
     func testLabelAlphaOption() throws {
@@ -71,7 +71,7 @@ final class ConfigurationTests: XCTestCase {
     func testFullSpecExampleParses() throws {
         let (c, w) = try ConfigurationLoader.parse(specExample)
         XCTAssertEqual(w, []); XCTAssertEqual(c.presets[.w]!.cells(of: 1)?.width, 2)
-        // §20.1: the defaults moved to alt+a s w d; the spec's §5.8 example still writes its own h j k l table
+        // §20.3: the defaults are alt+h j k l again — the spec §5.8 example writes the same table itself
         XCTAssertEqual(c.focus, [.west: KeyChord(modifiers: .option, key: .h), .south: KeyChord(modifiers: .option, key: .j),
                                  .north: KeyChord(modifiers: .option, key: .k), .east: KeyChord(modifiers: .option, key: .l)])
         XCTAssertEqual(c.reserved, ZonepadConfiguration.defaults.reserved)
@@ -95,22 +95,23 @@ final class ConfigurationTests: XCTestCase {
     /// configs that loaded before the missing-key rule still load; only the clashing direction is off, with a warning.
     func testDefaultFocusDirectionStepsAsideForAUserChord() throws {
         let alt = { (k: PhysicalKey) in KeyChord(modifiers: .option, key: k) }
-        var (c, w) = try ConfigurationLoader.parse("[focus_control]\nprefix = \"alt+s\"\n")
-        XCTAssertEqual(c.focusControlPrefix, alt(.s))
+        // §20.3 ZP-100: the defaults are alt+h j k l
+        var (c, w) = try ConfigurationLoader.parse("[focus_control]\nprefix = \"alt+j\"\n")
+        XCTAssertEqual(c.focusControlPrefix, alt(.j))
         XCTAssertNil(c.focus[.south])
-        XCTAssertEqual(c.focus[.west], alt(.a)); XCTAssertEqual(c.focus[.north], alt(.w)); XCTAssertEqual(c.focus[.east], alt(.d))
+        XCTAssertEqual(c.focus[.west], alt(.h)); XCTAssertEqual(c.focus[.north], alt(.k)); XCTAssertEqual(c.focus[.east], alt(.l))
         XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.south:"), w[0]); XCTAssertTrue(w[0].contains("focus_control.prefix"))
 
-        (c, w) = try ConfigurationLoader.parse("[keys]\nmode_cycle = \"alt+w\"\n")
-        XCTAssertEqual(c.keys.modeCycle, alt(.w)); XCTAssertNil(c.focus[.north]); XCTAssertEqual(c.focus[.south], alt(.s))
+        (c, w) = try ConfigurationLoader.parse("[keys]\nmode_cycle = \"alt+k\"\n")
+        XCTAssertEqual(c.keys.modeCycle, alt(.k)); XCTAssertNil(c.focus[.north]); XCTAssertEqual(c.focus[.south], alt(.j))
         XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.north:"), w[0])
 
-        (c, w) = try ConfigurationLoader.parse("[focus]\neast = \"alt+a\"\n")
-        XCTAssertEqual(c.focus[.east], alt(.a)); XCTAssertNil(c.focus[.west], "the default west steps aside for the written east")
-        XCTAssertEqual(c.focus[.south], alt(.s)); XCTAssertEqual(c.focus[.north], alt(.w))
+        (c, w) = try ConfigurationLoader.parse("[focus]\neast = \"alt+h\"\n")
+        XCTAssertEqual(c.focus[.east], alt(.h)); XCTAssertNil(c.focus[.west], "the default west steps aside for the written east")
+        XCTAssertEqual(c.focus[.south], alt(.j)); XCTAssertEqual(c.focus[.north], alt(.k))
         XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.west:"), w[0])
 
-        (c, w) = try ConfigurationLoader.parse("reserved = [\"alt+a\"]\n")
+        (c, w) = try ConfigurationLoader.parse("reserved = [\"alt+h\"]\n")
         XCTAssertNil(c.focus[.west], "a reserved chord is left to the app"); XCTAssertEqual(w.count, 1)
     }
     /// Two focus directions the user wrote with one chord: the first (west → south → north → east) keeps it, the later
@@ -329,12 +330,17 @@ final class ConfigurationTests: XCTestCase {
         func error(_ text: String) -> ConfigError? {
             do { _ = try ConfigurationLoader.parse(text); return nil } catch { return error as ConfigError }
         }
-        // keys the monitor numbers already use (digits, tab, arrows, grave, h j k l, return, esc, delete, f, o)
-        for k in ["1", "0", "tab", "left", "grave", "h", "l", "return", "esc", "delete", "f", "o"] {
+        // keys the monitor numbers already use (digits, tab, arrows, grave, the a s w d aliases, return, esc, delete, f, o)
+        for k in ["1", "0", "tab", "left", "grave", "a", "d", "return", "esc", "delete", "f", "o"] {
             let e = error("gap = 1\n[multi]\nkey = \"\(k)\"\n")
             XCTAssertEqual(e?.line, 3, k)
             XCTAssertTrue(e?.message.contains("multi.key") == true, e?.message ?? k)
         }
+        // §20.3: a session_focus default (h j k l) steps aside for the written key — a warning, no error
+        let h = try ConfigurationLoader.parse("[multi]\nkey = \"h\"\n")
+        XCTAssertEqual(h.0.keys.multi, .h)
+        XCTAssertEqual(h.0.keys.sessionFocus, [.a, .j, .k, .l])
+        XCTAssertTrue(h.warnings.contains { $0.hasPrefix("keys.session_focus:") }, h.warnings.description)
         // the prefix key is a monitor-screen key too
         XCTAssertEqual(error("prefix = \"alt+p\"\n[multi]\nkey = \"p\"\n")?.line, 3)
         // keys the zone screen uses (grid characters 1 2 3 q w e a s d 4–9, tab, arrows, return, esc, delete)
@@ -404,7 +410,7 @@ final class ConfigurationTests: XCTestCase {
 
     func testKeysTableParses() throws {
         XCTAssertEqual(ZonepadConfiguration.defaults.keys,
-                       KeyMap(confirm: .space, multi: .g, order: .r, splitEditor: .t, sessionFocus: [.a, .s, .w, .d]))
+                       KeyMap(confirm: .space, multi: .g, order: .r, splitEditor: .t, sessionFocus: [.h, .j, .k, .l]))
         XCTAssertEqual(try ConfigurationLoader.parse("").0.keys, ZonepadConfiguration.defaults.keys)
         let k = try ConfigurationLoader.parse("""
             [keys]
@@ -434,8 +440,7 @@ final class ConfigurationTests: XCTestCase {
         let cases: [(String, Int, String)] = [
             ("gap = 1\n[keys]\nconfirm = \"1\"\n", 3, "keys.confirm"),          // monitor number
             ("gap = 1\n[keys]\nconfirm = \"f\"\n", 3, "keys.confirm"),          // window hints
-            ("gap = 1\n[keys]\nmulti = \"a\"\n", 3, "keys.multi"),              // session focus west (default)
-            ("gap = 1\n[keys]\norder = \"h\"\n", 3, "keys.order"),              // its h alias
+            ("gap = 1\n[keys]\nmulti = \"a\"\n", 3, "keys.multi"),              // the session focus alias a (§20.3)
             ("gap = 1\n[keys]\norder = \"o\"\nmulti = \"o\"\n", 4, "keys.multi"),
             ("gap = 1\n[keys]\nsession_focus = [\"a\", \"s\", \"w\", \"g\"]\n", 3, "keys.session_focus"),  // multi
             ("gap = 1\n[keys]\nsession_focus = [\"a\", \"a\", \"w\", \"d\"]\n", 3, "keys.session_focus"),
@@ -444,7 +449,7 @@ final class ConfigurationTests: XCTestCase {
             ("gap = 1\n[keys]\nconfirm = \"e\"\n", 3, "keys.confirm"),          // preset / zone e
             ("gap = 1\n[keys]\nconfirm = \"x\"\n", 3, "keys.confirm"),          // multi skip on the zone screen
             ("gap = 1\n[keys]\nconfirm = \"b\"\n", 3, "keys.confirm"),          // a window picker label
-            ("prefix = \"alt+a\"\n", 1, "prefix"),                              // session focus west (default)
+            ("prefix = \"alt+p\"\n[keys]\nsession_focus = [\"p\", \"j\", \"k\", \"l\"]\n", 3, "keys.session_focus"),
             ("prefix = \"alt+p\"\n[keys]\nconfirm = \"p\"\n", 3, "keys.confirm"),
         ]
         for (text, line, name) in cases {
@@ -453,8 +458,8 @@ final class ConfigurationTests: XCTestCase {
             XCTAssertEqual(e?.line, line, text)
             XCTAssertTrue(e?.message.contains(name) == true, e?.message ?? text)
         }
-        // the same action twice is no clash: a key equal to its own alias, or the h j k l alias as session_focus
-        for ok in ["[keys]\nconfirm = \"return\"\n", "[keys]\nsession_focus = [\"h\", \"j\", \"k\", \"l\"]\n",
+        // the same action twice is no clash: a key equal to its own alias, or the a s w d aliases as session_focus
+        for ok in ["[keys]\nconfirm = \"return\"\n", "[keys]\nsession_focus = [\"a\", \"s\", \"w\", \"d\"]\n",
                    "[keys]\norder = \"o\"\nsplit_editor = \"=\"\n",
                    "[keys]\nconfirm = \"b\"\n[focus_control]\nlabels = \"12345qwe\"\n",  // b is no label then
                    "[keys]\nmulti = \"n\"\nsession_focus = [\"a\", \"s\", \"w\", \"g\"]\n"] {
@@ -476,16 +481,49 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(e?.message.contains("multi.key") == true, e?.message ?? "")
     }
 
-    func testDefaultFocusChordsAreASWD() throws {
+    /// §20.3 ZP-100: focus keys h j k l — global alt+h/j/k/l, in a session h j k l with a s w d as aliases.
+    func testDefaultFocusKeysAreHJKL() throws {
         let d = ZonepadConfiguration.defaults.focus
-        XCTAssertEqual(d[.west], KeyChord(modifiers: .option, key: .a))
-        XCTAssertEqual(d[.south], KeyChord(modifiers: .option, key: .s))
-        XCTAssertEqual(d[.north], KeyChord(modifiers: .option, key: .w))
-        XCTAssertEqual(d[.east], KeyChord(modifiers: .option, key: .d))
-        // a user's own [focus] table keeps its chords (the old h j k l too)
-        let own = try ConfigurationLoader.parse(specExample).0.focus
-        XCTAssertEqual(own[.west]?.text, "alt+h")
-        XCTAssertEqual(own[.east]?.text, "alt+l")
+        XCTAssertEqual(d[.west], KeyChord(modifiers: .option, key: .h))
+        XCTAssertEqual(d[.south], KeyChord(modifiers: .option, key: .j))
+        XCTAssertEqual(d[.north], KeyChord(modifiers: .option, key: .k))
+        XCTAssertEqual(d[.east], KeyChord(modifiers: .option, key: .l))
+        let k = ZonepadConfiguration.defaults.keys
+        XCTAssertEqual(k.sessionFocus, [.h, .j, .k, .l])
+        XCTAssertEqual(KeyMap.sessionFocusAliases, [.a, .s, .w, .d])
+        for (key, dir) in [(PhysicalKey.h, Direction.west), (.j, .south), (.k, .north), (.l, .east),
+                           (.a, .west), (.s, .south), (.w, .north), (.d, .east)] {
+            XCTAssertEqual(k.sessionDirection(for: key), dir, key.name)
+        }
+        // a user's own [focus] table and session_focus keep their keys (the old a s w d too)
+        let own = try ConfigurationLoader.parse("[focus]\nwest = \"alt+a\"\neast = \"alt+d\"\n"
+                                                + "[keys]\nsession_focus = [\"a\", \"s\", \"w\", \"d\"]\n")
+        XCTAssertEqual(own.0.focus[.west]?.text, "alt+a")
+        XCTAssertEqual(own.0.focus[.east]?.text, "alt+d")
+        XCTAssertEqual(own.0.focus[.south]?.text, "alt+j", "a direction not written is its default")
+        XCTAssertEqual(own.0.keys.sessionFocus, [.a, .s, .w, .d])
+        XCTAssertEqual(own.warnings, [])
+        let spec = try ConfigurationLoader.parse(specExample).0.focus
+        XCTAssertEqual(spec[.west]?.text, "alt+h")
+        XCTAssertEqual(spec[.east]?.text, "alt+l")
+    }
+
+    /// §20.3: a session_focus default (h j k l) a key the user wrote on the monitor numbers already has steps aside —
+    /// that direction keeps its alias only (a s w d), with a warning; never an error for a config that loaded before.
+    func testDefaultSessionFocusKeyStepsAside() throws {
+        var (c, w) = try ConfigurationLoader.parse("prefix = \"alt+h\"\n")  // loaded before: h was a fixed alias
+        XCTAssertEqual(c.keys.sessionFocus, [.a, .j, .k, .l])
+        XCTAssertEqual(c.keys.sessionDirection(for: .a), .west)
+        XCTAssertNil(c.focus[.west], "the global default alt+h steps aside too")
+        XCTAssertEqual(w.count, 2, w.description)
+        XCTAssertTrue(w.contains { $0.hasPrefix("keys.session_focus:") && $0.contains("'h'") && $0.contains("'a'") }, w.description)
+
+        (c, w) = try ConfigurationLoader.parse("[keys]\nmulti = \"k\"\norder = \"l\"\n")
+        XCTAssertEqual(c.keys.sessionFocus, [.h, .j, .w, .d])
+        XCTAssertEqual(c.keys.multi, .k); XCTAssertEqual(c.keys.order, .l)
+        XCTAssertEqual(w.filter { $0.hasPrefix("keys.session_focus:") }.count, 2, w.description)
+        // a written session_focus is checked like any written key
+        XCTAssertNotNil(keysError("gap = 1\n[keys]\nmulti = \"k\"\nsession_focus = [\"h\", \"j\", \"k\", \"l\"]\n"))
     }
 
     /// §16.22 ZP-59: `[placement] target_fullscreen` — `exit` (default) pops a full-screen app out of the target

@@ -82,7 +82,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | 화면 | 키 | 동작 |
 |---|---|---|
 | 평소 | `alt+tab` | 세션 시작, 모니터 번호 표시 |
-| 평소 | `alt+h` `alt+j` `alt+k` `alt+l` | 서 · 남 · 북 · 동 방향 창으로 focus |
+| 평소 | `alt+h` `alt+j` `alt+k` `alt+l` | 서 · 남 · 북 · 동 방향 창으로 focus (기본값, 예정 · Task 11d — 설치본 `4f48bd5` 기본 = `alt+a s w d`) |
 | 평소 | ``alt+` `` | 창 선택 화면 (11.1절) |
 | 모니터 번호 | `1`–`9` · `0` | 모니터 선택 (`0` = 현재 모니터) |
 | 모니터 번호 | `tab` · `shift+tab` | 모니터 커서 다음 · 이전 번호 (끝에서 처음으로 순환) · 첫 `tab` = 빈 모니터 (9절) |
@@ -90,7 +90,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | 모니터 번호 | `return` | 커서 모니터 확정 |
 | 모니터 번호 | `alt` 놓기 | `alt` 를 누른 채 커서를 옮겼으면 확정 |
 | 모니터 번호 | `` ` `` (grave) · ``shift+` `` | 즐겨찾기 순환 시작 — grave = 첫 항목 · shift = 마지막 항목 (10절) |
-| 모니터 번호 | `h` `j` `k` `l` | 그 방향 창으로 focus, 세션 유지 (11절) |
+| 모니터 번호 | `h` `j` `k` `l` · 별칭 `a` `s` `w` `d` | 그 방향 창으로 focus, 세션 유지 (11절) |
 | 모니터 번호 | `f` | 창 hint (11절) |
 | 모니터 번호 | `g` | 다중 매핑 (11.2절) |
 | 프리셋 | `1 2 3 q w e a s d` | 프리셋 선택 |
@@ -190,7 +190,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 
 ## 11. 세션 안 focus · 창 hint
 
-- 모니터 번호 화면의 `h j k l` = 그 방향 창으로 focus, 세션 유지 · 이후 번호 · 프리셋 · 구역으로 배치하는 대상 = 새 focus 창 · 모니터 커서 링은 사라짐
+- 모니터 번호 화면의 `h j k l` (별칭 `a s w d`) = 그 방향 창으로 focus, 세션 유지 · 이후 번호 · 프리셋 · 구역으로 배치하는 대상 = 새 focus 창 · 모니터 커서 링은 사라짐
 - 화살표는 focus 가 아니라 모니터 커서 (9절)
 - `f` = 보이는 창마다 가운데에 label 표시 (앞 창부터) · label 키 = 그 창 focus 후 세션 종료 · 없는 label = 경고음 · `esc` = 모니터 번호 화면
 - label 키 집합: 설정 `[focus_control] labels` (기본 `12345qwertasdfgzxcvb`, 최대 20개 · 21번째 창부터 label 없음)
@@ -270,8 +270,9 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - Advanced 탭: 배치 구역 고정 · placement trace · log 수준 · issue 저장소 · 보고서 만들기 · 설정 파일 Finder 에서 보기
 - Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
 - `zonepad doctor` 에 `settings: prefix … · animation … · window mode … · on_occupied …` 한 줄
-- 바뀌는 규칙: `config.toml` 이 있어도 빠진 key = 기본값 (지금 설치본은 `[focus]` table 이 없으면 전역 focus 단축키가 꺼짐) · 이 판을 설치하면 `[focus]` 없는 config 에서 `alt+a/s/w/d` 전역 focus 단축키가 켜짐 (`å ß ∑ ∂` 입력 불가 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
-- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+s"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
+- 바뀌는 규칙: `config.toml` 이 있어도 빠진 key = 기본값 (지금 설치본은 `[focus]` table 이 없으면 전역 focus 단축키가 꺼짐) · 이 판을 설치하면 `[focus]` 없는 config 에서 `alt+h/j/k/l` 전역 focus 단축키가 켜짐 (§20.3 ZP-100 · `˙ ∆ ˚ ¬` 입력 불가 · 대신 `å ß ∑ ∂` 입력은 돌아옴 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
+- 기본 focus 방향은 사용자가 쓴 chord 에 비켜섬: 파일에 없는 방향의 기본 chord 가 `prefix` · `[focus_control] prefix` · `[keys] mode_cycle` · `reserved` · 파일에 쓴 다른 방향과 같으면 그 방향만 꺼짐 + 경고 (예: `[focus_control] prefix = "alt+j"` → south 꺼짐) · 파일에 쓴 방향끼리 같으면 west → south → north → east 순서의 앞 방향만 그 chord · 뒤 방향은 꺼짐 + 경고 · 비켜선 칸에서 `cmd+delete` = 「기본값은 … 이 사용 중」 안내
+- 세션 안 focus 키 기본값 `h j k l` 도 비켜섬 (§20.3): `[keys] session_focus` 를 적지 않았는데 모니터 번호 화면에서 사용자가 쓴 키 (prefix 키 · `multi` · `order` …) 와 같으면 그 방향은 별칭 (`a s w d`) 만 + 경고 · 오류 아님
 
 ### 14.2 설정 표 (설정 등록부에서 생성 — 손으로 고치지 않음)
 
@@ -290,16 +291,16 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `multi.allow_same_zone` | general | false | true · false | A zone already filled in this batch may take another window. |
 | `multi.visible_cards` | general | 5 | 1–8 | Cards in the right-edge deck; the rest show as +N. |
 | `focus_control.prefix` | keys | alt+` | ctrl/alt/cmd + key | The chord that opens the window picker (focus-control). |
-| `focus.west` | keys | alt+a | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the west. |
-| `focus.south` | keys | alt+s | ctrl/alt/cmd + key · "" = off | Global chord: focus the window below. |
-| `focus.north` | keys | alt+w | ctrl/alt/cmd + key · "" = off | Global chord: focus the window above. |
-| `focus.east` | keys | alt+d | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the east. |
+| `focus.west` | keys | alt+h | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the west. |
+| `focus.south` | keys | alt+j | ctrl/alt/cmd + key · "" = off | Global chord: focus the window below. |
+| `focus.north` | keys | alt+k | ctrl/alt/cmd + key · "" = off | Global chord: focus the window above. |
+| `focus.east` | keys | alt+l | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the east. |
 | `keys.mode_cycle` | keys | (off) | ctrl/alt/cmd + key · "" = off | Global chord: every monitor goes normal → magnet → locked. |
 | `keys.confirm` | keys | space | one key | Confirms inside a session, like return. |
 | `keys.multi` | keys | g | one key | On the monitor numbers: open the multi picker. |
 | `keys.order` | keys | r | one key | On the monitor numbers: open the monitor order editor. |
 | `keys.split_editor` | keys | t | one key | On the preset screen: open the split editor. |
-| `keys.session_focus` | keys | a, s, w, d | 4 keys | On the monitor numbers: focus west, south, north, east. |
+| `keys.session_focus` | keys | h, j, k, l | 4 keys | On the monitor numbers: focus west, south, north, east (a s w d always work too). |
 | `keys.notice` | keys | b | one key · "" = off | On the monitor numbers: select a pending notice. |
 | `keys.unlock` | keys | (off) | one key · "" = off | On the monitor numbers: release the window from the locked mode. |
 | `multi.skip_key` | keys | x | one key | On the zone screen: drop the deck's top window. |
@@ -515,18 +516,19 @@ grid = ["123",
   - 다중 매핑 도중에는 열리지 않음 (경고음) · 무입력 60초 = 종료
 - 왼손 키 (§20.1 ZP-56, 구현 Task 3f · 설치 전 · 설치본 `9d8baa7` 에 없음) — 숫자 밖 모든 동작을 왼손 키로 끝까지 · 오른손 키는 같은 동작의 별칭으로 남음
   - `space` = 세션 안 확정 (`return` 과 같음) — 모니터 커서 · 프리셋 커서 · 구역 커서 · 즐겨찾기 순환 · 다중 선택 끝 · 세션 밖 `space` 는 그대로 입력
-  - 세션 안 방향 focus: 모니터 번호 화면 `a s w d` (서 · 남 · 북 · 동) · `h j k l` 은 별칭
-  - 평소 방향 focus 기본값: `alt+a` `alt+s` `alt+w` `alt+d` (설정 파일 `[focus]` 표를 직접 적었으면 그 값 유지)
-  - 주의: `alt+a` · `alt+s` 등은 macOS 특수 문자 (å · ß) 자리 → 켜 두면 그 문자 입력 불가 · `[focus]` 표에서 끄거나 바꿈 · `zonepad doctor` 충돌 목록 아래 경고 한 줄
+  - focus 키 `h j k l` (§20.3 ZP-100 · 예정 · Task 11d — 설치본 `4f48bd5` 은 아래 `a s w d` 기본) — 왼손 원칙의 예외 (사용자 지시)
+  - 세션 안 방향 focus: 모니터 번호 화면 `h j k l` (서 · 남 · 북 · 동) · `a s w d` 는 별칭
+  - 평소 방향 focus 기본값: `alt+h` `alt+j` `alt+k` `alt+l` · 별칭 없음 (설정 파일 `[focus]` 표를 직접 적었으면 그 값 유지 · 예전 `alt+a s w d` 도 그대로)
+  - 주의: `alt+h` · `alt+j` · `alt+k` · `alt+l` 은 macOS 특수 문자 (˙ · ∆ · ˚ · ¬) 자리 → 켜 두면 그 문자 입력 불가 (`å ß ∑ ∂` 는 다시 입력됨) · 설정 창 Keys 탭에서 그 칸 `x` 로 끄거나 `[focus]` 표에서 바꿈 · `zonepad doctor` 충돌 목록 아래 경고 한 줄
   - 다중 매핑 `g` 그대로 · 모니터 순서 편집 `r` (별칭 `o`) · 분할 편집기 `t` (별칭 `=`) — 두 편집기는 Task 8 에서 구현 (위 항목, 설치 전)
   - 키 표 요약
 
     | 화면 | 동작 | 왼손 키 (기본) | 별칭 |
     |---|---|---|---|
-    | 평소 | 방향 focus | `alt+a s w d` | `[focus]` 설정 |
+    | 평소 | 방향 focus | `alt+h j k l` (§20.3) | `[focus]` 설정 |
     | 모니터 번호 | 확정 | 숫자 · `alt` 놓기 · `space` | `return` |
     | 모니터 번호 | 커서 | `tab` · `shift+tab` | 화살표 |
-    | 모니터 번호 | 세션 안 방향 focus | `a s w d` | `h j k l` |
+    | 모니터 번호 | 세션 안 방향 focus | `h j k l` (§20.3) | `a s w d` |
     | 모니터 번호 | 다중 매핑 · 순서 편집 | `g` · `r` | — · `o` |
     | 프리셋 | 커서 확정 · 분할 편집기 | `space` · `t` | `return` · `=` |
     | 구역 | 커서 · 커서 자리 배치 | `tab` · `shift+tab` · `space` | 화살표 · `return` |
@@ -537,7 +539,7 @@ grid = ["123",
     | 순서 편집기 | 되돌리기 · 기본 순서 | `z` · `c` | `delete` · — |
     | 모든 화면 | 한 단계 뒤로 | `esc` | `delete` |
 
-  - 설정 `[keys]`: `confirm = "space"` · `multi = "g"` · `order = "r"` · `split_editor = "t"` · `session_focus = ["a", "s", "w", "d"]` · `notice = "b"` (모니터 번호 화면에서 떠 있는 알림에 답하기, 22절 · 적지 않았는데 다른 설정이 이미 `b` 를 쓰면 알림 키만 꺼지고 경고) · 같은 화면 안 두 동작에 같은 키 = 설정 오류 (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음 (둘 다 적으면 `[keys]` 우선 + 경고)
+  - 설정 `[keys]`: `confirm = "space"` · `multi = "g"` · `order = "r"` · `split_editor = "t"` · `session_focus = ["h", "j", "k", "l"]` (§20.3) · `notice = "b"` (모니터 번호 화면에서 떠 있는 알림에 답하기, 22절 · 적지 않았는데 다른 설정이 이미 `b` 를 쓰면 알림 키만 꺼지고 경고) · 같은 화면 안 두 동작에 같은 키 = 설정 오류 (줄 번호) · `[multi] key` 는 `[keys] multi` 의 옛 이름으로 계속 읽음 (둘 다 적으면 `[keys]` 우선 + 경고)
 - 무료 · 라이선스 없음 (§26 ZP-66, 구현 Task 6c · 설치 전 · 기기 미확인) — 결제 중단 (2026-12-03) · 자세히 21절
   - 체험 · 라이선스 키 · 기기 수 제한 · 체험 종료 차단 없음 · 모든 기능 제한 없음
   - menu 「라이선스…」 · 「이 Mac 해제」 · 「기기 관리…」 · 라이선스 상태 줄 없음

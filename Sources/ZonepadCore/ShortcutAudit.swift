@@ -62,7 +62,7 @@ public enum ShortcutAudit {
     }
 
     /// §20.1: global chords of alt (optionally with shift) and a letter — on macOS those keys type special characters
-    /// (alt+a = å, alt+s = ß), which zonepad then swallows. ctrl or cmd in the chord types nothing.
+    /// (alt+h = ˙, alt+j = ∆, alt+k = ˚, alt+l = ¬ — the default focus chords, §20.3), which zonepad then swallows. ctrl or cmd in the chord types nothing.
     public static func specialCharacterChords(configuration: ZonepadConfiguration) -> [(binding: String, chord: KeyChord)] {
         globalBindings(configuration).filter { _, chord in
             chord.modifiers.contains(.option) && chord.modifiers.isSubset(of: [.option, .shift])

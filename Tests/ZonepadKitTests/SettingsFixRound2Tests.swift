@@ -135,12 +135,12 @@ final class SettingsFixRound2Tests: XCTestCase {
         let (c, w) = try ConfigurationLoader.parse("[focus]\neast = \"ctrl+h\"\nwest = \"ctrl+h\"\nnorth = \"ctrl+h\"\n")
         XCTAssertEqual(c.focus[.west], KeyChord(modifiers: .control, key: .h), "west comes first (west → south → north → east)")
         XCTAssertNil(c.focus[.north]); XCTAssertNil(c.focus[.east])
-        XCTAssertEqual(c.focus[.south], KeyChord(modifiers: .option, key: .s))
+        XCTAssertEqual(c.focus[.south], KeyChord(modifiers: .option, key: .j))  // §20.3 default
         XCTAssertEqual(w.filter { $0.hasPrefix("focus.north:") || $0.hasPrefix("focus.east:") }.count, 2, "\(w)")
     }
 
     func testResetOnASteppedAsideFieldSaysWhy() throws {
-        try "[focus_control]\nprefix = \"alt+a\"\n".write(to: config, atomically: true, encoding: .utf8)
+        try "[focus_control]\nprefix = \"alt+h\"\n".write(to: config, atomically: true, encoding: .utf8)  // §20.3
         let m = makeModel()
         XCTAssertEqual(m.value("focus.west"), .text(""))
         XCTAssertNotNil(m.stepAsideNote("focus.west"))
@@ -148,7 +148,7 @@ final class SettingsFixRound2Tests: XCTestCase {
         m.handle(.delete, .command)
         XCTAssertEqual(m.message, m.stepAsideNote("focus.west"))
         XCTAssertFalse(m.message!.contains("sub-table"))
-        XCTAssertEqual(fileText(), "[focus_control]\nprefix = \"alt+a\"\n")
+        XCTAssertEqual(fileText(), "[focus_control]\nprefix = \"alt+h\"\n")
     }
 
     // MARK: - N6

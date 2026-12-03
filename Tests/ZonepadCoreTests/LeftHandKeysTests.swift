@@ -25,25 +25,28 @@ extension InputMachineTests {
         XCTAssertEqual(m.stage, .choosingWindow)
     }
 
-    func testLeftHandGlobalFocusChord() {
-        for (i, (key, dir)) in [(PhysicalKey.a, Direction.west), (.s, .south), (.w, .north), (.d, .east)].enumerated() {
+    /// §20.3 ZP-100: the global focus chords are `alt+h j k l` by default (the user's directive over §20.1).
+    func testDefaultGlobalFocusChordIsHJKL() {
+        for (i, (key, dir)) in [(PhysicalKey.h, Direction.west), (.j, .south), (.k, .north), (.l, .east)].enumerated() {
             let r = send(down(key, 10 * i, .option))
             XCTAssertTrue(r.swallow, key.name)
             XCTAssertEqual(r.effects, [.focus(dir)], key.name)
             XCTAssertTrue(send(up(key, 10 * i + 5)).swallow, key.name)
             XCTAssertEqual(m.stage, .idle)
         }
-        // the old chords are no defaults any more: alt+h passes through
-        XCTAssertFalse(send(down(.h, 100, .option)).swallow)
+        // §20.3: no alias for the global chords (special characters are not blocked twice): alt+a s w d pass through
+        for (i, key) in [PhysicalKey.a, .s, .w, .d].enumerated() {
+            XCTAssertFalse(send(down(key, 100 + 10 * i, .option)).swallow, key.name)
+        }
     }
 
-    func testAliasGlobalFocusChord() {  // 사용자 설정: a user's own [focus] table keeps its chords
+    func testUserGlobalFocusChordsKeptAsWritten() {  // 사용자 설정: a user's own [focus] table keeps its chords
         var c = ZonepadConfiguration.defaults
-        c.focus = [.west: KeyChord(modifiers: .option, key: .h), .east: KeyChord(modifiers: .option, key: .l)]
+        c.focus = [.west: KeyChord(modifiers: .option, key: .a), .east: KeyChord(modifiers: .option, key: .d)]
         m = InputMachine(configuration: c)
-        XCTAssertEqual(fx(down(.h, 0, .option)), [.focus(.west)])
-        XCTAssertEqual(fx(down(.l, 10, .option)), [.focus(.east)])
-        XCTAssertFalse(send(down(.a, 20, .option)).swallow, "alt+a is not bound by that table")
+        XCTAssertEqual(fx(down(.a, 0, .option)), [.focus(.west)])
+        XCTAssertEqual(fx(down(.d, 10, .option)), [.focus(.east)])
+        XCTAssertFalse(send(down(.h, 20, .option)).swallow, "alt+h is not bound by that table")
     }
 
     // MARK: - 모니터 번호 화면
@@ -94,9 +97,10 @@ extension InputMachineTests {
         XCTAssertEqual(fx(down(.right, 20)), [.monitorCursor(2)])
     }
 
-    func testLeftHandSessionFocus() {
+    /// §20.3 ZP-100: `[keys] session_focus` = `h j k l` by default.
+    func testDefaultSessionFocusIsHJKL() {
         openNumbers()
-        for (i, (key, dir)) in [(PhysicalKey.a, Direction.west), (.s, .south), (.w, .north), (.d, .east)].enumerated() {
+        for (i, (key, dir)) in [(PhysicalKey.h, Direction.west), (.j, .south), (.k, .north), (.l, .east)].enumerated() {
             let t = 100 * (i + 1)
             let r = send(down(key, t))
             XCTAssertTrue(r.swallow, key.name)
@@ -107,9 +111,10 @@ extension InputMachineTests {
         }
     }
 
-    func testAliasSessionFocus() {
+    /// §20.3: `a s w d` stay as in-session aliases (left-hand path).
+    func testAliasSessionFocusASWD() {
         openNumbers()
-        for (key, dir) in [(PhysicalKey.h, Direction.west), (.j, .south), (.k, .north), (.l, .east)] {
+        for (key, dir) in [(PhysicalKey.a, Direction.west), (.s, .south), (.w, .north), (.d, .east)] {
             XCTAssertEqual(fx(down(key, 10)), [.focus(dir)], key.name)
             XCTAssertEqual(m.stage, .observing, key.name)
         }
@@ -346,8 +351,8 @@ extension InputMachineTests {
         openNumbers()
         XCTAssertEqual(fx(down(.y, 10)), [.focus(.west)])
         XCTAssertEqual(fx(down(.p, 11)), [.focus(.east)])
-        XCTAssertEqual(fx(down(.a, 12)), [.reject(.unexpectedKey)], "a is no focus key any more")
-        XCTAssertEqual(fx(down(.h, 13)), [.focus(.west)], "the h j k l alias stays")
+        XCTAssertEqual(fx(down(.h, 12)), [.reject(.unexpectedKey)], "h is no focus key any more")
+        XCTAssertEqual(fx(down(.a, 13)), [.focus(.west)], "the a s w d alias stays (§20.3)")
         XCTAssertEqual(fx(down(.n, 14)), [.reject(.unexpectedKey)], "the order editor needs the monitor ids (none here)")
         XCTAssertEqual(fx(down(.r, 15)), [.reject(.unexpectedKey)])
         send(down(.tab, 20))

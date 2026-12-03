@@ -26,7 +26,8 @@ public struct MultiSettings: Equatable, Sendable {
 }
 
 /// §20.1 ZP-56 `[keys]`: the left-hand keys of the session screens. Every action has a left-hand key; the right-hand
-/// keys (return, arrows, delete, `h j k l`, `o`, `=`) stay as fixed aliases of the same actions.
+/// keys (return, arrows, delete, `o`, `=`) stay as fixed aliases of the same actions. §20.3 ZP-100 (the user's
+/// directive over §20.1): direction focus is `h j k l` by default, with the left-hand `a s w d` as its aliases.
 public struct KeyMap: Equatable, Sendable {
     /// `confirm`: confirms wherever return does inside a session (monitor / preset / zone cursor, favourites cycle,
     /// multi picker done). Never read outside a session.
@@ -37,7 +38,7 @@ public struct KeyMap: Equatable, Sendable {
     public var order: PhysicalKey
     /// `split_editor`: the split editor on the preset screen (§16.17).
     public var splitEditor: PhysicalKey
-    /// `session_focus`: in-session direction focus on the monitor numbers, west, south, north, east.
+    /// `session_focus`: in-session direction focus on the monitor numbers, west, south, north, east (§20.3: `h j k l`).
     public var sessionFocus: [PhysicalKey]
     /// `notice` (§21.3, Task 9 fix round 3): on the monitor numbers, selects the pending notice (ZE901) — then
     /// return / `confirm` = its primary choice, `x` = close, esc = back. A notice never takes the keyboard itself (§27.2).
@@ -52,7 +53,7 @@ public struct KeyMap: Equatable, Sendable {
     public var modeCycle: KeyChord?
 
     public init(confirm: PhysicalKey = .space, multi: PhysicalKey = .g, order: PhysicalKey = .r,
-                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.a, .s, .w, .d], notice: PhysicalKey? = .b,
+                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.h, .j, .k, .l], notice: PhysicalKey? = .b,
                 unlock: PhysicalKey? = nil, modeCycle: KeyChord? = nil) {
         self.confirm = confirm; self.multi = multi; self.order = order; self.splitEditor = splitEditor
         self.sessionFocus = sessionFocus
@@ -64,8 +65,8 @@ public struct KeyMap: Equatable, Sendable {
     public static let noticeCloseKey = PhysicalKey.x
     /// Right-hand alias of `confirm`.
     public static let confirmAlias = PhysicalKey.returnKey
-    /// Right-hand aliases of `session_focus` (west, south, north, east).
-    public static let sessionFocusAliases: [PhysicalKey] = [.h, .j, .k, .l]
+    /// §20.3 ZP-100: the left-hand aliases of `session_focus` (west, south, north, east) — the old defaults.
+    public static let sessionFocusAliases: [PhysicalKey] = [.a, .s, .w, .d]
     /// Right-hand alias of `order`.
     public static let orderAlias = PhysicalKey.o
     /// Right-hand alias of `split_editor`.
@@ -75,7 +76,7 @@ public struct KeyMap: Equatable, Sendable {
     public func isOrder(_ key: PhysicalKey) -> Bool { key == order || key == Self.orderAlias }
     public func isSplitEditor(_ key: PhysicalKey) -> Bool { key == splitEditor || key == Self.splitEditorAlias }
 
-    /// The direction `key` focuses on the monitor numbers (`session_focus` first, then `h j k l`); nil = none.
+    /// The direction `key` focuses on the monitor numbers (`session_focus` first, then `a s w d`); nil = none.
     public func sessionDirection(for key: PhysicalKey) -> Direction? {
         let directions = Direction.allCases
         if let j = sessionFocus.firstIndex(of: key), j < directions.count { return directions[j] }
@@ -174,11 +175,12 @@ public struct ZonepadConfiguration: Equatable, Sendable {
             KeyChord(modifiers: .option, key: .space),
         ],
         focus: [
-            // §20.1: left hand (west, south, north, east); a user's own [focus] table keeps its chords
-            .west: KeyChord(modifiers: .option, key: .a),
-            .south: KeyChord(modifiers: .option, key: .s),
-            .north: KeyChord(modifiers: .option, key: .w),
-            .east: KeyChord(modifiers: .option, key: .d),
+            // §20.3 ZP-100: alt+h j k l (west, south, north, east; vim directions) — no alias for these global chords,
+            // so macOS special characters are not blocked twice; a user's own [focus] table keeps its chords
+            .west: KeyChord(modifiers: .option, key: .h),
+            .south: KeyChord(modifiers: .option, key: .j),
+            .north: KeyChord(modifiers: .option, key: .k),
+            .east: KeyChord(modifiers: .option, key: .l),
         ],
         monitorOrder: .leftToRight,
         overlayDim: 0.25,
@@ -794,6 +796,23 @@ public struct ConfigurationLoader {
                 throw ConfigError(line: lineOf(key: "mode_cycle", table: "keys", in: text),
                                   message: "keys.mode_cycle '\(cycle.text)' is the same chord as \(clash.name); choose another chord",
                                   code: .ze403)
+            }
+        }
+        // §20.3 ZP-100: the session_focus default (h j k l) came after configs that bound those keys on the monitor
+        // numbers (h j k l were fixed aliases then: a prefix on them loaded) — a default key another binding there
+        // already has steps aside: that direction keeps its alias (a s w d) only, with a warning, never an error
+        if raw.keys?.sessionFocus == nil {
+            let aliases = KeyMap.sessionFocusAliases
+            for (j, d) in Direction.allCases.enumerated() where c.keys.sessionFocus[j] != aliases[j] {
+                let key = c.keys.sessionFocus[j]
+                var without = c
+                without.keys.sessionFocus[j] = aliases[j]
+                let monitor = ScreenKeys.all(without, multiSource: KeySource(name: "keys.multi", table: "keys", key: "multi"))[0]
+                guard let taken = monitor.bindings.first(where: { $0.key == key && $0.action != "focus \(d.rawValue)" }) else { continue }
+                c.keys.sessionFocus[j] = aliases[j]
+                warnings.append("keys.session_focus: the default '\(key.name)' is already used on the monitor numbers for "
+                                + "\(taken.action); focus \(d.rawValue) there is '\(aliases[j].name)' only "
+                                + "(set keys.session_focus to choose the keys)")
             }
         }
         // Task 9 fix round 3: the notice key came after `[keys]` existed — its default never turns a config that

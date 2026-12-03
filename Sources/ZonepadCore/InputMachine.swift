@@ -560,7 +560,7 @@ public struct InputMachine: Sendable {
         return [.showPresets(choice)]
     }
 
-    /// §20.1: in-session direction focus is `[keys] session_focus` (`a s w d`) with the `h j k l` alias; the arrows
+    /// §20.3: in-session direction focus is `[keys] session_focus` (`h j k l`) with the `a s w d` aliases; the arrows
     /// move the monitor cursor (§16.13).
     private func observationDirection(for key: PhysicalKey) -> Direction? {
         configuration.keys.sessionDirection(for: key)

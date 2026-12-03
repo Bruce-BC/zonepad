@@ -93,6 +93,13 @@ final class SettingsRenderTests: XCTestCase {
         m.handle(.returnKey)
         try save("state-split-editor-slot3-light", .aqua)
         m.handle(.escape)
+        // §20.3 ZP-100: the whole Keys tab (a tall window, so the session keys h j k l show under the global chords)
+        m.handle(.digit2, .command)
+        while m.focusedStop != .field("keys.session_focus") { m.handle(.tab) }
+        let tall = NSSize(width: SettingsWindowController.size.width, height: SettingsWindowController.size.height * 2)
+        let rep = try XCTUnwrap(SettingsWindowController.render(model: m, appearance: .aqua, size: tall))
+        try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            .write(to: folder.appendingPathComponent("state-keys-tall-light.png"))
     }
 }
 
