@@ -1101,7 +1101,7 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 ### 16.25 ZP-104 분할 선택 화면 — 화살표로 고른 뒤 return 이 세션을 끝냄 (2026-12-03 사용자 버그 보고)
 
 - 사용자 보고 [사용자]: 분할 (프리셋) 선택 화면에서 화살표로 고른 뒤 tab = 다음 단계로 넘어감 · enter (return) = 종료됨
-- 상태: 정책 기록 · 원인 미확정 · 구현 전 · plan Task 3k · 설치본 `e806bad`
+- 상태: 정책 기록 · 규칙 사용자 확정 (return = tab) · 구현 전 · plan Task 3k · 설치본 `e806bad`
 
 #### 지금 코드 [확인 — 합성 시험, 2026-12-03 controller]
 
@@ -1120,16 +1120,21 @@ enabled = true     # false = 모니터 번호 화면 첫 tab 도 다음 번호 (
 
 - 재현 순서: ① Kit 수준 합성 재현 (H1 · H3 · H4) ② keycode 76 시험 (H2) ③ 둘 다 안 되면 기기 trace — 설정 창 Advanced 「Log level」 debug → 재현 1회 → 메뉴 「버그 보고…」 → info 로 되돌림 (shell 없음) · trace 에 keycode · stage · 커서 · effect 기록 (창 제목 없음)
 
-#### 규칙 [제안 — 사용자 보고의 기대 동작]
+#### 규칙 [사용자 확정 2026-12-03 — 「enter 를 칠 때 tab 과 같은 기능」]
 
-- 프리셋 화면에서 화살표 커서가 보이면 return · `[keys] confirm` · tab = 모두 **커서의 분할** 로 구역 화면 진입 — 셋이 같은 결과 · 세션을 끝내지 않음
-- 커서가 없을 때: tab = 가장 최근 분할 (그대로) · return = v1 모니터 focus (그대로 — 바꾸려면 사용자 결정)
-- keypad Enter (76) = return 과 같은 confirm 별칭 (모든 stage)
-- 커서가 지워지는 때 = stage 가 바뀔 때만 (§16.13) — 시간 초과 갱신 · 화면 다시 그리기 · tick 으로 지워지지 않음
+- 프리셋 화면에서 return = tab 과 **같은 기능** — 같은 분기 하나로 처리 (따로 구현하지 않음)
+  - 화살표 커서가 보이면: 커서의 분할로 구역 화면 진입 (tab 도 지금의 「최근 분할」 대신 커서를 따름)
+  - 커서가 없으면: 가장 최근 분할로 구역 화면 진입 (지금 tab 과 같음) · 최근 분할이 없으면 tab 과 같은 거절 (`noRecentPreset`, 경고음) · 세션 계속
+  - ~~커서 없을 때 return = v1 모니터 focus 후 종료 (§16.13)~~ — 대체 · 프리셋 화면의 return 은 세션을 끝내지 않음
+- 같이 따르는 키: `[keys] confirm` (space) · keypad Enter (keycode 76, 숫자 패드 · fn+return) — return 과 같은 분기 (keypad Enter 는 모든 stage 에서 return 별칭)
+- shift+tab 은 그대로 (거절) — return 에는 뒤로 방향 없음
+- 다른 화면의 return 은 바꾸지 않음 (모니터 번호 = 모니터 결정 · 구역 = 커서 구역 배치 · 즐겨찾기 = 확정)
+- 원인 조사 (위 H1–H4) 는 구현 조건 아님: 동작을 통일하면 사용자가 본 「종료」 경로 (커서 없는 return) 가 없어짐 · 구현 중 H1 (커서가 지워짐) 이 보이면 보고에 기록
+- 모니터 focus 기능의 자리: prefix → 번호 → return 으로는 더 이상 안 됨 · 전역 focus chord (`alt+h j k l`, §20.3) 와 `zonepad focus` 는 그대로 · MANUAL 에서 해당 문구 정리
 
 #### 시험
 
-- Core: 화살표 → return / confirm / tab / keypad Enter → 모두 커서 분할의 `.showZones` · 세션 계속 · 커서 없음 → 기존 동작 그대로
+- Core: 화살표 → return / confirm / tab / keypad Enter → 모두 커서 분할의 `.showZones` · 세션 계속 · 커서 없음 → 넷 다 최근 분할 `.showZones` (최근 없음 → 넷 다 `noRecentPreset`, 세션 계속) · return 과 tab 의 결과가 모든 경우 같음 (표 시험)
 - Kit: `AppRuntime` 합성 경로로 같은 순서 (overlay effect · tick 포함) — H1 · H3 회귀
 - 기기: 설치 뒤 사용자 1회 — 화살표 → return 으로 구역 화면이 뜨는지
 
