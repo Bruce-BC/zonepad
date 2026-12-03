@@ -1742,10 +1742,10 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 |---|---|---|---|---|
 | 전역 | prefix | `alt+tab` | `alt+tab` | — |
 | 전역 | focus-control | `` alt+` `` | `` alt+` `` | — |
-| 전역 | 방향 focus chord | `alt+h j k l` | **`alt+a s w d`** (서 · 남 · 북 · 동) | 사용자 설정 |
+| 전역 | 방향 focus chord | `alt+h j k l` | ~~**`alt+a s w d`** (서 · 남 · 북 · 동)~~ → `alt+h j k l` (§20.3 ZP-100) | 사용자 설정 |
 | 모니터 번호 화면 | 모니터 확정 | 숫자 · return · alt 놓기 | 숫자 · alt 놓기 · **`space`** | return |
 | 모니터 번호 화면 | 커서 이동 | tab · 화살표 | tab · shift+tab | 화살표 |
-| 모니터 번호 화면 | 세션 안 방향 focus | `h j k l` | **`a s w d`** (서 · 남 · 북 · 동) | `h j k l` |
+| 모니터 번호 화면 | 세션 안 방향 focus | `h j k l` | ~~**`a s w d`**~~ → `h j k l` (§20.3 ZP-100) | ~~`h j k l`~~ `a s w d` |
 | 모니터 번호 화면 | 즐겨찾기 순환 | `` ` `` | `` ` `` | — |
 | 모니터 번호 화면 | 창 hint | `f` | `f` | — |
 | 모니터 번호 화면 | 다중 매핑 (§17.8) | `m` | **`g`** | — |
@@ -1820,6 +1820,21 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 - 시험: (A) fake AX tree 로 썸네일 → label 배정 · AXPress 실패 대체 · 펼침 대기 시간 초과 → 단계 C · (C) 배치 규칙 (겹침 없음 · 상대 위치 순서 유지) · 원근 띠 geometry · 권한 거절 → 아이콘 카드
 - 실기: macOS 판 (설치 기기) 에서 S-MC 결과 · 3개 모니터에서 label 위치가 썸네일과 맞는지
+
+### 20.3 ZP-100 focus 키 `h j k l` (2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「포커스키 aswd -> hjkl 로 변경」
+- 상태: 정책 기록 · 구현 전 (설치본 `4f48bd5` 은 `alt+a s w d`) · plan Task 11d
+- §20.1 왼손 원칙의 예외: focus 방향 키만 오른손 `h j k l` 이 기본 · 사용자 지시가 원칙보다 우선 [판정]
+- 기본값
+  - 전역 chord `[focus] west/south/north/east` = `alt+h` · `alt+j` · `alt+k` · `alt+l` (서 · 남 · 북 · 동, vim 방향)
+  - 세션 안 방향 focus `[keys] session_focus` = `["h","j","k","l"]` · `a s w d` 는 세션 안 별칭으로 남김 (모니터 번호 화면에서 다른 키와 겹치지 않음 · 왼손 경로 유지)
+  - 전역 chord 에는 별칭을 두지 않음 (특수 문자 입력을 두 벌 막지 않게)
+- 특수 문자: `alt+h j k l` = macOS 의 ˙ ∆ ˚ ¬ 입력 자리 → 기본 켜짐이면 그 입력이 막히고, 대신 å ß ∑ ∂ 입력은 돌아옴 · README · MANUAL 에 명시 · 설정 창 Keys 탭에서 끔 (`x`)
+- 이미 적은 설정: 사용자가 `[focus]` · `session_focus` 를 직접 적었으면 그 값 그대로 · 기본값이 사용자 chord 와 겹치면 Task 11 규칙대로 그 방향만 비켜서고 경고 (오류 아님)
+- 충돌 점검: 분할 편집기의 `h j k l` 별칭 (§20.1 표) 은 편집기 안에서만이라 겹치지 않음 · 모니터 번호 화면의 `h j k l` 은 지금 별칭이라 기본으로 올리기만 함
+- 시험: 기본 config 의 chord 4개 · session_focus · `a s w d` 별칭 · 사용자 `[focus] west = "alt+a"` 는 그대로 · 기본과 겹치는 사용자 chord 는 비켜섬 · 설정 창 Keys 탭 그림
+- 실기 (사용자): 창 2개를 좌우에 두고 `alt+h` · `alt+l` 로 focus 이동 · prefix 뒤 `h` · `l`
 
 ## 21. 오류 코드 · log · 버그 보고 (ZP-70번대, 2026-12-02 사용자 지시)
 
@@ -2122,6 +2137,33 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
   - Kit: 모드 전환 시 모든 모니터의 배치된 창이 같은 모드 동작 · 설정 창 Window modes 탭 칸 목록 (registry ⇔ parser 시험에서 `per_monitor` 빠짐)
   - 실기 (사용자): 모니터 2대 · 메뉴에서 마그넷 → 두 모니터 모두 끌어 놓을 때 구역에 붙음 · 고정 → 두 모니터 모두 되돌아감
 
+### 23.7 ZP-101 고정 모드에서 macOS 기본 절반 배치로 옮기면 버벅이다 되돌아감 (2026-12-03 사용자 버그 보고)
+
+- 사용자 보고 [사용자]: 모니터가 고정 (locked) 모드일 때 창을 마우스로 다른 모니터의 절반 (macOS native half-tile) 으로 옮기면 화면이 버벅거리다가 다시 재매핑됨 (헤드 세션 agent-policy-head-130048 경유)
+- 상태: 정책 기록 · 원인 미확정 (재현 전) · plan Task 10c · 설치본 `4f48bd5` 에 있는 동작
+- 이전 조사 [확인]: §23.3 계약 = 마우스를 놓으면 기억한 frame 으로 되돌림 · `WindowModeService.check` 가 mouse-up 뒤 확인 · 복원 · native tile 경로 시험 없음 (Codex 한도 인계 읽기 전용 조사, 재현 못 함)
+- 추정 [추정]: macOS 가 놓은 뒤 여러 단계 frame (모니터 이동 → 크기 → 위치, animation) 을 적용 · 각 단계마다 확인 · 복원이 걸려 OS 와 다툼 → 버벅임 → 마지막 복원이 이겨 재매핑
+
+#### 원인 확정 (구현 전 필수)
+
+- 진단 trace: `[trace] lock` 줄 — 창별 AX moved/resized 알림 시각 · frame · 마우스 버튼 상태 · `check` 호출 · 복원 시작 · 끝 · ZE305 count · CG 재구성 신호 · 앱 log 에만 (frame 숫자 · 창 제목 없음)
+- 합성 재현: Kit 시험에 native tile 의 frame 순서 (놓기 뒤 0–600 ms 에 frame 3–6개, 다른 모니터) 를 넣어 지금 코드의 복원 횟수를 셈 → 2회 이상이면 원인 확정
+- 실기 재현: 설치 뒤 사용자 1회 — 고정 모드 · 창을 다른 모니터 위쪽 끝으로 끌어 절반 배치 → `zonepad report` 의 trace 로 판정 (키보드 경로 `Window → Move & Resize` 도 같은 경로인지 함께)
+
+#### 단일 규칙 [제안 — 사용자 확인 필요]
+
+- 고정 창의 frame 이 zonepad 밖에서 바뀌면 (마우스 · macOS 타일 · 앱) 「바뀜 묶음」 하나로 모음: 마지막 변화 뒤 250 ms 조용하면 끝 (최대 1.5 s) · 마우스가 눌린 동안은 묶음이 끝나지 않음
+- 묶음이 끝나면 OS 에서 frame 을 다시 읽고 (DIRECTIVES §7 ①) 기억과 다르면 복원 **1회** · 묶음 중간 frame 에는 복원 0회
+- ZE305 다투기 횟수 = 묶음 1개당 1 (frame 알림 수가 아님) · 복원 뒤 그 복원이 만든 알림은 묶음을 새로 열지 않음 (자기 echo 무시)
+- 복원 직전 진행 중인 그 창의 animation · 검증을 끝냄 (DIRECTIVES §7 ②) · 모니터 재구성 보류 (§23.3) 가 우선
+- 받아들일지 · 되돌릴지: 고정 = 「마우스로 창 이동 불가 (강한 제약)」 (§4 사용자 정의) 라 기본 = 되돌림 (권고) · 대안 = native tile 로 놓은 자리를 새 기억으로 채택 (사용자가 원하면 `[window_mode] locked_accepts_os_tile = true` option) — 사용자 결정 대기, 결정 전에는 권고안으로 구현
+- 마그넷 모드: 같은 묶음 규칙으로 놓은 뒤 붙이기 1회 (native tile 중간 frame 에 붙이지 않음)
+
+#### 시험
+
+- Kit: native tile frame 순서 입력 → 드래그 중 복원 0 · 묶음 뒤 복원 ≤ 1 · 기억 frame 그대로 · ZE305 count +1 · 자기 echo 무시 · 마우스 누름 중 보류 · 모니터 재구성 보류 우선 · 마그넷 붙이기 1회 · 일반 앱 frame 변경 (기존 §23.3 시험) 그대로
+- 실기: 위 「실기 재현」 을 고친 빌드로 반복 — 버벅임 없이 1회 되돌림 · trace 의 복원 1
+
 ## 24. 설정 창 — config 문서 대신 GUI (ZP-85번대, 2026-12-02 사용자 지시)
 
 - 사용자 요구 [사용자]: config 문서를 열게 하지 말고 GUI 로 여러 option 을 조작
@@ -2338,6 +2380,17 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - QC lane (별도 Claude 세션, §22.5 방식): VM 준비 절차서 · 행렬 문서 · 시험 창 도구 · 충돌 목록 조사 · 결과표 정리
 - 사용자: 실기 다중 모니터 · VM 안 권한 승인 · 외부 beta 시험자 모집 · 출시 승인
 - 개발 (SDD): 충돌 검사기 · `qc-windows` · ZE305/306 구현 (plan Task 12)
+
+### 25.9 ZP-102 CI build-dmg 실패 — CI 컴파일러 타입 검사 시간 초과 (2026-12-03 사용자 요청)
+
+- 사용자 요청 [사용자]: 「dmg 빌드 git에서 fail하는 버그 수정 정책 작성」 · 조사 절차 = `docs/ops/dmg-build-failure-policy.md`
+- 원인 [확인 — 로그]: build-dmg 실패 4회 (run 47018279178 `d72c281` · 47025088540 · 47026909927 `2fb643c` · 47037079042 `4f48bd5`) 모두 `dmg` job 의 Test 단계에서 `Configuration.swift` 의 세션 키 표 (`ScreenKeys(name: "monitor numbers", bindings: … + … )`, 760 → 808 → 889 행) 「the compiler is unable to type-check this expression in reasonable time」 · CI runner `macos-15-arm64` 최신 Xcode = Swift 6.2.4 · 로컬 = Swift 6.3.2 (통과) · 시작 = Task 9 의 `[keys] notice` 항이 `+` 사슬에 붙은 뒤 (그 직전 run 47015605143 성공)
+- 수정 [제안]
+  - 긴 `+` 배열 식을 `var bindings: [KeyBinding] = []` + `append(contentsOf:)` 여러 줄로 나눔 (같은 파일의 다른 키 표도 같이) · 동작 변화 없음
+  - 다시 나지 않게: `scripts/build-app.sh` · `swift test` 를 부르는 로컬 검사에 `-Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=300` 을 붙여 300 ms 넘는 식을 경고로 보고 · `scripts/check-type-time.sh` (경고가 있으면 실패) 를 push 전 검사와 CI Test 단계 앞에 둠
+  - CI 는 Swift 판을 log 첫머리에 적음 (이미 있음) · runner 컴파일러를 로컬과 맞추려고 workflow 의 Xcode 선택은 바꾸지 않음 (원인이 식이라)
+- 완료 기준: 수정 commit 을 push 한 build-dmg run 의 `dmg` job 성공 + 산출물에 dmg · 실패 issue 「[CI] build-dmg failed on v1」 이 자동으로 닫힘 (§21.7) — 로컬 통과만으로 복구 완료라 하지 않음
+- 시험: 기존 세션 키 표 시험 그대로 통과 (같은 binding 목록) · `check-type-time.sh` 가 고치기 전 파일에서 실패하는지 1회 확인
 
 ## 26. 결제 중단 → 후원 전환 (ZP-66–68, 2026-12-03 사용자 지시)
 
