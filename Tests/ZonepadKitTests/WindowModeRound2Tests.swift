@@ -92,12 +92,17 @@ final class WindowModeRound2Tests: XCTestCase {
         r2.sched.runAll()  // the first scan
         XCTAssertEqual(m2.locks.locks.map(\.frame), [z1], "a full-screen window still exists: its lock stays")
         XCTAssertEqual(watcher2.watched.count, 1, "watched, so leaving full screen is checked")
-        // it leaves full screen and the app puts it somewhere else
+        // it leaves full screen back to its pre-full-screen frame (= the lock): the watch becomes a normal one
         fs.isFullScreen = false
+        fs.frame = z1
+        watcher2.change(fs)
+        r2.sched.runAll()
+        XCTAssertEqual(m2.locks.locks.map(\.frame), [z1])
+        // and the lock holds from then on
         fs.frame = Rect(x: 100, y: 100, width: 700, height: 500)
         watcher2.change(fs)
         r2.sched.runAll()
-        XCTAssertEqual(fs.frame, z1, "back to its lock once it left full screen")
+        XCTAssertEqual(fs.frame, z1, "back to its lock (fix round 4: a pairing confirmed by the OS frame)")
     }
 
     func testStartupScanKeepsMinimisedOrHiddenWindowsLocks() {

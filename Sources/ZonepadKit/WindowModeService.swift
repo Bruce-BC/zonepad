@@ -73,6 +73,9 @@ public final class WindowModeService {
         var uncharged = false
         /// Off screen at the last check (another Space, minimized, hidden): allowed; checked again on return.
         var away = false
+        /// Paired by the restart scan from a full-screen window (a guess: pid + display, DIRECTIVES §7 ①). Confirmed
+        /// when the window leaves full screen onto its lock; anywhere else the guess was wrong and the lock goes.
+        var inferred = false
         init(window: WindowPort, frame: Rect) { self.window = window; self.frame = frame }
     }
     private(set) var watches: [Watch] = []
@@ -209,6 +212,7 @@ public final class WindowModeService {
             guard let window = service.accessibility.window(for: g.windows[0]), window.isFullScreen,
                   !watches.contains(where: { $0.window.isSameWindow(as: window) }) else { continue }
             watch(window, frame: g.locks[0].frame)
+            watches.first { $0.window.isSameWindow(as: window) }?.inferred = true
         }
         reportStoreProblems()
         syncWatches()
@@ -436,11 +440,19 @@ public final class WindowModeService {
         guard let f = w.window.frame else { return }
         var charged = charge && !w.uncharged && !recentlyReleased
         w.uncharged = false
-        if PinStore.near(f, w.frame) { w.away = false; return }
+        if PinStore.near(f, w.frame) { w.away = false; w.inferred = false; return }  // an inferred pairing confirmed
         // §23.3 허용: full screen (it comes back to the locked frame when it leaves)
         if w.window.isFullScreen { return }
         // §23.3 허용: another Space, minimized, hidden — checked again (at no budget) when it is back
         guard isOnScreen(w.window.pid, frame: f) else { w.away = true; return }
+        if w.inferred {
+            // out of full screen, not at the lock: the restart scan's guess was another window of the app (the locked
+            // one closed while zonepad was off) — the OS frame wins: the lock goes, the window stays free (§23.1)
+            locks.remove(pid: w.window.pid, near: w.frame)
+            watches.removeAll { $0 === w }
+            onChange?()
+            return
+        }
         if w.away { w.away = false; charged = false }
         if charged, !w.budget.allow(at: now()) {
             // §23.3 다투기 방지: the app keeps moving it — release instead of fighting

@@ -113,11 +113,71 @@ final class WindowModeRound3Tests: XCTestCase {
         r.sched.runAll()
         XCTAssertEqual(modes.locks.locks.map(\.frame), [z1])
         XCTAssertEqual(watcher.watched.count, 1)
+    }
+
+    // MARK: - fix round 4 (re-review 3 r1): an inferred pairing is confirmed by the OS frame
+
+    /// Locked B was closed while zonepad was off; C of the same app (never placed) is in full screen on that monitor.
+    /// The restart scan can only guess C = B: when C leaves full screen somewhere else, the guess was wrong — the lock
+    /// goes, C stays free (DIRECTIVES §7 ①, §23.1).
+    func testAWrongInferredPairingDropsTheLockInsteadOfMovingTheWindow() {
+        let z1 = zone("2.3.1")
+        let c = fullScreen(42)
+        let (r, watcher) = restart(locks: [lock(42, z1)], windows: [(2, c)])
+        let modes = r.service.modes
+        modes.start()
+        r.sched.runAll()
+        XCTAssertEqual(watcher.watched.count, 1, "paired by inference")
+        let own = Rect(x: 300, y: 300, width: 600, height: 450)
         c.isFullScreen = false
-        c.frame = Rect(x: 300, y: 300, width: 600, height: 450)
+        c.frame = own
+        let before = c.setFrameCalls.count
         watcher.change(c)
         r.sched.runAll()
-        XCTAssertEqual(c.frame, z1, "the paired window goes back to its lock when it leaves full screen")
+        XCTAssertEqual(c.frame, own, "never dragged into B's lock")
+        XCTAssertEqual(c.setFrameCalls.count, before)
+        XCTAssertTrue(modes.locks.isEmpty, "the guessed lock goes")
+        XCTAssertTrue(modes.watches.isEmpty, "and its watch")
+        // and C stays free afterwards
+        c.frame = Rect(x: 400, y: 400, width: 600, height: 450)
+        watcher.change(c)
+        r.sched.runAll()
+        XCTAssertEqual(c.frame, Rect(x: 400, y: 400, width: 600, height: 450))
+    }
+
+    /// The genuine case: B itself was in full screen and comes back to its lock frame — the lock stays and the watch
+    /// becomes a normal one (app moves are reverted from then on).
+    func testAGenuineInferredPairingIsConfirmedWhenTheWindowReturnsToItsLock() {
+        let z1 = zone("2.3.1")
+        let b = fullScreen(42)
+        let (r, watcher) = restart(locks: [lock(42, z1)], windows: [(1, b)])
+        let modes = r.service.modes
+        modes.start()
+        r.sched.runAll()
+        b.isFullScreen = false
+        b.frame = Rect(x: z1.x + 2, y: z1.y + 1, width: z1.width - 2, height: z1.height)  // within the pin tolerance
+        watcher.change(b)
+        r.sched.runAll()
+        XCTAssertEqual(modes.locks.locks.map(\.frame), [z1], "confirmed: the lock stays")
+        XCTAssertEqual(modes.watches.count, 1)
+        b.frame = Rect(x: 300, y: 300, width: 600, height: 450)  // the app moves it now
+        watcher.change(b)
+        r.sched.runAll()
+        XCTAssertEqual(b.frame, z1, "a normal lock: reverted")
+    }
+
+    /// While it stays in full screen nothing is decided (a full-screen frame never confirms or rejects the pairing).
+    func testAnInferredPairingWaitsWhileTheWindowStaysInFullScreen() {
+        let z1 = zone("2.3.1")
+        let c = fullScreen(42)
+        let (r, watcher) = restart(locks: [lock(42, z1)], windows: [(2, c)])
+        let modes = r.service.modes
+        modes.start()
+        r.sched.runAll()
+        watcher.change(c)  // e.g. the full-screen app resizes its content
+        r.sched.runAll()
+        XCTAssertEqual(modes.locks.locks.count, 1)
+        XCTAssertEqual(modes.watches.count, 1)
     }
 
     // MARK: - m1 the display decides
