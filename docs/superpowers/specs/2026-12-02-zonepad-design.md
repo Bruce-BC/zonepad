@@ -2016,7 +2016,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 | Monitors | 모니터 순서 (§16.18 편집기 열기) · 화면 번호 미리 보기 버튼 |
 | Appearance | animation 방식 (none · ghost · live) · 시간 · 숫자 투명도 · 테두리 두께 (§4 지시 값) |
 | Advanced | 구역 고정 on/off · placement trace · log 수준 · 「보고서 만들기…」 (§21.4) · 「설정 파일 보기」 (고급 사용자용, 선택) |
-| License | 체험 남은 날 · 키 입력 · 기기 portal 열기 (§18) |
+| ~~License~~ → Support | ~~체험 남은 날 · 키 입력 · 기기 portal 열기 (§18)~~ (후원 전환 §26) → 「후원…」 링크 (GitHub Sponsors · Ko-fi) · 앱 판 · build commit |
 
 ### 24.2 ZP-86 저장 · 반영
 
@@ -2031,6 +2031,49 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 키 녹화 칸: focus 후 `space` 로 녹화 시작 → 다음 chord 기록 → `esc` 취소 · `delete` = 비우기
 - 목록 (즐겨찾기 · 모니터별 모드): 화살표 · `alt+↑/↓` 이동 · `delete` 삭제 (§20.1 왼손 별칭도: `w`/`s` 이동은 목록 focus 때만)
 - 시험: 설정 창 각 탭을 키 입력만으로 순회 (UI test 또는 view model 단위 시험) · config 줄 편집기 (주석 보존 · 추가 · 삭제 · 검증 실패 시 원본 그대로) · 빠진 key = 기본값
+
+### 24.4 ZP-88 config 전부를 설정 창으로 승격 · 화면 커스텀 포함 (2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「config 정리 정책 작성; 현재 config를 전부 preference로 승격시키고, 옵션관련 설정(화면 커스텀 등 전부) 사용자가 gui로 컨트롤할 수 있도록 개발정책 작성」
+- 상태: 정책 기록 · 구현 전 (설치본에 없음) · plan Task 11 확대
+- 원칙: 사용자가 `config.toml` · `layouts.toml` 을 열어야만 바꿀 수 있는 설정 = 0개 · 설정 창이 주 경로 · 파일은 저장소 · 백업 · 고급 사용자용
+
+**1. 범위 — 전부**
+
+| 대상 | 지금 | 설정 창 위치 |
+|---|---|---|
+| `config.toml` 의 모든 table · key (`[prefix]` `[overlay]` `[animation]` `[focus]` `[focus_control]` `[favorites]` `[monitors]` `[placement]` `[pinning]` `[keys]` `[grid]` `[report]` 등, 구현된 전부) | 파일 편집 | §24.1 탭 표 · key 마다 칸 1개 |
+| 커스텀 분할 (§16.17 ZP-46, `layouts.toml` 의 z · x · c 칸) | overlay 편집기 · 파일 | Layouts 탭: 칸 목록 + 같은 격자 편집기를 창 안에 넣음 (overlay 편집기와 같은 Core 규칙) · 새로 · 복제 · 삭제 · 이름 |
+| 모니터 순서 (§16.18 ZP-47) | overlay 편집기 · CLI · 파일 | Monitors 탭: 실제 배치 모양 그림 + 순서 목록 (화살표 · `alt+↑/↓`) · `custom` / 자동 순서 선택 · config 의 명시 order 잠금 (§16.18 ruling) 은 설정 창에서 「자동 · 직접 지정」 선택으로 풀기 |
+| 즐겨찾기 분할 · 순환 | 파일 | Layouts 탭 목록 |
+| 재할당 동작 (§16.23 ZP-69 `on_occupied`) · 전체 화면 대상 (§16.22 `target_fullscreen`) | 파일 | Placement 칸 (General 또는 Window modes 탭) |
+| 창 모드 (§23) · 메뉴 아이콘 | 메뉴 · 파일 | Window modes 탭 |
+| 메뉴 · CLI toggle (구역 고정 · 모드 등) | 메뉴 · CLI | 같은 값의 칸 · 「앱 재시작 시 설정값 복귀」 표시 |
+| `[license]` (보존 코드) | 파일 | 무료 빌드에서 숨김 (§26) |
+
+**2. 누락 방지 — 설정 등록부**
+
+- Core 에 설정 등록부 1개: key 마다 (table · key · 형 · 기본값 · 허용 범위 · 탭 · 칸 제목 · 설명 한 줄) — parser · 기본값 · 설정 창 · MANUAL 설정 표가 같은 등록부를 읽음
+- 시험: parser 가 아는 key 집합 = 등록부 key 집합 = 설정 창이 그리는 칸 집합 (하나라도 다르면 실패) → 새 option 을 추가하면서 설정 창 칸을 빼먹으면 시험이 막음
+- 개발 규칙 (이후 모든 과제): 새 option 은 등록부 항목 + 설정 창 칸 + MANUAL 줄과 한 commit · plan 의 각 과제 Files 에 설정 창 칸 명시
+
+**3. 저장 — 파일 유지 [제안]**
+
+- 저장소는 지금처럼 `~/.config/zonepad/config.toml` · `layouts.toml` (§24.2 줄 단위 편집 · 주석 · 모르는 key 보존) — 「승격」 = 설정 창이 모든 값을 다루는 주 경로 · 파일은 사용자가 열 필요 없는 저장 형식
+- 대안 — macOS `UserDefaults` (plist) 로 이전: 채택 안 함 · 이유 = 기존 파일 · CLI `reload` · 백업 · 버그 보고 (§21 `Redaction.config`) 호환이 깨지고 이전 코드 · 두 저장소 동기화 위험만 늘어남
+- 파일을 직접 고친 경우: 파일 감시 reload 가 설정 창 값도 갱신 · 오류 줄은 설정 창 해당 칸에 ZE4xx 표시
+- 「설정 파일 보기」 는 Advanced 탭에만 (Finder 에서 선택)
+
+**4. 키보드만으로 (DIRECTIVES §2)**
+
+- §24.3 그대로 + 창 안 분할 편집기 · 모니터 순서 목록도 마우스 없이 끝까지 (격자 칸 이동 = 화살표 · 왼손 별칭 §20.1 · 칸 합치기 = 기존 편집기 키)
+- 시험: 등록부의 칸 전부를 tab 순회로 방문 (view model 시험) · 분할 편집 · 순서 변경 · 되돌리기를 키 입력만으로
+
+**5. 시험 · 완료 기준**
+
+- 등록부 = parser = 설정 창 칸 집합 일치 시험 · 칸마다 왕복 (설정 창 → 파일 → parser → 같은 값)
+- `layouts.toml` 편집 왕복 · overlay 편집기와 설정 창 편집기가 같은 결과 파일
+- 실기: config 파일을 한 번도 열지 않고 prefix · 분할 1개 추가 · 모니터 순서 · 재할당 동작 · 창 모드를 바꾸고 `zonepad doctor` 에 반영 확인
 
 ## 25. 상업 배포 전 최종 QC (ZP-90번대, 2026-12-02 사용자 지시)
 
