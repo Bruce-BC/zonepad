@@ -1876,6 +1876,42 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 실기: 앱을 `kill -9` 로 끈 뒤 다시 실행 → 알림 · 보고서 zip 에 .ips 포함 여부 (crash 가 아니면 .ips 없음이 정상) · 메뉴 「버그 보고…」 → Finder · 브라우저 양식 미리 채움 확인
 - 완료 판정: §21.6 공개 저장소 결정 뒤 양식 URL 확정 · 그 전에는 양식 파일과 가이드라인을 소스 저장소에 두고 메뉴 링크는 「예정」
 
+### 21.9 ZP-77–78 비정상 종료 log 자동 전송 · 설치 때 동의 (2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「zonepad가 비정상종료시 git으로 자동으로 로그 넘겨버리고, 이걸 사용자들에게 설치시 동의를 묻도록 정책작성」
+- 상태: 정책 기록 · 구현 전 (설치본에 없음) · plan Task 9b
+
+| ID | 내용 |
+|---|---|
+| ZP-77 | 비정상 종료 (ZE901 · crash report 있음) 를 감지한 다음 실행에서 보고서 묶음 (§21.4 와 같은 가림 처리) 을 GitHub issue 로 자동 전송 — 사용자 조작 없음 · 동의한 경우만 |
+| ZP-78 | 동의: 설치 · 첫 실행 때 한 번 묻고 (기본 = 동의 안 함), 설정 창 · 메뉴 · CLI 로 언제든 바꿈 |
+
+**1. 전송 경로 [제안]**
+
+- 앱에 GitHub token 을 넣지 않음 — 앱 안 token 은 누구나 꺼내 쓸 수 있어 spam · 저장소 권한 노출 (DIRECTIVES 비밀 규칙)
+- 중계 함수 1개: Cloudflare Worker (무료 등급) 가 GitHub App installation token (`issues: write`, crash 저장소 하나에만 설치) 을 비밀로 보관 → 앱은 Worker 에 HTTPS POST · Worker 가 issue 작성
+- 받는 저장소: 비공개 `zonepad-crash` (log 를 공개 issue 에 올리지 않음 · §21.6 공개 issue 저장소와 분리) [결정 필요 — 저장소 생성은 사용자]
+- Worker 쪽 제한: 기기당 하루 3건 · 본문 크기 상한 256 KB · 같은 서명 (build + 오류 코드 + 마지막 log 줄의 함수 위치) 은 새 issue 대신 기존 issue 에 횟수 댓글 · 형식이 다른 요청 거부
+- 보내는 것: build commit · macOS 판 · 오류 코드 · `zonepad.log` · `placement.log` 마지막 부분 · crash report (`.ips`) 요약 (호출 stack) · 기기 식별 = 설치마다 무작위 ID (하드웨어 ID · 사용자 이름 · 이메일 · 창 제목 · 앱 목록 안 보냄)
+- 전송 실패 (네트워크 없음 · Worker 오류): 묶음을 `~/Library/Application Support/Zonepad/outbox/` 에 두고 다음 실행 때 1회 재시도 · 7일 지나면 삭제 · 실패해도 경고 창 없음 (log 한 줄)
+- 동작이 macOS 확인 창을 만들지 않음 (나가는 HTTPS 만 · 알림 권한 안 씀 — DIRECTIVES §2)
+
+**2. 동의 (ZP-78)**
+
+- 묻는 때: 설치 script (`install.sh`, 터미널이 대화형일 때 y/N 질문) 와 앱 첫 실행 안내 창 마지막 단계 — 둘 중 먼저 답한 값을 저장 · 같은 질문을 두 번 묻지 않음
+- 기본값: 동의 안 함 (답이 없으면 보내지 않음 · opt-in)
+- 질문 문구 [초안 — 영어 기본 · 한국어 §24.5]: *Send crash logs automatically? When zonepad quits unexpectedly, it sends its own log (no window titles, no personal data) so the bug can be fixed. You can change this anytime in Settings.* · 버튼 `Send automatically` · `Don't send` — 키보드: return · esc
+- 저장: `config.toml` `[report] auto_send = true | false` (없으면 false) · 설정 창 Advanced (§24) · 메뉴 「충돌 보고 자동 전송」 toggle · CLI `zonepad report auto on|off|status`
+- 동의 안 한 사용자: 지금처럼 ZE901 안내 (비모달, Task 9 수정) 에서 「보고서 만들기」 로 직접 보냄
+- 문서: privacy (사이트 · `docs/legal/privacy.md`) 에 보내는 항목 · 보관 기간 (issue 해결 뒤 90일 삭제) · 끄는 법 — lane O 담당
+
+**3. 시험**
+
+- 동의 안 함 → 네트워크 호출 0 (fake 전송기 호출 수) · 동의 → 비정상 종료 1회에 1건 · 정상 종료 → 0건
+- 보내는 본문에 창 제목 · 홈 경로 · 이메일 · 키 없음 (fake 값 grep) · 크기 상한 · outbox 재시도 1회 · 7일 삭제
+- install.sh 비대화형 (pipe) 이면 묻지 않고 false · 첫 실행 질문은 install.sh 에서 답했으면 생략
+- 실기: 동의 후 `kill -9` → 재실행 → crash 저장소에 issue 1건 · 같은 일 반복 → 댓글 횟수 증가
+
 ## 22. 개발 외 병렬 lane · 사이트 문구 · 결제 안내 (2026-12-02 사용자 지시)
 
 - 사용자 요구: 개발을 뺀 행정 · 홈페이지 꾸미기는 다른 subagent 로 병렬 처리 · 만듦새는 wooshy.app 등 참고 · 슬로건 · 문구 · 결제 방법 정리 · 기준 문장 「developer/programmer-oriented tiling manager without mouse!」 를 구체화 · 원어민 느낌으로 [사용자]
@@ -2010,7 +2046,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 
 | 탭 | 항목 |
 |---|---|
-| General | prefix 키 · prefix 1회 표시 (`show_on_prefix`) · 로그인 시 실행 · 와일드카드 (§16.12) · 언어 (영어만, 예정) |
+| General | prefix 키 · prefix 1회 표시 (`show_on_prefix`) · 로그인 시 실행 · 와일드카드 (§16.12) · 언어 영어 · 한국어 (§24.5 ZP-89) |
 | Keys | 모든 단축키 (focus-control · 다중 매핑 · confirm · order · split editor · session focus · focus 방향 · mode_cycle · unlock) — 키 녹화 칸 · 충돌 즉시 표시 (§21 ZE403) · 기본값 되돌리기 |
 | Layouts | 프리셋 9개 미리보기 · 6분할 키 표 · 즐겨찾기 목록 (위 · 아래 이동 · 삭제 · 키보드만) · 「분할 편집…」 (§16.17 편집기 열기) |
 | Window modes | §23 기본 모드 · 모니터별 모드 (모니터 그림 위에서 고르기) · 마그넷 세부 (병합 · 크기 경계 맞춤) |
@@ -2075,6 +2111,20 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 등록부 = parser = 설정 창 칸 집합 일치 시험 · 칸마다 왕복 (설정 창 → 파일 → parser → 같은 값)
 - `layouts.toml` 편집 왕복 · overlay 편집기와 설정 창 편집기가 같은 결과 파일
 - 실기: config 파일을 한 번도 열지 않고 prefix · 분할 1개 추가 · 모니터 순서 · 재할당 동작 · 창 모드를 바꾸고 `zonepad doctor` 에 반영 확인
+
+### 24.5 ZP-89 인터페이스 언어 — 영어 (기본) · 한국어 (2026-12-03 사용자 지시)
+
+- 사용자 지시 [사용자]: 「인터페이스 영어(디폴트)/한국어 설정가능하도록 정책 작성」
+- 상태: 정책 기록 · 구현 전 (설치본에 없음 — 지금 설치본의 메뉴 · 안내 문구는 한국어) · plan Task 11b
+- 설정: `[general] language = "en" | "ko"` (기본 `"en"`) · 그 밖의 값 = `ConfigError` · 설정 창 General 탭 (§24.1 「언어 (영어만, 예정)」 대체) · CLI `zonepad language en|ko|status` · 바꾸면 메뉴 · overlay 안내 · 창 문구가 재시작 없이 바뀜
+- macOS 시스템 언어를 따르지 않음 (사용자가 정한 값만) [제안]
+- 범위: 사용자에게 보이는 모든 문구 — 메뉴 막대 · 상태 줄 · overlay 안내 (「고정 창 N개 — 겹쳐 배치」 등) · 알림 · 확인 창 · 설정 창 · 첫 실행 안내 · 동의 질문 (§21.9) · 편집기 안내
+- 범위 밖: CLI 응답 · `zonepad doctor` · log · 오류 코드 요약 (영어 고정 — script · 버그 보고 비교용) · 단축키 글자
+- 구현 규칙
+  - 문구 표 1개 (Core, key → en · ko) · 코드에 사용자 문구를 직접 쓰지 않음
+  - 시험: 모든 key 에 en · ko 둘 다 · `Sources/` 에 표 밖 한글 문자열 0개 (source 검사 · 주석 · 시험 제외) · 표 key 를 쓰는 곳이 없는 key = 실패
+  - 새 문구는 en · ko 를 같은 commit 에 (§24.4 설정 등록부 규칙과 같이)
+- 문서: README · 사이트 = 영어 · MANUAL = 한국어 유지 + 영어판 MANUAL 은 출시 전 (§25 QC 항목)
 
 ## 25. 상업 배포 전 최종 QC (ZP-90번대, 2026-12-02 사용자 지시)
 
