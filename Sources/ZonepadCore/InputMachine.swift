@@ -129,8 +129,8 @@ public enum InputStage: Equatable, Sendable {
     case editingSplit(MonitorChoice, PresetKey)
     /// §16.18 ZP-47: the monitor order editor.
     case orderingMonitors
-    /// §21.3 (Task 9 fix round 3): `[keys] notice` selected the pending notice; return / confirm = its primary
-    /// choice, esc / delete = close.
+    /// §21.3 (Task 9 fix rounds 3–4): `[keys] notice` selected the pending notice; return / confirm = its primary
+    /// choice, `x` = close, esc / delete = back to the monitor numbers (the notice stays pending).
     case answeringNotice
 
     /// The editor stages wait `InputMachine.editorTimeoutMs`, not the modal timeout.
@@ -473,8 +473,9 @@ public struct InputMachine: Sendable {
             }
             return monitorKey(key, at: t, context: context)
         case .answeringNotice:
-            guard confirm else { return [.reject(.unexpectedKey)] }
-            return [.answerNotice(true)] + end(.answeredNotice)
+            if confirm { return [.answerNotice(true)] + end(.answeredNotice) }
+            if key == KeyMap.noticeCloseKey { return [.answerNotice(false)] + end(.answeredNotice) }  // 「닫기」
+            return [.reject(.unexpectedKey)]
         case .cyclingFavorites(let index):
             if key == .tab {
                 let favs = context.favorites
@@ -743,8 +744,9 @@ public struct InputMachine: Sendable {
             return leaveSplitEditor(monitor, at: t)
         case .orderingMonitors:
             return leaveOrderEditor(.cancelled, at: t)
-        case .answeringNotice:
-            return [.answerNotice(false)] + end(.answeredNotice)  // esc = 「닫기」 (the notice's own esc choice)
+        case .answeringNotice:  // DIRECTIVES §4 (fix round 4): back to the numbers, the notice stays pending
+            enter(.observing, at: t)
+            return [.showObservation]
         }
     }
 

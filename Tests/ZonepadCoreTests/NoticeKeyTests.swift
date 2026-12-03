@@ -18,11 +18,19 @@ extension InputMachineTests {
         XCTAssertEqual(fx(down(.space, 40)), [.answerNotice(true), .endSession(.answeredNotice)])
     }
 
-    func testNoticeKeyThenEscClosesTheNotice() {
+    /// Fix round 4 (DIRECTIVES §4 esc = previous step everywhere): esc / delete go back to the monitor numbers and the
+    /// notice stays pending; `x` (left hand) closes it.
+    func testNoticeKeyThenEscGoesBackAndXCloses() {
         ctx.noticePending = true
         openNumbers()
         send(down(.b, 10))
-        XCTAssertEqual(fx(down(.escape, 20)), [.answerNotice(false), .endSession(.answeredNotice)])
+        XCTAssertEqual(fx(down(.escape, 20)), [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        send(down(.b, 25))
+        XCTAssertEqual(fx(down(.delete, 26)), [.showObservation])
+        XCTAssertEqual(m.stage, .observing)
+        send(down(.b, 27))
+        XCTAssertEqual(fx(down(.x, 28)), [.answerNotice(false), .endSession(.answeredNotice)])
         XCTAssertEqual(m.stage, .idle)
         // other keys on the answer stage beep and keep it
         openNumbers()
@@ -112,5 +120,24 @@ final class NoticeKeyConfigTests: XCTestCase {
         // the defaults: on, no warning
         XCTAssertEqual(try ConfigurationLoader.parse("").0.keys.notice, .b)
         XCTAssertTrue(try ConfigurationLoader.parse("").warnings.isEmpty)
+    }
+}
+
+/// Fix round 4: the sub-state after `[keys] notice` has its own keys (confirm = report, `x` = close, esc / delete =
+/// back) and its own clash check. `confirm` is its only configurable key, and `x` is also a preset key, so a config
+/// cannot reach a clash here today (the preset screen refuses `confirm = "x"` first) — the check guards later changes.
+final class NoticeAnswerKeysTests: XCTestCase {
+    func testNoticeAnswerSubStateClashCheck() throws {
+        XCTAssertNil(ScreenKeys.noticeAnswer(KeyMap()).firstClash())
+        let clash = try XCTUnwrap(ScreenKeys.noticeAnswer(KeyMap(confirm: .x)).firstClash())
+        XCTAssertEqual(Set([clash.earlier.action, clash.later.action]), ["close the notice", "confirm"])
+        // part of the configuration's clash check while the notice key is on, not when it is off
+        let on = ScreenKeys.all(.defaults, multiSource: KeySource(name: "keys.multi", table: "keys", key: "multi"))
+        XCTAssertTrue(on.contains { $0.name == "notice answer" })
+        var off = ZonepadConfiguration.defaults
+        off.keys.notice = nil
+        XCTAssertFalse(ScreenKeys.all(off, multiSource: KeySource(name: "keys.multi", table: "keys", key: "multi"))
+                        .contains { $0.name == "notice answer" })
+        XCTAssertThrowsError(try ConfigurationLoader.parse("[keys]\nconfirm = \"x\"\n"))
     }
 }

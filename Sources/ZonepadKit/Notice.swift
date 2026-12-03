@@ -26,6 +26,8 @@ public protocol NoticePresenting: AnyObject {
     @discardableResult func show(_ notice: Notice, onChoice: @escaping (Bool) -> Void) -> NoticeID
     /// Takes that notice off screen (its pending choice arrives as `false`); nothing if it was answered already.
     func dismiss(_ id: NoticeID)
+    /// Changes the title and text of a notice still on screen (e.g. its key hint after a reload); nothing if answered.
+    func update(_ id: NoticeID, _ notice: Notice)
 }
 
 /// The app's presenter: a floating, non-activating panel that never takes the keyboard (spec §27.2, Task 9 fix
@@ -64,6 +66,18 @@ public final class PanelNoticePresenter: NoticePresenting {
         return id
     }
 
+    public func update(_ id: NoticeID, _ notice: Notice) {
+        guard let content = open[id]?.contentView else { return }
+        func label(_ v: NSView, _ name: String) -> NSTextField? {
+            if let t = v as? NSTextField, t.identifier?.rawValue == name { return t }
+            return v.subviews.lazy.compactMap { label($0, name) }.first
+        }
+        label(content, Self.titleID)?.stringValue = notice.title
+        label(content, Self.messageID)?.stringValue = notice.message
+    }
+
+    static let titleID = "notice.title", messageID = "notice.message"
+
     public func dismiss(_ id: NoticeID) {
         open[id]?.close()  // windowWillClose → secondary → removed by the choice handler (release deferred, M2)
     }
@@ -83,11 +97,13 @@ public final class PanelNoticePresenter: NoticePresenting {
 
         let title = NSTextField(labelWithString: notice.title)
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        title.identifier = NSUserInterfaceItemIdentifier(titleID)
         let message = NSTextField(wrappingLabelWithString: notice.message)
+        message.identifier = NSUserInterfaceItemIdentifier(messageID)
         message.preferredMaxLayoutWidth = 400
         // no key equivalents: the panel is never key, and a default button must not look like it takes return
-        let primary = NSButton(title: notice.primary, target: target, action: #selector(ChoiceTarget.primary))
-        let secondary = NSButton(title: notice.secondary, target: target, action: #selector(ChoiceTarget.secondary))
+        let primary = FirstMouseButton(title: notice.primary, target: target, action: #selector(ChoiceTarget.primary))
+        let secondary = FirstMouseButton(title: notice.secondary, target: target, action: #selector(ChoiceTarget.secondary))
         let buttons = NSStackView(views: [secondary, primary])
         buttons.orientation = .horizontal
         let stack = NSStackView(views: [title, message, buttons])
@@ -96,7 +112,7 @@ public final class PanelNoticePresenter: NoticePresenting {
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
+        let content = FirstMouseView()
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
@@ -118,6 +134,16 @@ final class NoticePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Re-review 2 Minor 1: the panel never becomes key and never activates the app, so a click would otherwise only
+/// "activate the window" — the first click on a button (and on the content) is the click.
+final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class FirstMouseView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Button actions → one answer (the first wins).
 final class ChoiceTarget: NSObject, NSWindowDelegate {
     private var onChoice: ((Bool) -> Void)?
@@ -135,13 +161,16 @@ final class ChoiceTarget: NSObject, NSWindowDelegate {
 /// Spec §21.3 ZP-72: after a launch that found the previous run ended abnormally — one notice (non-modal, never key)
 /// and, until it is answered, the menu item 「지난번 비정상 종료 — 보고서 만들기…」. 「보고서 만들기」 (button, the menu
 /// item, or `[keys] notice` then return) = the same report as 「버그 보고…」 / `zonepad report`; 「닫기」 (button, title-bar
-/// close, or `[keys] notice` then esc) = not asked again this run. Main thread.
+/// close, or `[keys] notice` then `x`) = not asked again this run. Main thread.
 public final class AbnormalExitNotice {
     private let presenter: NoticePresenting
     private let makeReport: () -> Void
     /// Name of `[keys] notice`, for the notice's text; nil = the key is off (menu and mouse only).
-    private let keyName: String?
+    private var keyName: String?
+    /// `show_on_prefix = false`: the first prefix only arms, the numbers need a second one (the text says so).
+    private var prefixTwice: Bool
     private var shown: NoticeID?
+    private var previous: PreviousRun?
     /// Shown and not answered yet (the menu item is listed and `[keys] notice` answers while true).
     public private(set) var pending = false {
         didSet { if pending != oldValue { onPendingChange?(pending) } }
@@ -149,12 +178,16 @@ public final class AbnormalExitNotice {
     /// Main thread: `pending` changed (the app copies it to the key session's context).
     public var onPendingChange: ((Bool) -> Void)?
 
-    public init(presenter: NoticePresenting, keyName: String? = "b", makeReport: @escaping () -> Void) {
-        self.presenter = presenter; self.keyName = keyName; self.makeReport = makeReport
+    public init(presenter: NoticePresenting, keyName: String? = "b", prefixTwice: Bool = false,
+                makeReport: @escaping () -> Void) {
+        self.presenter = presenter; self.keyName = keyName; self.prefixTwice = prefixTwice; self.makeReport = makeReport
     }
 
-    public static func notice(for previous: PreviousRun, keyName: String? = "b") -> Notice {
-        let keyboard = keyName.map { "\n키보드: prefix → 모니터 번호 화면에서 \($0) → return = 보고서 만들기 · esc = 닫기 (메뉴 막대에도 항목)" }
+    public static func notice(for previous: PreviousRun, keyName: String? = "b", prefixTwice: Bool = false) -> Notice {
+        let prefix = prefixTwice ? "prefix ×2" : "prefix"
+        let keyboard = keyName.map {
+            "\n키보드: \(prefix) → 모니터 번호 화면에서 \($0) → return = 보고서 만들기 · x = 닫기 · esc = 뒤로 (메뉴 막대에도 항목)"
+        }
             ?? "\n메뉴 막대 「지난번 비정상 종료 — 보고서 만들기…」 로도 답할 수 있음"
         return Notice(title: "지난번 zonepad 가 비정상 종료됐습니다 (\(ErrorCode.ze901.rawValue))",
                       message: previous.doctorLine + "\n보고서 (zip) 는 이 Mac 에만 만들어지고 자동으로 보내지지 않음" + keyboard,
@@ -165,15 +198,25 @@ public final class AbnormalExitNotice {
     public func present(_ previous: PreviousRun) {
         guard case .abnormal = previous else { return }
         pending = true
-        shown = presenter.show(Self.notice(for: previous, keyName: keyName)) { [weak self] wantsReport in
+        self.previous = previous
+        shown = presenter.show(Self.notice(for: previous, keyName: keyName, prefixTwice: prefixTwice)) { [weak self] wantsReport in
             self?.handle(wantsReport, dismiss: false)
         }
+    }
+
+    /// A configuration took effect (re-review 2 Minors 3 · 4): the pending notice's key hint follows `[keys] notice`
+    /// (nil = stepped aside / off) and `show_on_prefix`.
+    public func setKeyboard(keyName: String?, prefixTwice: Bool) {
+        guard keyName != self.keyName || prefixTwice != self.prefixTwice else { return }
+        self.keyName = keyName; self.prefixTwice = prefixTwice
+        guard pending, let id = shown, let previous else { return }
+        presenter.update(id, Self.notice(for: previous, keyName: keyName, prefixTwice: prefixTwice))
     }
 
     /// The menu item: the report, and the notice counts as answered.
     public func reportFromMenu() { answer(true) }
 
-    /// A key session's answer (`[keys] notice`, then return = true / esc = false); the panel goes away.
+    /// A key session's answer (`[keys] notice`, then return = true / `x` = false); the panel goes away.
     public func answer(_ wantsReport: Bool) { handle(wantsReport, dismiss: true) }
 
     private func handle(_ wantsReport: Bool, dismiss: Bool) {

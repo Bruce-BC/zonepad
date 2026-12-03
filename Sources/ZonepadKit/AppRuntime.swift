@@ -143,6 +143,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         session.configurationApplied = { [weak self] c in
             self?.applyAnimation(c)
             self?.overlay.configuration = c
+            // re-review 2 Minors 3 · 4: a pending notice's key hint follows the reload
+            self?.abnormalExitNotice?.setKeyboard(keyName: c.keys.notice?.name, prefixTwice: !c.showOnPrefix)
             self?.service.modes.configurationChanged()  // §23.1 `[window_mode]`
         }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
@@ -182,8 +184,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.donationURL = ZonepadSupportConfig.donationURL  // §26.1 ZP-67: nil = 「후원…」 hidden
         menu.onBugReport = { [weak self] in self?.bugReport(code: nil) }  // §21.4 「버그 보고…」
         // §21.3: the ZE901 notice is a non-modal panel that never takes the keyboard, plus a menu item until answered;
-        // the keyboard answer is `[keys] notice` on the monitor numbers, then return (report) / esc (close)
+        // the keyboard answer is `[keys] notice` on the monitor numbers, then return (report) / x (close) / esc (back)
         let exitNotice = AbnormalExitNotice(presenter: notices, keyName: config.keys.notice?.name,
+                                            prefixTwice: !config.showOnPrefix,
                                             makeReport: { [weak self] in self?.bugReport(code: .ze901) })
         abnormalExitNotice = exitNotice
         exitNotice.onPendingChange = { [weak self] pending in self?.session.context.update { $0.noticePending = pending } }

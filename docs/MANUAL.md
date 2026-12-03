@@ -471,7 +471,7 @@ grid = ["123",
   - 창 제목 · 입력한 키 · 라이선스 키 · 이메일은 기록 안 함 · 홈 폴더는 `~`
   - 1 MB 넘으면 `zonepad.log.1` … `.3` 으로 돌림 (`placement.log` 도 같음)
   - 자세한 기록: `[debug] log_level = "debug"`
-- 비정상 종료 감지: 다음 실행 때 알림 창 1회 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901)」 — 앞의 앱을 가리지 않는 떠 있는 창 · 키보드를 가져가지 않음 (다른 앱에서 누른 `return` 이 답이 되지 않음) · 마우스로 버튼 또는 키보드로 prefix → 모니터 번호 화면에서 `b` → `return` (또는 `space`) = 보고서 만들기 · `esc` = 닫기 · 닫으면 다시 묻지 않음 (다음 비정상 종료 때 다시)
+- 비정상 종료 감지: 다음 실행 때 알림 창 1회 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901)」 — 앞의 앱을 가리지 않는 떠 있는 창 · 키보드를 가져가지 않음 (다른 앱에서 누른 `return` 이 답이 되지 않음) · 마우스로 버튼 (첫 클릭에 동작) 또는 키보드로 prefix → 모니터 번호 화면에서 `b` → `return` (또는 `space`) = 보고서 만들기 · `x` = 닫기 · `esc` = 모니터 번호 화면으로 돌아감 (알림 그대로) · `show_on_prefix = false` 면 prefix 2번 · 알림 문구의 키 안내는 설정을 바꾸면 따라 바뀜 · 닫으면 다시 묻지 않음 (다음 비정상 종료 때 다시)
   - 알림이 떠 있는 동안에도 단축키 · `zonepad doctor` · CLI 그대로 동작 (클릭을 기다리지 않음)
   - 답하기 전까지 menu 맨 위에 「지난번 비정상 종료 — 보고서 만들기…」
   - `zonepad doctor` 줄 `last_exit: clean` 또는 `last_exit: abnormal 2026-12-02T23:01 (ZE901, crash report: found|none)` — 앱이 꺼진 상태 (`kill -9` 등) 의 crash report 는 macOS 가 crash 때만 남김 (`none` 이 정상)

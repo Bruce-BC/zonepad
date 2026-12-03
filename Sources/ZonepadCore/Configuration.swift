@@ -40,7 +40,7 @@ public struct KeyMap: Equatable, Sendable {
     /// `session_focus`: in-session direction focus on the monitor numbers, west, south, north, east.
     public var sessionFocus: [PhysicalKey]
     /// `notice` (§21.3, Task 9 fix round 3): on the monitor numbers, selects the pending notice (ZE901) — then
-    /// return / `confirm` = its primary choice, esc = close. A notice never takes the keyboard itself (§27.2).
+    /// return / `confirm` = its primary choice, `x` = close, esc = back. A notice never takes the keyboard itself (§27.2).
     /// Default `b` (left hand, §20.1; `n` of the §27.2 proposal is a right-hand key). nil = off: the default steps
     /// aside (with a load warning) when a config written before it binds `b` on the monitor numbers already.
     public var notice: PhysicalKey?
@@ -60,6 +60,8 @@ public struct KeyMap: Equatable, Sendable {
         self.unlock = unlock; self.modeCycle = modeCycle
     }
 
+    /// §21.3 (fix round 4): closes the notice selected with `notice` (left hand; esc / delete go back instead).
+    public static let noticeCloseKey = PhysicalKey.x
     /// Right-hand alias of `confirm`.
     public static let confirmAlias = PhysicalKey.returnKey
     /// Right-hand aliases of `session_focus` (west, south, north, east).
@@ -839,6 +841,15 @@ struct ScreenKeys {
         let order = ScreenKeys(name: "order editor", bindings:
             fixed(digits, "monitor numbers") + fixed([.z, .delete], "undo") + fixed([.c], "reset")
             + fixed([.escape], "back (esc)") + confirm)
-        return [monitor, preset, zone, picker, split, order]
+        return [monitor, preset, zone, picker, split, order] + (k.notice == nil ? [] : [noticeAnswer(k)])
+    }
+
+    /// §21.3 (fix round 4): the sub-state after `[keys] notice` — confirm = report, `x` = close, esc / delete = back.
+    static func noticeAnswer(_ k: KeyMap) -> ScreenKeys {
+        ScreenKeys(name: "notice answer", bindings:
+            [KeyBinding(key: KeyMap.noticeCloseKey, action: "close the notice"),
+             KeyBinding(key: .escape, action: "back (esc, delete)"), KeyBinding(key: .delete, action: "back (esc, delete)"),
+             KeyBinding(key: KeyMap.confirmAlias, action: "confirm"),
+             KeyBinding(key: k.confirm, action: "confirm", source: KeySource(name: "keys.confirm", table: "keys", key: "confirm"))])
     }
 }

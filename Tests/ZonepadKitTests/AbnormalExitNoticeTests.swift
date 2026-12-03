@@ -16,6 +16,8 @@ final class AbnormalExitNoticeTests: XCTestCase {
             return NoticeID(raw: shown.count)
         }
         func dismiss(_ id: NoticeID) { dismissed.append(id) }
+        var updated: [(NoticeID, Notice)] = []
+        func update(_ id: NoticeID, _ notice: Notice) { updated.append((id, notice)) }
     }
 
     let abnormal = PreviousRun.abnormal(startedAt: Date(timeIntervalSince1970: 1_800_000_000), build: "aaa", crashReports: [])
@@ -114,7 +116,7 @@ final class AbnormalExitNoticeTests: XCTestCase {
         notice.onPendingChange = { changes.append($0) }
         notice.present(abnormal)
         XCTAssertTrue(presenter.shown[0].message.contains("모니터 번호 화면에서 z"), presenter.shown[0].message)
-        XCTAssertFalse(presenter.shown[0].message.contains("return = 보고서 만들기 · esc = 닫기\n"), "no claim the panel takes return")
+        XCTAssertTrue(presenter.shown[0].message.contains("return = 보고서 만들기 · x = 닫기 · esc = 뒤로"), presenter.shown[0].message)
         notice.answer(true)
         XCTAssertEqual(reports, 1)
         XCTAssertEqual(presenter.dismissed, [NoticeID(raw: 1)])
@@ -224,8 +226,68 @@ final class NoticeKeySessionTests: XCTestCase {
         XCTAssertTrue(s.isIdle)
 
         tap(.tab, .option); now += 10; s.handle(.modifiers([], at: now))
-        tap(.b); tap(.escape)
+        tap(.b); tap(.escape)  // fix round 4: esc = back to the numbers, the notice stays pending
+        XCTAssertEqual(answers, [true])
+        XCTAssertFalse(s.isIdle)
+        tap(.b); tap(.x)  // x = 닫기
         XCTAssertEqual(answers, [true, false])
         XCTAssertTrue(s.isIdle)
+    }
+}
+
+/// Fix round 4 (re-review 2 Minors 1, 3, 4).
+final class NoticeRound4Tests: XCTestCase {
+    let abnormal = PreviousRun.abnormal(startedAt: Date(timeIntervalSince1970: 1_800_000_000), build: "aaa", crashReports: [])
+
+    private func allViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(allViews) }
+
+    /// Minor 1: the panel is never key and never activates the app — its first click must still fire the button.
+    func testPanelButtonsAndContentAcceptTheFirstMouse() {
+        let panel = PanelNoticePresenter.makePanel(Notice(title: "t", message: "m", primary: "p", secondary: "s"), onChoice: { _ in })
+        let content = try? XCTUnwrap(panel.contentView)
+        XCTAssertEqual(content?.acceptsFirstMouse(for: nil), true)
+        let buttons = (content.map(allViews) ?? []).compactMap { $0 as? NSButton }
+        XCTAssertEqual(buttons.count, 2)
+        for b in buttons { XCTAssertTrue(b.acceptsFirstMouse(for: nil), b.title) }
+    }
+
+    /// Minor 4: with `show_on_prefix = false` the first prefix only arms — the text says prefix twice.
+    func testNoticeTextSaysPrefixTwiceWhenTheFirstPrefixOnlyArms() {
+        let once = AbnormalExitNotice.notice(for: abnormal, keyName: "b", prefixTwice: false).message
+        let twice = AbnormalExitNotice.notice(for: abnormal, keyName: "b", prefixTwice: true).message
+        XCTAssertTrue(once.contains("prefix → 모니터 번호 화면에서 b"), once)
+        XCTAssertTrue(twice.contains("prefix ×2 → 모니터 번호 화면에서 b"), twice)
+    }
+
+    /// Minor 3: a reload that changes `[keys] notice` (or `show_on_prefix`) re-renders the pending notice's text;
+    /// nothing once it is answered.
+    func testPendingNoticeTextFollowsAReload() {
+        let presenter = AbnormalExitNoticeTests.HeldPresenter()
+        let notice = AbnormalExitNotice(presenter: presenter, keyName: "b", makeReport: {})
+        notice.present(abnormal)
+        notice.setKeyboard(keyName: "b", prefixTwice: false)
+        XCTAssertTrue(presenter.updated.isEmpty, "unchanged: no re-render")
+        notice.setKeyboard(keyName: "c", prefixTwice: true)
+        XCTAssertEqual(presenter.updated.count, 1)
+        XCTAssertEqual(presenter.updated.first?.0, NoticeID(raw: 1))
+        XCTAssertTrue(presenter.updated.first?.1.message.contains("prefix ×2 → 모니터 번호 화면에서 c") == true)
+        notice.setKeyboard(keyName: nil, prefixTwice: false)  // the default stepped aside: menu only
+        XCTAssertFalse(presenter.updated.last?.1.message.contains("모니터 번호 화면에서") ?? true)
+        notice.answer(false)
+        notice.setKeyboard(keyName: "d", prefixTwice: false)
+        XCTAssertEqual(presenter.updated.count, 2, "answered: nothing to re-render")
+    }
+
+    /// The app's panel takes the new text in place (same panel, message label changed).
+    func testPanelPresenterUpdatesTheMessageInPlace() {
+        let presenter = PanelNoticePresenter()
+        presenter.ordersFront = false
+        let id = presenter.show(Notice(title: "t", message: "old", primary: "p", secondary: "s")) { _ in }
+        let panel = presenter.open[id]
+        presenter.update(id, Notice(title: "t2", message: "new", primary: "p", secondary: "s"))
+        XCTAssertTrue(presenter.open[id] === panel)
+        let texts = (panel?.contentView.map(allViews) ?? []).compactMap { ($0 as? NSTextField)?.stringValue }
+        XCTAssertTrue(texts.contains("new") && texts.contains("t2") && !texts.contains("old"), "\(texts)")
+        presenter.dismiss(id)
     }
 }
