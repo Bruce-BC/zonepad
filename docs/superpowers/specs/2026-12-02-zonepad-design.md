@@ -1826,7 +1826,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 ### 20.3 ZP-100 focus 키 `h j k l` (2026-12-03 사용자 지시)
 
 - 사용자 지시 [사용자]: 「포커스키 aswd -> hjkl 로 변경」
-- 상태: 정책 기록 · 구현 전 (설치본 `4f48bd5` 은 `alt+a s w d`) · plan Task 11d
+- 상태: 구현 `959ed21` (리뷰 수정 중) · 설치본 `a10b67b` 은 아직 `alt+a s w d` · plan Task 11d
 - §20.1 왼손 원칙의 예외: focus 방향 키만 오른손 `h j k l` 이 기본 · 사용자 지시가 원칙보다 우선 [판정]
 - 기본값
   - 전역 chord `[focus] west/south/north/east` = `alt+h` · `alt+j` · `alt+k` · `alt+l` (서 · 남 · 북 · 동, vim 방향)
@@ -1834,6 +1834,8 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
   - 전역 chord 에는 별칭을 두지 않음 (특수 문자 입력을 두 벌 막지 않게)
 - 특수 문자: `alt+h j k l` = macOS 의 ˙ ∆ ˚ ¬ 입력 자리 → 기본 켜짐이면 그 입력이 막히고, 대신 å ß ∑ ∂ 입력은 돌아옴 · README · MANUAL 에 명시 · 설정 창 Keys 탭에서 끔 (`x`)
 - 이미 적은 설정: 사용자가 `[focus]` · `session_focus` 를 직접 적었으면 그 값 그대로 · 기본값이 사용자 chord 와 겹치면 Task 11 규칙대로 그 방향만 비켜서고 경고 (오류 아님)
+- 별칭도 비켜섬 [Task 11d 리뷰 I1]: 세션 안 별칭 `a s w d` 가 사용자가 적은 키 (`session_focus` · `multi` · `order` · `notice` · `unlock` · `confirm` · prefix 키) 와 겹치면 그 방향의 별칭만 끄고 경고 · 적은 값이 언제나 이김 · 예전에 열리던 config 를 오류로 만들지 않음
+- prefix 키 글자가 별칭과 같으면 (예: `prefix = "alt+a"`) 모니터 번호 화면의 그 키 = prefix 반복 (방향 focus 아님) · 위 규칙대로 그 별칭은 꺼지고 경고
 - 충돌 점검: 분할 편집기의 `h j k l` 별칭 (§20.1 표) 은 편집기 안에서만이라 겹치지 않음 · 모니터 번호 화면의 `h j k l` 은 지금 별칭이라 기본으로 올리기만 함
 - 시험: 기본 config 의 chord 4개 · session_focus · `a s w d` 별칭 · 사용자 `[focus] west = "alt+a"` 는 그대로 · 기본과 겹치는 사용자 chord 는 비켜섬 · 설정 창 Keys 탭 그림
 - 실기 (사용자): 창 2개를 좌우에 두고 `alt+h` · `alt+l` 로 focus 이동 · prefix 뒤 `h` · `l`
