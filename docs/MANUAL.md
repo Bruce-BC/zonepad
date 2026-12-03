@@ -1,6 +1,6 @@
 # zonepad 사용 매뉴얼 — v1.1
 
-- 대상 판: branch `v1` · 로컬 설치본 build `dd8ab13` (Release 미배포 · GitHub Release 는 `v0.1.0-prototype` 뿐)
+- 대상 판: branch `v1` · 로컬 설치본 build `e806bad` (Release 미배포 · GitHub Release 는 `v0.1.0-prototype` 뿐)
 - 목적: 마우스 없이 키보드만으로 focus 된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 macOS 수동 tiling 도구
 - 환경: macOS 14 이상 · Apple Silicon / Intel · 모니터 여러 대 지원
 - 범위: 설치본 `dd8ab13` 에 들어 있는 동작은 현재형 · 그 뒤 commit 에 들어갔거나 아직 구현 전인 동작은 「예정」 표시 · 20–23절 = v1.1 에서 더해진 기능 (설치본에 있음) · 21절 후원 링크 2개 (Task 6d) = 예정 (다음 설치)
@@ -567,15 +567,15 @@ grid = ["123",
 - 후원은 대가 없는 선물 — 기능 · 지원 · 업데이트 약속 없음
 - 여는 길: menu 「Sponsor… / 후원…」 · CLI `zonepad support` → 후원 page 를 기본 브라우저로 엶
 - 후원 서비스: GitHub Sponsors (menu 「Sponsor… / 후원…」 · `zonepad support`) + Ko-fi (README · 사이트) — spec §26.4
-- 현재 후원 주소 미정 (계정 개설 대기) — 그동안 menu 「Sponsor… / 후원…」 숨김 · `zonepad support` 응답 `support link not set` (종료 코드 1)
+- 현재 후원 주소: GitHub Sponsors `https://github.com/sponsors/Bruce-BC` · Ko-fi `https://ko-fi.com/sentim2`
 - 앱 안 팝업 · 실행 횟수 기반 안내 없음
-- 후원 interface (예정 · Task 6d, spec §26.6 — 설치본 `dd8ab13` 에는 「Sponsor… / 후원…」 한 항목만)
+- 후원 interface (spec §26.6 · 설치본 `e806bad`)
   - menu 맨 아래 Quit 바로 위: 「Sponsor… / 후원…」 (GitHub Sponsors) · 「Buy Me a Coffee… / 커피 한 잔 사기…」 (Ko-fi) · 주소가 빈 항목은 숨김
   - menu 「About zonepad / zonepad 정보」 = 설정 창 Support 탭 (판 · build · 두 링크 버튼, `tab` · `return`)
   - CLI `zonepad support` = GitHub Sponsors · `zonepad support ko-fi` = Ko-fi · 빈 주소 = `support link not set` · `ko-fi link not set` (종료 코드 1)
   - README 맨 위 badge 2개 · 공개 저장소용 `docs/public-repo/.github/FUNDING.yml` (`github:` · `ko_fi:`) — 빈 주소 = 그 badge · 줄 없음
-  - 주소 정본 1곳: 저장소 `support.json` (`{"github_sponsors": "", "ko_fi": ""}`) — 값 = `https://github.com/sponsors/<이름>` · `https://ko-fi.com/<이름>` · 고친 뒤 `scripts/build-app.sh` (안에서 `scripts/gen-support.sh` 가 README · FUNDING.yml 갱신 · 앱 묶음에 복사) → 설치
-  - 형식이 틀린 값 = 앱은 숨김 (log `support-link-hidden`) · `gen-support.sh` · `build-app.sh` 는 오류로 멈춤 — 깨진 링크는 어디에도 안 나옴
+  - 주소 정본 1곳: 저장소 `support.json` (`{"github_sponsors": "…", "ko_fi": "…"}`) — 값 = `https://github.com/sponsors/<이름>` · `https://ko-fi.com/<이름>` · 고친 뒤 `scripts/build-app.sh` (안에서 `scripts/gen-support.sh` 가 README · FUNDING.yml 갱신 · 앱 묶음에 복사) → 설치
+  - 형식이 틀린 값 = 앱은 숨김 (log `support-link-hidden`) · `build-app.sh` 는 경고만 내고 계속 (그 링크는 README · FUNDING.yml · 앱에서 숨김) · 엄격 검사 = 로컬 `scripts/gen-support.sh --check` (CI 에서는 안 씀) — 깨진 링크는 어디에도 안 나옴
 
 ## 22. 문제가 생겼을 때 — 오류 코드 · 보고서
 
@@ -618,7 +618,7 @@ grid = ["123",
   - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
   - 놓은 뒤 창의 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (§23.7 ZP-101 · 이전 판 = 놓는 순간 확인)
   - 앱이 스스로 바꾼 frame 도 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (이전 판 = 1 초 안에 되돌림) · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305` (한 묶음 = 1번)
-  - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101 · 이전 판은 타일 도중 여러 번 되돌리며 버벅임 · 기기 미확인): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
+  - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101 · 이전 판은 타일 도중 여러 번 되돌리며 버벅임 · 사용자 기기 확인 2026-12-03): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
   - 마그넷 모드도 같음: 놓은 뒤 창이 자리를 잡으면 구역에 한 번 붙임
   - 진단: 설정 창 Advanced 「Log level」 = debug → 문제를 다시 재현 → menu 「Report a Bug… / 버그 보고…」 → 보고서의 `zonepad.log` 에 `trace=lock event=change|echo|burst-end|restore|ze305|reconfigure-hold|reconfigure-end` 줄 (pid · 앱 이름 · frame 숫자 · 창 제목 없음)
     - 끝나면 「Log level」 을 info 로 되돌림 (debug 는 log 가 많음)
