@@ -109,7 +109,7 @@ public enum QCHost {
         p.standardInput = pipe
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        out.fileHandleForReading.readabilityHandler = { h in lines.add(h.availableData) }
+        out.fileHandleForReading.readabilityHandler = lines.reader
         do { try p.run() } catch { return nil }
         return QCRunner.Helper(pid: p.processIdentifier, kind: kind, hits: { lines.hits }, minSize: { lines.minSize }) {
             out.fileHandleForReading.readabilityHandler = nil
@@ -128,6 +128,14 @@ final class HelperOutput: @unchecked Sendable {
 
     var hits: Int { lock.lock(); defer { lock.unlock() }; return hitCount }
     var minSize: (width: Double, height: Double)? { lock.lock(); defer { lock.unlock() }; return min }
+
+    /// The pipe's readability handler: reads what came; empty = the helper's output ended (fix round 2 N5: the
+    /// handler goes, or Foundation keeps calling it with nothing).
+    func reader(_ h: FileHandle) {
+        let data = h.availableData
+        guard !data.isEmpty else { h.readabilityHandler = nil; return }
+        add(data)
+    }
 
     func add(_ data: Data) {
         lock.lock(); defer { lock.unlock() }
@@ -169,8 +177,9 @@ public final class QCRunner {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
     public var addresses = QCCheck.addresses
-    /// The app's recent splits: put back when the run ends (the test placements are not the user's, review I2).
-    public var recent: RecentPresets?
+    /// A helper is up: its placements stay out of the recent splits (review I2 · fix round 2 N2 — the user's own
+    /// placements during the run still count; `PlacementService.unrecordedPIDs`).
+    public var helperStarted: (Int32) -> Void = { _ in }
     /// After a helper is closed: its locks and pins go at once (`WindowModeService.appTerminated`).
     public var helperGone: (Int32) -> Void = { _ in }
     static let findTries = 25
@@ -180,12 +189,7 @@ public final class QCRunner {
 
     public func run(_ kinds: [QCKind], done finish: @escaping ([QCResult]) -> Void) {
         var results: [QCResult] = []
-        let saved = recent?.state()
-        let recent = self.recent
-        let done: ([QCResult]) -> Void = { r in
-            if let saved { recent?.restore(saved) }
-            finish(r)
-        }
+        let done = finish
         let blank = Rect(x: 0, y: 0, width: 0, height: 0)
 
         func failAll(_ kind: QCKind, _ note: String) {
@@ -198,6 +202,7 @@ public final class QCRunner {
             guard i < kinds.count else { done(results); return }
             let kind = kinds[i]
             guard let helper = launch(kind) else { failAll(kind, "test window could not start"); runKind(i + 1); return }
+            helperStarted(helper.pid)
             let close = { helper.terminate(); self.helperGone(helper.pid) }
             find(helper, try: 0) { window in
                 guard let window else {

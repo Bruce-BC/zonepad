@@ -160,6 +160,29 @@ final class ConflictScannerTests: XCTestCase {
         XCTAssertEqual(logged.last, "conflicts: 2 (high 0, medium 1, info 1)")
     }
 
+    /// Fix round 2 N3: checks run side by side; one that started earlier and ends later never replaces the newer result.
+    func testMonitorKeepsTheNewestCheck() {
+        var logged: [String] = []
+        let m = ConflictMonitor(log: { logged.append($0.summary) })
+        var queued: [() -> Void] = []
+        m.run = { queued.append($0) }
+        m.deliver = { $0() }
+        m.now = { Date(timeIntervalSince1970: 0) }
+        var older = ConflictScanner(home: home)
+        older.installedBundleIDs = { ["id.arunt.magnet"] }
+        older.running = { [ConflictScanner.RunningProcess(bundleID: "com.knollsoft.Rectangle", name: nil)] }
+        var newer = older
+        newer.running = { [] }
+        var answers: [Int] = []
+        m.check(older, configuration: .defaults) { answers.append($0.count) }
+        m.check(newer, configuration: .defaults) { answers.append($0.count) }
+        queued.removeLast()()  // the newer check ends first
+        queued.removeLast()()  // then the older one
+        XCTAssertEqual(answers, [1, 2], "each caller still gets its own answer")
+        XCTAssertEqual(logged, ["conflicts: 1 (high 0, medium 0, info 1)"], "the stale result is not logged")
+        XCTAssertTrue(m.doctorLine.hasPrefix("other tools: conflicts: 1 (high 0, medium 0, info 1)"), m.doctorLine)
+    }
+
     /// The settings window's lines: a summary in the language in effect, then one line per finding.
     func testSettingsLines() {
         let f = [ConflictFinding(source: "AltTab", kind: .k1, risk: .high, chord: c("alt+tab"), binding: "prefix",

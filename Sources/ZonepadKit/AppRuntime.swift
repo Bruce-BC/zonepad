@@ -389,7 +389,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                                           object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.service.modes.appTerminated(pid: app.processIdentifier)
+            self?.service.appTerminated(pid: app.processIdentifier)
         }
         modes.start()
     }
@@ -646,8 +646,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                 return ax.window(for: snap)
             }
             runner.place = { [weak self] address, window in self?.service.place(address, window: window) ?? .noWindow }
-            runner.recent = self.service.recent  // the user's `tab` and magnet base split come back after the run
-            runner.helperGone = { [weak self] pid in self?.service.modes.appTerminated(pid: pid) }
+            // the test windows' placements never become the user's `tab` or magnet base split (fix round 2 N2)
+            runner.helperStarted = { [weak self] pid in self?.service.unrecordedPIDs.insert(pid) }
+            runner.helperGone = { [weak self] pid in
+                self?.service.unrecordedPIDs.remove(pid)
+                self?.service.appTerminated(pid: pid)
+            }
             runner.run(kinds) { results in
                 reply(ZonepadResponse(ok: results.allSatisfy(\.passed), message: QCCheck.report(results)))
             }

@@ -14,6 +14,9 @@ public final class ConflictMonitor: @unchecked Sendable {
     private var latest: (report: ConflictScanner.Report, at: Date)?
     private var logged: [ConflictFinding]?
     private var installed: [String]?
+    /// Fix round 2 N3: checks are numbered as they start; only a newer one than the kept result replaces it.
+    private var started = 0
+    private var latestNumber = 0
     private let log: (ConflictScanner.Report) -> Void
 
     /// `log`: called (off main) with a result that differs from the last one logged.
@@ -23,6 +26,7 @@ public final class ConflictMonitor: @unchecked Sendable {
     /// of the last full check (doctor); `done` gets the findings on main.
     public func check(_ scanner: ConflictScanner, configuration: ZonepadConfiguration, rescanInstalled: Bool = true,
                       done: (([ConflictFinding]) -> Void)? = nil) {
+        lock.lock(); started += 1; let number = started; lock.unlock()
         run { [self] in
             var s = scanner
             lock.lock(); let cached = installed; lock.unlock()
@@ -35,8 +39,9 @@ public final class ConflictMonitor: @unchecked Sendable {
             }
             let report = s.scan(configuration)
             lock.lock()
-            latest = (report, now())
-            let changed = logged != report.findings
+            let newest = number > latestNumber  // a check that started earlier and ended later is stale
+            if newest { latest = (report, now()); latestNumber = number }
+            let changed = newest && logged != report.findings
             if changed { logged = report.findings }
             lock.unlock()
             if changed { log(report) }

@@ -176,6 +176,7 @@ struct Rig {
                                    mover: ImmediateMover(), configuration: config)
         let s = sched
         service.schedule = { delay, work in s.schedule(delay, work) }
+        service.now = { s.now }
     }
     func handler() -> CommandHandler {
         CommandHandler(service: service, reload: { ZonepadResponse(ok: true, message: "reloaded") },

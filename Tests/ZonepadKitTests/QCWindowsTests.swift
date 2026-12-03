@@ -96,6 +96,18 @@ final class QCWindowsTests: XCTestCase {
         XCTAssertEqual(o.minSize?.width, 1536); XCTAssertEqual(o.minSize?.height, 849)
     }
 
+    /// Fix round 2 N5: at the helper's end of output the reader stops (no handler left to be called again and again).
+    func testReaderStopsAtEndOfOutput() {
+        let o = HelperOutput(), pipe = Pipe()
+        pipe.fileHandleForReading.readabilityHandler = o.reader
+        pipe.fileHandleForWriting.write(Data("hit setFrame\n".utf8))
+        try? pipe.fileHandleForWriting.close()
+        let until = Date().addingTimeInterval(3)
+        while pipe.fileHandleForReading.readabilityHandler != nil, Date() < until { usleep(10_000) }
+        XCTAssertNil(pipe.fileHandleForReading.readabilityHandler)
+        XCTAssertEqual(o.hits, 1)
+    }
+
     // MARK: - the runner
 
     final class RunRig {
@@ -230,11 +242,12 @@ final class QCWindowsTests: XCTestCase {
         runner.findWindow = { pid in pid == 777 ? helperWindow : nil }
         runner.place = { address, window in r.service.place(address, window: window) }
         runner.schedule = { r.sched.schedule($0, $1) }
-        runner.recent = r.service.recent
         var lockedWhileOpen = false
+        runner.helperStarted = { pid in r.service.unrecordedPIDs.insert(pid) }  // as the app wires it
         runner.helperGone = { pid in
             lockedWhileOpen = r.service.modes.locks.locks.contains { $0.pid == pid }
-            r.service.modes.appTerminated(pid: pid)
+            r.service.unrecordedPIDs.remove(pid)
+            r.service.appTerminated(pid: pid)
         }
         runner.addresses = ["1.3.1", "1.2.2"]
         var results: [QCResult]?
@@ -243,11 +256,36 @@ final class QCWindowsTests: XCTestCase {
         XCTAssertEqual(results?.map(\.passed), [true, true])
         XCTAssertNotEqual(before, RecentPresets().state(), "there was something to keep")
         XCTAssertEqual(r.service.recent.state(), before, "tab and the magnet base split as before the run")
+        XCTAssertTrue(r.service.unrecordedPIDs.isEmpty)
         XCTAssertTrue(lockedWhileOpen, "locked mode locked the test window while it was open")
         XCTAssertEqual(r.service.modes.locks.locks.count, locksBefore, "the helper's locks went with it")
         XCTAssertFalse(r.service.modes.locks.locks.contains { $0.pid == 777 })
         XCTAssertFalse(r.service.pinnedFrames(excludingPid: nil, excludingFrame: nil).contains(helperWindow.frame!),
                        "its pin is not alive without its window")
+    }
+
+    /// Fix round 2 N2: a placement the user makes while the run goes on stays the recent split (only the test
+    /// window's placements are left out).
+    func testUserPlacementDuringTheRunIsKept() {
+        let r = Rig()
+        let user = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 42)
+        r.ax.add(id: 1, user)
+        let helperWindow = FakeWindow(frame: Rect(x: 40, y: 40, width: 500, height: 400), pid: 777)
+        r.ax.add(id: 2, helperWindow)
+        let runner = QCRunner()
+        runner.launch = { kind in QCRunner.Helper(pid: 777, kind: kind, terminate: {}) }
+        runner.findWindow = { pid in pid == 777 ? helperWindow : nil }
+        runner.place = { address, window in r.service.place(address, window: window) }
+        runner.schedule = { r.sched.schedule($0, $1) }
+        runner.helperStarted = { pid in r.service.unrecordedPIDs.insert(pid) }
+        runner.helperGone = { pid in r.service.unrecordedPIDs.remove(pid) }
+        runner.addresses = ["1.3.1", "1.2.2"]
+        runner.run([.free]) { _ in }
+        r.sched.schedule(0.5) { _ = r.service.place(.parse("1.q.1")!, window: user) }  // mid-run
+        r.sched.runAll()
+        let ids = r.service.orderedDisplays().map(\.id)
+        XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: ids).last, .q, "the user's split, not the run's")
+        XCTAssertEqual(r.service.recent.snapshot(orderedDisplayIDs: ids).byIndex[1], .q)
     }
 
     func testHandlerRoutesQCWindowsAndRepliesLater() {

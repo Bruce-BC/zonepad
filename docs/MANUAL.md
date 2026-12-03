@@ -684,11 +684,11 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
 
 ### 24.4 창 싸움 · QC 시험 창
 
-- 배치가 끝난 창을 다른 도구가 다시 움직이면 `zonepad.log` 에 `WARN ZE306 … tools=<실행 중 K3 도구>` 1줄 (배치 1번에 최대 1줄) · zonepad 는 전처럼 1–3회 바로잡음 · 마우스 버튼을 누른 동안의 이동 (사용자 끌기) · zonepad 가 앞서 요청한 frame 이 늦게 온 경우 · 늦게 온 animation 단계는 ZE306 아님
+- 배치가 끝난 창을 다른 도구가 다시 움직이면 `zonepad.log` 에 `WARN ZE306 … tools=<실행 중 K3 도구> cause=tool` 1줄 (배치 1번에 최대 1줄 · K3 도구가 없으면 `tools=- cause=unknown`) · zonepad 는 전처럼 1–3회 바로잡음 · 마우스 버튼을 누른 동안의 이동 (사용자 끌기) · zonepad 가 같은 창에 1 초 안에 요청한 frame 이 늦게 온 경우 · 늦게 온 animation 단계는 ZE306 아님 · 배치 시작 자리로 되돌림 · 같은 앱 다른 창의 자리로 옮김은 ZE306
 - `zonepad debug qc-windows` — 키보드만으로 실행하는 순서:
   1. Terminal 에서 `zonepad doctor` → `build:` 가 Task 12 commit 이후인지 확인
   2. `zonepad debug qc-windows` (약 1분 · 시험 창 5개가 차례로 떠서 4분할 1 · 4분할 w · 오른쪽 반 · 대각 `1w` (전체) 로 옮겨짐 · 그동안 키보드 · 마우스 안 건드림)
   3. 끝 줄 `qc-windows: N/20 passed` · `FAIL` 줄이 있으면 그 줄과 `zonepad.log` 의 ZE3xx 줄을 보고서 (`zonepad report`) 와 함께 issue 로
 - `min` (최소 크기 = 화면의 0.6 배) · `cells` (칸 단위) 시험 창은 원래 구역에 딱 맞지 않음 → 판정이 그만큼 봐줌 · `zonepad.log` 에 ZE301 · ZE302 가 남는 것은 정상
 - `FAIL … not exercised (AX bypassed the override)` = `min` · `cells` · `async` 시험 창이 흉내 내는 동작을 그 배치에서 한 번도 거치지 않음 (macOS 가 다른 경로로 창을 옮김) → 그 줄은 판정 없음 · issue 에 그 줄 그대로
-- 시험이 끝나면 최근 분할 (`tab`) · 마그넷 기준 분할은 시험 전으로 돌아가고 · 시험 창의 구역 고정 · 고정 모드 기억은 시험 창과 함께 사라짐
+- 시험 창의 배치는 최근 분할 (`tab`) · 마그넷 기준 분할에 기록되지 않음 (시험 중 직접 한 배치는 기록됨) · 시험 창의 구역 고정 · 고정 모드 기억은 시험 창과 함께 사라짐

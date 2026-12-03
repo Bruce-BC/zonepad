@@ -46,8 +46,15 @@ public final class PlacementService {
     public var foreignWindowTools: () -> [String] = { [] }
     /// §25.5 ZE306 (review M7): a frame change while a mouse button is down is the user's drag, not another tool's.
     public var mouseButtonDown: () -> Bool = WindowModeService.systemMouseButtonDown
-    /// The frames zonepad asked of each window lately (newest last, a few kept): one that comes back late is an echo.
-    private var requested: [Int32: [Rect]] = [:]
+    /// The frames zonepad asked of a window lately (newest last): one that comes back late is an echo (fix round 2
+    /// N1: kept per window, for `echoWindow` s only).
+    private var requested: [(window: WindowPort, frame: Rect, at: Double)] = []
+    /// §25.4: apps whose placements leave the recent splits alone (the qc-windows helpers while they run).
+    public var unrecordedPIDs: Set<Int32> = []
+    /// Seconds a request stays an echo candidate (past the last verify read, 0.8 s).
+    static let echoWindow = 1.0
+    /// Seconds on a steady clock (tests: the manual scheduler's time).
+    public var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
     private var traceSerial = 0
     /// Traced placements from their start until their landing ends (or until they give up), by serial.
     private var tracedInFlight: [Int: WindowPort] = [:]
@@ -202,7 +209,7 @@ public final class PlacementService {
         // every mover ends with `applyFinal` (ghost / live at the animation's end): it lands through `land`
         activeMover.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: target, from: current,
                          visualFrom: visualFrom)
-        recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id)
+        if !unrecordedPIDs.contains(window.pid) { recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id) }
         // Pin the frame the window actually reached only when it is final: the mover is idle and the window is
         // where it was sent (within the pin tolerance). Otherwise (an animation in flight, or an app still
         // resizing / clamping to its minimum size) store the planned frame unsettled and let `PinStore` adopt
@@ -421,6 +428,8 @@ public final class PlacementService {
         /// fight was logged (once per landing).
         var wasReached = false
         var fightLogged = false
+        /// Fix round 2 N1: the off frame last taken for zonepad's own echo in this landing.
+        var echoed: Rect?
         /// Where the window was when this placement started (its animation runs from here to `final`).
         var from: Rect?
         var bypass = false
@@ -443,8 +452,9 @@ public final class PlacementService {
 
     private func apply(_ l: Landing) {
         let pid = l.window.pid
-        requested[pid, default: []].append(l.final)
-        if requested[pid]!.count > 8 { requested[pid]!.removeFirst() }
+        let t = now()
+        requested.removeAll { t - $0.at > Self.echoWindow }
+        requested.append((l.window, l.final, t))
         if let id = l.traceID {
             let event = l.corrections == 0 ? (l.resizable ? "setFrame" : "setOrigin") : "correct"
             trace.record(pid: pid, placement: id, event: event, frame: l.final,
@@ -545,11 +555,24 @@ public final class PlacementService {
                          ("retries", String(l.corrections)), ("reason", reason ?? "-")])
     }
 
-    /// Review M7: a frame zonepad itself asked for lately (an earlier request applied late), or one on the way from
-    /// where the placement started to its target (a late animation step: every edge the same share of the way), is
-    /// zonepad's own — no ZE306.
+    /// Review M7: a frame zonepad itself asked of this window lately (an earlier request applied late, within
+    /// `echoWindow`), or one strictly on the way from where the placement started to its target (a late animation
+    /// step: every edge the same share of the way, the ends excluded), is zonepad's own — no ZE306.
+    /// Fix round 2 N1: never the frame the placement started from (a tiler pulling the window back), never another
+    /// window's request (a tiler swapping windows of one app), and never the same off frame twice in one landing (an
+    /// echo is corrected once; coming back after that is a fight).
     func isOwnEcho(_ f: Rect, of l: Landing) -> Bool {
-        if (requested[l.window.pid] ?? []).contains(where: { Self.reached(f, $0, resizable: l.resizable) }) { return true }
+        if let e = l.echoed, Self.reached(f, e, resizable: true) { return false }
+        let echo = ownEcho(f, of: l)
+        if echo { l.echoed = f }
+        return echo
+    }
+
+    private func ownEcho(_ f: Rect, of l: Landing) -> Bool {
+        if let from = l.from, Self.reached(f, from, resizable: l.resizable) { return false }
+        let t0 = now()
+        if requested.contains(where: { t0 - $0.at <= Self.echoWindow && $0.window.isSameWindow(as: l.window)
+                                        && Self.reached(f, $0.frame, resizable: l.resizable) }) { return true }
         guard let from = l.from else { return false }
         // an animation step: every edge the same share of the way from `from` to `final`
         let t = Self.verifyTolerance
@@ -560,7 +583,7 @@ public final class PlacementService {
             shares.append((v - a) / (b - a))
         }
         guard let lo = shares.min(), let hi = shares.max() else { return false }
-        return lo >= -0.02 && hi <= 1.02 && hi - lo <= 0.05
+        return lo >= Self.stepShare.lowerBound && hi <= Self.stepShare.upperBound && hi - lo <= 0.05
     }
 
     /// §25.5 step 5: the window was in place, then moved off by another process — WARN ZE306 once per landing with
@@ -571,7 +594,17 @@ public final class PlacementService {
         let tools = foreignWindowTools()
         log.warn(.ze306, logFields(l.window.pid, placement: l.traceID)
                      + [("target", AppLog.frame(l.final)), ("actual", AppLog.frame(frame)),
-                        ("tools", tools.isEmpty ? "-" : tools.joined(separator: ","))])
+                        ("tools", tools.isEmpty ? "-" : tools.joined(separator: ",")),
+                        ("cause", tools.isEmpty ? "unknown" : "tool")])  // review M7 / fix round 2 N4
+    }
+
+    /// The share of the way from start to target a late animation step may be at (the start and the target excluded).
+    static let stepShare = 0.05...0.95
+
+    /// An app quit: its windows are gone — their echo candidates go, and its locks and pins (`WindowModeService`).
+    public func appTerminated(pid: Int32) {
+        requested.removeAll { $0.window.pid == pid }
+        modes.appTerminated(pid: pid)
     }
 
     /// `placement=<serial|-> pid=<pid> app=<name>` — the fields every placement log line starts with.

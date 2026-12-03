@@ -2429,6 +2429,8 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 3. 단축키 대조 (읽기 전용): macOS 시스템 단축키 (`com.apple.symbolichotkeys` 의 켜진 항목) · 문서화된 설정 파일만 parse — skhd `~/.skhdrc` · AeroSpace `~/.aerospace.toml` · Karabiner `~/.config/karabiner/karabiner.json` (zonepad 키를 바꾸는 규칙) · Hammerspoon `~/.hammerspoon/init.lua` (`hs.hotkey.bind` 줄 추정) · 나머지 (Raycast · BTT · Keyboard Maestro · Alfred) 는 설치 · 실행 사실만 경고 (DB 를 읽지 않음)
 4. 실제 키 시험: 설정 창에서 「prefix 눌러 보기」 → zonepad tap 이 받았는지 · 받은 keycode 가 기대와 같은지 표시 (못 받음 = 앞에서 누가 가져감 · 다름 = K2)
 5. 창 싸움 감지: §16.21 검증 단계에서 착지 뒤 다른 프로세스가 frame 을 다시 바꾸면 ZE306 「다른 도구가 이 창을 움직임」 + 실행 중 K3 앱 이름 · 고정 모드 다투기 해제 (§23.3 ZE305) 와 같은 근거
+   - 제외 (Task 12 fix round 1–2): 마우스 버튼 눌림 (사용자 끌기) · zonepad 가 **같은 창** 에 1 초 안에 요청한 frame 이 늦게 옴 · 시작 → 목표 직선 위 animation 단계 (양 끝 5 % 제외) — 단 배치 시작 frame (다른 tiler 가 되돌림) · 같은 앱의 다른 창 요청 · 한 번 바로잡은 echo 가 같은 frame 으로 다시 옴 = 싸움 (ZE306)
+   - log 필드: `tools=<실행 중 K3 도구|->` · `cause=tool|unknown` (K3 도구가 없으면 unknown)
 6. macOS 창 타일 설정 (15+): `com.apple.WindowManager` 의 가장자리 끌기 타일 설정이 켜져 있고 마그넷 모드가 켜지면 경고
 
 - 결과 형식: 앱 · 종류 (K1–K6) · 위험도 (높음 · 중간 · 정보) · 겹치는 키 또는 동작 · 해결법 (예: 「zonepad prefix 를 설정 창 Keys 에서 바꾸기」 · 「AeroSpace 의 alt+tab 해제」 · 「Rectangle 의 같은 단축키 끄기」)

@@ -383,13 +383,19 @@ final class PlacementServiceTests: XCTestCase {
         r.sched.runAll()
         XCTAssertEqual(fights(), 0)
         mouse = false
-        // an earlier request applied late: placed at 2.3.1, re-placed at 2.3.2, then 2.3.1's frame comes back
-        _ = r.service.place(.parse("2.3.2")!, window: w)
-        let second = w.frame!
-        r.sched.schedule(0.3) { w.frame = first }
+        // an earlier request applied late: 2.3.1 asked while the app had not applied it yet, re-placed at 2.3.2 at
+        // once, then 2.3.1's frame comes back (within `echoWindow` of its request)
+        let e = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 299)
+        let start = e.frame!
+        _ = r.service.place(.parse("2.3.1")!, window: e)
+        let early = e.frame!
+        e.frame = start  // not applied yet
+        _ = r.service.place(.parse("2.3.2")!, window: e)
+        let second = e.frame!
+        r.sched.schedule(0.3) { e.frame = early }
         r.sched.runAll()
         XCTAssertEqual(fights(), 0)
-        XCTAssertEqual(w.frame, second, "corrected as before")
+        XCTAssertEqual(e.frame, second, "corrected as before")
         // a late animation step: halfway from where it started to the target, every edge alike
         let v = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 300)
         _ = r.service.place(.parse("2.3.1")!, window: v)
@@ -405,6 +411,68 @@ final class PlacementServiceTests: XCTestCase {
         r.sched.schedule(0.3) { u.frame = Rect(x: (100 + t.x) / 2, y: t.y, width: t.width, height: t.height) }
         r.sched.runAll()
         XCTAssertEqual(fights(), 1)
+    }
+
+    /// Task 12 fix round 2 N1 (re-review r2 probes): what a tiler does is a fight, never zonepad's own echo.
+    func testTilerPullingBackIsAFight() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-ze306c-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = AppLog(directory: dir, build: "b")
+        let r = Rig()
+        r.service.log = log
+        r.service.mouseButtonDown = { false }
+        func text() -> String { (try? String(contentsOf: log.url, encoding: .utf8)) ?? "" }
+        func count(_ code: String) -> Int { text().components(separatedBy: " WARN \(code) ").count - 1 }
+        // 1. back to where the placement started, after each correction (no mouse down)
+        let w = win(100, 100)
+        let start = w.frame!
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        for at in [0.3, 0.6, 1.0] { r.sched.schedule(at) { w.frame = start } }
+        r.sched.runAll()
+        XCTAssertEqual(count("ZE306"), 1, text())
+        XCTAssertTrue(text().contains("tools=- cause=unknown"), text())
+        // 2. into the zone another window of the same app was just placed in (a tiler's swap)
+        let a = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 42)
+        let b = FakeWindow(frame: Rect(x: 600, y: 100, width: 400, height: 300), pid: 42)
+        _ = r.service.place(.parse("2.3.2")!, window: a)
+        let aZone = a.frame!
+        _ = r.service.place(.parse("2.3.1")!, window: b)
+        r.sched.schedule(0.3) { b.frame = aZone }
+        r.sched.runAll()
+        XCTAssertEqual(count("ZE306"), 2, text())
+        // 3. an echo comes back once more after its correction: a fight
+        let c = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 43)
+        _ = r.service.place(.parse("2.3.1")!, window: c)
+        let early = c.frame!
+        c.frame = Rect(x: 100, y: 100, width: 400, height: 300)
+        _ = r.service.place(.parse("2.3.2")!, window: c)
+        r.sched.schedule(0.3) { c.frame = early }
+        r.sched.schedule(0.6) { c.frame = early }
+        r.sched.runAll()
+        XCTAssertEqual(count("ZE306"), 3, text())
+        // our own animation step stays no fight (see testOwnEchoesAndMouseDragsAreNoFight) — and an app that quit
+        // leaves no echo candidates behind
+        r.service.appTerminated(pid: 43)
+    }
+
+    /// Fix round 2 N1: a request stops being an echo candidate after `echoWindow`.
+    func testOldRequestIsNoEcho() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-ze306d-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = AppLog(directory: dir, build: "b")
+        let r = Rig()
+        r.service.log = log
+        r.service.mouseButtonDown = { false }
+        let w = FakeWindow(frame: Rect(x: 100, y: 100, width: 400, height: 300), pid: 50)
+        _ = r.service.place(.parse("2.3.1")!, window: w)
+        r.sched.runAll()  // 0.8 s
+        let old = w.frame!
+        w.frame = Rect(x: 100, y: 100, width: 400, height: 300)  // the user moved it away meanwhile
+        r.sched.schedule(0.5) { _ = r.service.place(.parse("2.3.2")!, window: w) }  // at 1.3 s
+        r.sched.schedule(0.5 + 0.3) { w.frame = old }  // 1.6 s: 2.3.1 was asked 1.6 s ago
+        r.sched.runAll()
+        let text = (try? String(contentsOf: log.url, encoding: .utf8)) ?? ""
+        XCTAssertEqual(text.components(separatedBy: " WARN ZE306 ").count - 1, 1, text)
     }
 
 }
