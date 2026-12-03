@@ -101,6 +101,35 @@ final class SettingsRenderTests: XCTestCase {
         try XCTUnwrap(rep.representation(using: .png, properties: [:]))
             .write(to: folder.appendingPathComponent("state-keys-tall-light.png"))
     }
+
+    /// §24.5 ZP-89: every tab in English and Korean, light and dark, at the window's minimum width (700 pt) and tall
+    /// enough to show every row — a longer Korean line must wrap inside, never widen the window.
+    func testWriteLanguagePNGs() throws {
+        guard let out = ProcessInfo.processInfo.environment["ZONEPAD_RENDER_SETTINGS"] else { throw XCTSkip("set ZONEPAD_RENDER_SETTINGS") }
+        defer { L10n.language = .en }
+        let folder = URL(fileURLWithPath: out, isDirectory: true).appendingPathComponent("language")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let size = NSSize(width: 700, height: 1_500)
+        for language in Language.allCases {
+            L10n.language = language
+            let m = try makeModel()
+            for (i, tab) in SettingsTab.allCases.enumerated() {
+                m.handle(PhysicalKey(name: String(i + 1))!, .command)
+                m.handle(.tab)
+                for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                    let rep = try XCTUnwrap(SettingsWindowController.render(model: m, appearance: appearance, size: size))
+                    XCTAssertEqual(rep.pixelsWide, Int(size.width * (rep.size.width > 0 ? CGFloat(rep.pixelsWide) / rep.size.width : 1)))
+                    try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+                        .write(to: folder.appendingPathComponent("\(language.rawValue)-\(i + 1)-\(tab.rawValue)-\(name).png"))
+                }
+            }
+            // a failure message on the status line (red) and the split editor's hints
+            m.handle(.digit3, .command); m.handle(.returnKey)
+            let rep = try XCTUnwrap(SettingsWindowController.render(model: m, appearance: .aqua, size: NSSize(width: 700, height: 640)))
+            try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+                .write(to: folder.appendingPathComponent("\(language.rawValue)-state-split-editor-light.png"))
+        }
+    }
 }
 
 /// spec §24.3: real key events through the window (`sendEvent`) reach the model; typing reaches the text field.

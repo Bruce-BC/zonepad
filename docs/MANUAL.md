@@ -250,6 +250,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - 탭 8개 (`cmd+1`–`cmd+8`): General · Keys · Layouts · Window modes · Monitors · Appearance · Advanced · Support
 - 언어 (예정 · Task 11b, §24.5 ZP-89): General 탭 「Language」 `←` `→` = English (기본) · 한국어 · 바꾸는 즉시 메뉴 · overlay 안내 · 알림 · 설정 창 문구가 바뀜 (재시작 없음)
   - CLI 응답 · `zonepad doctor` · log · 오류 코드 · 설정 파일 오류 문구 = 영어 고정 (script · 버그 보고 비교용) · macOS 언어는 따르지 않음
+  - 설정 창 = 탭 이름 · 항목 이름 · 설명 · 저장 · 오류 안내 모두 선택한 언어 · 설정 값 그대로인 선택지 (Exit · Refuse · Swap · Overlap · Block · Info · Debug 등) = 영어 그대로 · 창 모드 이름 (일반 · 마그넷 · 고정) 은 번역
   - 설정 `[general] language = "en"` (기본) · `"ko"` · 그 밖의 값 = 설정 오류 (줄 번호) · CLI `zonepad language en|ko|status`
   - 설치본 `8db7d31` = 메뉴 · 알림 한국어 · 설정 창 영어 · 언어 칸 없음
 - 키

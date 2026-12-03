@@ -198,7 +198,7 @@ struct HintBar: View {
         VStack(alignment: .leading, spacing: 3) {
             if let m = model.message {
                 Text(m).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(m.hasPrefix("Not saved") || m.hasPrefix("Cannot") ? Color.red : Color.secondary)
+                    .foregroundStyle(SettingsText.isFailure(m) ? Color.red : Color.secondary)
                     .lineLimit(2).truncationMode(.middle)
             }
             Text(Self.text(for: model)).font(Font(Self.font)).foregroundStyle(.secondary).lineLimit(1)

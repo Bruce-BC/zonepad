@@ -358,10 +358,10 @@ public final class SettingsModel: ObservableObject {
             guard let e = SettingsRegistry.entry(id) else { return }
             switch e.kind {
             case .int:
-                guard let n = Int(typed) else { fail(.field(id), ConfigError(message: "'\(typed)' is not a whole number")); return }
+                guard let n = Int(typed) else { fail(.field(id), ConfigError(message: SettingsText.notWholeNumber(typed))); return }
                 set(id, .int(n))
             case .double:
-                guard let d = Double(typed), d.isFinite else { fail(.field(id), ConfigError(message: "'\(typed)' is not a number")); return }
+                guard let d = Double(typed), d.isFinite else { fail(.field(id), ConfigError(message: SettingsText.notNumber(typed))); return }
                 set(id, .double(d))
             case .chordList:
                 set(id, .list(typed.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }))
@@ -584,7 +584,7 @@ public final class SettingsModel: ObservableObject {
 
     private func refuseForm(_ stop: SettingsStop) {
         let name: String
-        if case .field(let id) = stop { name = id } else { name = "this setting" }
+        if case .field(let id) = stop { name = id } else { name = SettingsText.thisSetting }
         if let note = stepAsideNote(name) {  // N3: the default is off because a chord the user wrote has it
             message = note; environment.beep(); return
         }

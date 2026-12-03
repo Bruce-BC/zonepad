@@ -2,20 +2,20 @@ import Foundation
 import ZonepadCore
 
 /// spec §24 settings window: every string the window shows that is not a registry title or help line, in one place
-/// (Task 11b §24.5 moves them to the string table, English default / Korean).
+/// §24.5 ZP-89: every text comes from the string table (`L10n`), so a language change shows at the next render.
 enum SettingsText {
-    static let windowTitle = "zonepad Settings"
+    static var windowTitle: String { L10n.t("settings.windowTitle") }
 
     static func tabTitle(_ tab: SettingsTab) -> String {
         switch tab {
-        case .general: return "General"
-        case .keys: return "Keys"
-        case .layouts: return "Layouts"
-        case .windowModes: return "Window modes"
-        case .monitors: return "Monitors"
-        case .appearance: return "Appearance"
-        case .advanced: return "Advanced"
-        case .support: return "Support"
+        case .general: return L10n.t("settings.tab.general")
+        case .keys: return L10n.t("settings.tab.keys")
+        case .layouts: return L10n.t("settings.tab.layouts")
+        case .windowModes: return L10n.t("settings.tab.windowModes")
+        case .monitors: return L10n.t("settings.tab.monitors")
+        case .appearance: return L10n.t("settings.tab.appearance")
+        case .advanced: return L10n.t("settings.tab.advanced")
+        case .support: return L10n.t("settings.tab.support")
         }
     }
 
@@ -33,184 +33,187 @@ enum SettingsText {
     }
 
     // fields that are not config keys
-    static let loginItemTitle = "Start at login"
-    static let loginItemHelp = "Open zonepad when you log in (macOS login items)."
-    static let orderListTitle = "Order"
-    static let orderListHelp = "The numbers the monitors get. Saved to layouts.toml."
-    static let orderLockedHelp = "Locked: Monitor numbers is set to a fixed rule. Choose custom to edit the order."
+    static var loginItemTitle: String { L10n.t("settings.loginItem.title") }
+    static var loginItemHelp: String { L10n.t("settings.loginItem.help") }
+    static var orderListTitle: String { L10n.t("settings.order.title") }
+    static var orderListHelp: String { L10n.t("settings.order.help") }
+    static var orderLockedHelp: String { L10n.t("settings.order.lockedHelp") }
 
     static func buttonTitle(_ b: SettingsButton) -> String {
         switch b {
-        case .previewNumbers: return "Monitor numbers on screen"
-        case .makeReport: return "Bug report"
-        case .revealConfig: return "Config file"
-        case .sponsors: return "GitHub Sponsors"
-        case .koFi: return "Ko-fi"
+        case .previewNumbers: return L10n.t("settings.button.previewNumbers.title")
+        case .makeReport: return L10n.t("settings.button.makeReport.title")
+        case .revealConfig: return L10n.t("settings.button.revealConfig.title")
+        case .sponsors: return L10n.t("settings.button.sponsors.title")
+        case .koFi: return L10n.t("settings.button.koFi.title")
         }
     }
 
     static func buttonLabel(_ b: SettingsButton) -> String {
         switch b {
-        case .previewNumbers: return "Show"
-        case .makeReport: return "Make report…"
-        case .revealConfig: return "Show in Finder"
-        case .sponsors: return "Sponsor…"
-        case .koFi: return "Buy me a coffee…"
+        case .previewNumbers: return L10n.t("settings.button.previewNumbers.label")
+        case .makeReport: return L10n.t("settings.button.makeReport.label")
+        case .revealConfig: return L10n.t("settings.button.revealConfig.label")
+        case .sponsors: return L10n.t("settings.button.sponsors.label")
+        case .koFi: return L10n.t("settings.button.koFi.label")
         }
     }
 
     static func buttonHelp(_ b: SettingsButton) -> String {
         switch b {
-        case .previewNumbers: return "Every monitor shows its number for a moment."
-        case .makeReport: return "Logs, doctor and config in a zip you can attach to an issue. Nothing is sent."
-        case .revealConfig: return "For advanced users: ~/.config/zonepad/config.toml (this window writes it for you)."
-        case .sponsors: return "Opens GitHub Sponsors in your browser."
-        case .koFi: return "Opens Ko-fi in your browser, no account needed."
+        case .previewNumbers: return L10n.t("settings.button.previewNumbers.help")
+        case .makeReport: return L10n.t("settings.button.makeReport.help")
+        case .revealConfig: return L10n.t("settings.button.revealConfig.help")
+        case .sponsors: return L10n.t("settings.button.sponsors.help")
+        case .koFi: return L10n.t("settings.button.koFi.help")
         }
     }
 
-    static let supportLine = "Free. If it saves you a reach for the mouse, you can buy me a coffee."
-    static let supportNoLinks = "Support links are not set in this build."
-    static func versionLine(version: String, build: String?) -> String { "zonepad \(version) · build \(build ?? "unknown")" }
+    static var supportLine: String { L10n.t("settings.supportLine") }
+    static var supportNoLinks: String { L10n.t("settings.supportNoLinks") }
+    static func versionLine(version: String, build: String?) -> String {
+        L10n.t("settings.versionLine", version, build ?? L10n.t("settings.unknown"))
+    }
 
     // values
-    static let off = "Off"
-    static let pressChord = "Press a chord…"
-    static let pressKey = "Press a key…"
-    static func pressKeys(_ done: Int, of count: Int) -> String { "Press key \(done + 1) of \(count)…" }
-    static let directionNames = ["west", "south", "north", "east"]
-    static let defaultChoice = "Default"
-    static let addFavorite = "Add favourite…"
-    static let favoritePlaceholder = "monitor.preset.zones, e.g. 1.3.12"
-    static let noFavorites = "No favourites yet."
-    static let emptySlot = "empty"
+    static var off: String { L10n.t("settings.off") }
+    static var pressChord: String { L10n.t("settings.pressChord") }
+    static var pressKey: String { L10n.t("settings.pressKey") }
+    static func pressKeys(_ done: Int, of count: Int) -> String { L10n.t("settings.pressKeys", done + 1, count) }
+    static var directionNames: [String] {
+        [L10n.t("settings.direction.west"), L10n.t("settings.direction.south"), L10n.t("settings.direction.north"),
+         L10n.t("settings.direction.east")]
+    }
+    static var addFavorite: String { L10n.t("settings.addFavorite") }
+    static var favoritePlaceholder: String { L10n.t("settings.favoritePlaceholder") }
+    static var emptySlot: String { L10n.t("settings.emptySlot") }
+    /// A file name, the same in every language.
     static let inConfigFile = "config.toml"
-    static let setMarker = "changed"
+    static var setMarker: String { L10n.t("settings.setMarker") }
 
+    /// A choice chip: the monitor-order rules and the languages are named; the window modes take the menu's names;
+    /// other config values show as written (help lines name them the same way in both languages).
     static func choiceTitle(_ value: String) -> String {
         switch value {
-        case "custom": return "Custom"
-        case "left-to-right": return "Left to right"
-        case "top-to-bottom": return "Top to bottom"
-        case "uuids": return "UUID list"
+        case "custom": return L10n.t("settings.choice.custom")
+        case "left-to-right": return L10n.t("settings.choice.leftToRight")
+        case "top-to-bottom": return L10n.t("settings.choice.topToBottom")
+        case "uuids": return L10n.t("settings.choice.uuids")
         case "en": return Language.en.name  // §24.5: each language in its own name
         case "ko": return Language.ko.name
-        default: return value.prefix(1).uppercased() + value.dropFirst()
+        default:
+            if let mode = WindowMode(rawValue: value) { return mode.title }
+            return value.prefix(1).uppercased() + value.dropFirst()
         }
     }
 
     // hints (the bottom bar)
-    static let hintBrowse = "tab/⇧tab move · ⌘1–8 tabs · ⇧X/⌘⌫ reset · ⌘Z undo · esc close"
+    static var hintBrowse: String { L10n.t("settings.hint.browse") }
     /// On a list, shift+x is refused (one shift away from x = remove one item): the whole list resets with cmd+delete.
-    static let hintBrowseList = "tab/⇧tab move · ⌘1–8 tabs · ⌘⌫ reset all · ⌘Z undo · esc close"
-    static let listResetNeedsCommand = "Not reset — on a list, ⌘⌫ resets the whole list (x removes one item)"
+    static var hintBrowseList: String { L10n.t("settings.hint.browseList") }
+    static var listResetNeedsCommand: String { L10n.t("settings.listResetNeedsCommand") }
     static func hint(for kind: SettingKind) -> String {
         switch kind {
-        case .bool: return "space toggle"
-        case .int, .double: return "←→ change · return type"
-        case .choice, .monitorOrder: return "←→ choose"
-        case .chord, .key, .keyList: return "space record · x/⌫ clear"
-        case .text, .chordList: return "return edit · x/⌫ clear"
-        case .addressList: return "↑↓ select · ⌥↑↓ move · x/⌫ remove · return edit/add"
-        case .presetTables: return "wasd select · return edit · r rename · v copy · x clear"
+        case .bool: return L10n.t("settings.hint.bool")
+        case .int, .double: return L10n.t("settings.hint.number")
+        case .choice, .monitorOrder: return L10n.t("settings.hint.choice")
+        case .chord, .key, .keyList: return L10n.t("settings.hint.record")
+        case .text, .chordList: return L10n.t("settings.hint.text")
+        case .addressList: return L10n.t("settings.hint.addresses")
+        case .presetTables: return L10n.t("settings.hint.presets")
         case .alias: return ""
         }
     }
-    static let hintOrder = "↑↓ select · ⌥↑↓ move · x/⌫ automatic"
-    static let hintButton = "space press"
-    static let hintEditing = "return save · esc cancel · tab save and next"
-    static let hintRecording = "esc cancel · delete clear"
+    static var hintOrder: String { L10n.t("settings.hint.order") }
+    static var hintButton: String { L10n.t("settings.hint.button") }
+    static var hintEditing: String { L10n.t("settings.hint.editing") }
+    static var hintRecording: String { L10n.t("settings.hint.recording") }
     static func hintSplit(_ stage: SplitEditorStage) -> String {
         switch stage {
-        case .size: return "a d columns · w s rows · space paint · x clear slot · esc close"
-        case .paint: return "wasd move · ⇧ extend · 1–9 zone · x empty · space weights · esc back"
-        case .weights: return "wasd cell · q e narrower/wider (⇧ rows) · space save · esc back"
+        case .size: return L10n.t("settings.hint.split.size")
+        case .paint: return L10n.t("settings.hint.split.paint")
+        case .weights: return L10n.t("settings.hint.split.weights")
         }
     }
     static func splitStageTitle(_ stage: SplitEditorStage) -> String {
         switch stage {
-        case .size: return "Size"
-        case .paint: return "Zones"
-        case .weights: return "Weights"
+        case .size: return L10n.t("settings.split.size")
+        case .paint: return L10n.t("settings.split.paint")
+        case .weights: return L10n.t("settings.split.weights")
         }
     }
-    static func splitEditorTitle(_ key: PresetKey, name: String) -> String { "Editing slot \(key.rawValue) — \(name)" }
+    static func splitEditorTitle(_ key: PresetKey, name: String) -> String { L10n.t("settings.split.editing", key.rawValue, name) }
 
     // messages (the status line)
-    static func saved(_ id: String) -> String { "Saved \(id)" }
-    static let undone = "Undone"
-    static let nothingToUndo = "Nothing to undo"
-    static func refused(_ e: ConfigError) -> String { "Not saved — \(e.code.rawValue): \(e.message)" }
-    static func writeFailed(_ path: String, _ error: String) -> String { "Cannot write \(path): \(error)" }
+    /// A failure (red in the status line): the texts that start with 「Not saved」 or 「Cannot」 in either language.
+    static func isFailure(_ message: String) -> Bool {
+        message.hasPrefix(L10n.t("settings.failure.notSaved")) || message.hasPrefix(L10n.t("settings.failure.cannot"))
+    }
+    static func saved(_ id: String) -> String { L10n.t("settings.saved", id) }
+    static var undone: String { L10n.t("settings.undone") }
+    static var nothingToUndo: String { L10n.t("settings.nothingToUndo") }
+    static func refused(_ e: ConfigError) -> String { L10n.t("settings.refused", e.code.rawValue, e.message) }
+    static func writeFailed(_ path: String, _ error: String) -> String { L10n.t("settings.writeFailed", path, error) }
     static func fileError(_ e: ConfigError) -> String {
-        "config.toml has an error\(e.line.map { " on line \($0)" } ?? "") (\(e.code.rawValue)): \(e.message) — the app keeps the previous settings"
+        L10n.t("settings.fileError", e.line.map { L10n.t("settings.fileErrorLine", $0) } ?? "", e.code.rawValue, e.message)
     }
     /// The file itself does not parse (edited by hand): no field is to blame.
     static func fileBroken(_ e: ConfigError) -> String {
-        "Not saved — config.toml itself has an error (\(e.code.rawValue)\(e.line.map { ", line \($0)" } ?? "")): \(e.message) — "
-            + "fix the file first (Advanced → Show config file)"
+        L10n.t("settings.fileBroken", e.code.rawValue, e.line.map { L10n.t("settings.fileBrokenLine", $0) } ?? "", e.message)
     }
-    static let noChange = "No change"
-    static func formNotEditable(_ id: String) -> String {
-        "Not saved — \(id) is written as a sub-table, an inline table or a dotted key in config.toml; "
-            + "the window cannot change that form — edit config.toml directly"
-    }
+    static var noChange: String { L10n.t("settings.noChange") }
+    static var thisSetting: String { L10n.t("settings.thisSetting") }
+    static func formNotEditable(_ id: String) -> String { L10n.t("settings.formNotEditable", id) }
     /// The file on disk is not what this write produced (another save came right after): it is left as it is.
-    static func readBackDiffers(_ path: String) -> String {
-        "Not saved as shown — \(path) changed right after this write (another save?); that version was kept, nothing was put back, "
-            + "and this change is not on the undo list"
-    }
-    static func undoRefused(_ e: ConfigError) -> String { "Cannot undo — \(e.code.rawValue): \(e.message)" }
-    static func undoChangedOutside(_ file: String) -> String {
-        "Cannot undo — \(file) changed outside the window since; edit it directly"
-    }
+    static func readBackDiffers(_ path: String) -> String { L10n.t("settings.readBackDiffers", path) }
+    static func undoRefused(_ e: ConfigError) -> String { L10n.t("settings.undoRefused", e.code.rawValue, e.message) }
+    static func undoChangedOutside(_ file: String) -> String { L10n.t("settings.undoChangedOutside", file) }
     /// N9: what saving in the window drops — only the key (or the monitor) that changed.
     static func pinsOverrideNote(on: Bool) -> String {
-        "Menu/CLI: \(on ? "on" : "off") until zonepad restarts — changing it here drops that menu value"
+        L10n.t("settings.pinsOverrideNote", L10n.t(on ? "settings.on" : "settings.offLower"))
     }
-    static func occupiedOverrideNote(_ mode: String) -> String {
-        "CLI: \(mode) until zonepad restarts — changing it here drops that CLI value"
-    }
-    static let modeOverrideNote = "Mode set from the menu / CLI (modes.json) — changing it here drops the menu mode"
-    static func systemChord(_ chord: String) -> String { "\(chord) belongs to macOS or every app — choose another chord" }
-    static let needsModifier = "Hold ctrl, alt or cmd with the key"
-    static let unknownKey = "zonepad cannot use this key"
-    static func slotLocked(_ k: PresetKey) -> String {
-        "Slot \(k.rawValue) is set in config.toml, which wins — x removes it from config.toml"
-    }
-    static func slotSaved(_ k: PresetKey) -> String { "Saved slot \(k.rawValue) to layouts.toml" }
-    static func slotCleared(_ k: PresetKey) -> String { "Cleared slot \(k.rawValue)" }
-    static func slotCopied(_ from: PresetKey, _ to: PresetKey) -> String { "Copied \(from.rawValue) to \(to.rawValue)" }
-    static let noFreeSlot = "No free custom slot (z x c) — clear one first"
-    static let orderLocked = "The order is fixed by Monitor numbers — choose custom first"
-    static let orderSaved = "Monitor order saved"
-    static let orderReset = "Monitor order back to automatic"
+    static func occupiedOverrideNote(_ mode: String) -> String { L10n.t("settings.occupiedOverrideNote", mode) }
+    static var modeOverrideNote: String { L10n.t("settings.modeOverrideNote") }
+    static func systemChord(_ chord: String) -> String { L10n.t("settings.systemChord", chord) }
+    static var needsModifier: String { L10n.t("settings.needsModifier") }
+    static var unknownKey: String { L10n.t("settings.unknownKey") }
+    static func slotLocked(_ k: PresetKey) -> String { L10n.t("settings.slotLocked", k.rawValue) }
+    static func slotSaved(_ k: PresetKey) -> String { L10n.t("settings.slotSaved", k.rawValue) }
+    static func slotCleared(_ k: PresetKey) -> String { L10n.t("settings.slotCleared", k.rawValue) }
+    static func slotCopied(_ from: PresetKey, _ to: PresetKey) -> String { L10n.t("settings.slotCopied", from.rawValue, to.rawValue) }
+    static var noFreeSlot: String { L10n.t("settings.noFreeSlot") }
+    static var orderLocked: String { L10n.t("settings.orderLocked") }
+    static var orderSaved: String { L10n.t("settings.orderSaved") }
+    static var orderReset: String { L10n.t("settings.orderReset") }
     /// §16.24 ZP-98: a typed favourite in the old 4-way digits (preset 3 is the default 12/qw grid).
     static func oldQuarterAddress(_ s: String, _ note: String, _ suggestion: String) -> String {
-        "'\(s)': the 4-way split's zones are 1 2 q w since v1.1 — \(note) (type \(suggestion))"
+        L10n.t("settings.oldQuarterAddress", s, note, suggestion)
     }
-    static func invalidAddress(_ s: String) -> String { "'\(s)' is not a zone address (monitor.preset.zones, e.g. 1.3.12)" }
-    static func loginFailed(_ m: String) -> String { "Start at login could not be changed: \(m)" }
+    static func invalidAddress(_ s: String) -> String { L10n.t("settings.invalidAddress", s) }
+    static func loginFailed(_ m: String) -> String { L10n.t("settings.loginFailed", m) }
+    static func notWholeNumber(_ s: String) -> String { L10n.t("settings.notWholeNumber", s) }
+    static func notNumber(_ s: String) -> String { L10n.t("settings.notNumber", s) }
 }
 
 extension SettingsText {
     /// Section titles inside a tab: a stop starts its section; stops without one stay in the section before.
     static func section(_ stop: SettingsStop) -> String? {
         switch stop {
-        case .field("prefix"): return "Session"
-        case .field("placement.target_fullscreen"): return "Placement"
-        case .field("look.native"): return "Window picker"
-        case .field("multi.enabled"): return "Multi-mapping"
-        case .field("focus_control.prefix"): return "Global chords"
-        case .field("keys.confirm"): return "Keys inside a session"
-        case .field("focus_control.labels"): return "Window labels"
-        case .field("reserved"): return "Doctor"
-        case .field("window_mode.default"): return "Modes"
-        case .field("pinning.on_occupied"): return "Pinned zones"
-        case .field("animation.mode"): return "Animation"
-        case .field("overlay.dim"): return "Overlay"
-        case .field("pinning.enabled"): return "Behaviour"
-        case .field("debug.placement_trace"): return "Diagnostics"
+        case .field("prefix"): return L10n.t("settings.section.session")
+        case .field("placement.target_fullscreen"): return L10n.t("settings.section.placement")
+        case .field("look.native"): return L10n.t("settings.section.windowPicker")
+        case .field("multi.enabled"): return L10n.t("settings.section.multi")
+        case .field("general.language"): return L10n.t("settings.section.language")
+        case .field("focus_control.prefix"): return L10n.t("settings.section.globalChords")
+        case .field("keys.confirm"): return L10n.t("settings.section.sessionKeys")
+        case .field("focus_control.labels"): return L10n.t("settings.section.windowLabels")
+        case .field("reserved"): return L10n.t("settings.section.doctor")
+        case .field("window_mode.default"): return L10n.t("settings.section.modes")
+        case .field("pinning.on_occupied"): return L10n.t("settings.section.pinnedZones")
+        case .field("animation.mode"): return L10n.t("settings.section.animation")
+        case .field("overlay.dim"): return L10n.t("settings.section.overlay")
+        case .field("pinning.enabled"): return L10n.t("settings.section.behaviour")
+        case .field("debug.placement_trace"): return L10n.t("settings.section.diagnostics")
         default: return nil
         }
     }

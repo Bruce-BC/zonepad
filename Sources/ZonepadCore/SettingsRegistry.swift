@@ -55,18 +55,23 @@ public struct SettingEntry: Sendable {
     public let kind: SettingKind
     /// nil = no field of its own (an alias).
     public let tab: SettingsTab?
-    public let title: String
-    public let help: String
+    /// English: the MANUAL table and the table's `en` column (§24.5 — Korean beside it in `Strings.swift`).
+    public let englishTitle: String
+    public let englishHelp: String
     private let read: @Sendable (ZonepadConfiguration) -> SettingValue
 
     init(_ table: String?, _ key: String, _ kind: SettingKind, _ tab: SettingsTab?, _ title: String, _ help: String,
          _ read: @escaping @Sendable (ZonepadConfiguration) -> SettingValue) {
-        self.table = table; self.key = key; self.kind = kind; self.tab = tab; self.title = title; self.help = help
+        self.table = table; self.key = key; self.kind = kind; self.tab = tab; self.englishTitle = title; self.englishHelp = help
         self.read = read
     }
 
     /// `table.key` (`prefix` at the root, `presets.*` for the preset tables).
     public var id: String { (table.map { $0 + "." } ?? "") + key }
+
+    /// §24.5 ZP-89: the field's title and help in the language in effect (the string table's `setting.<id>.*`).
+    public var title: String { L10n.t("setting.\(id).title") }
+    public var help: String { L10n.t("setting.\(id).help") }
 
     /// The value in effect in `configuration`.
     public func value(in configuration: ZonepadConfiguration) -> SettingValue { read(configuration) }
@@ -281,7 +286,7 @@ public enum SettingsRegistry {
         for e in entries {
             let tab = e.tab?.rawValue ?? "—"
             lines.append("| `\(e.id)` | \(tab) | \(e.defaultText.replacingOccurrences(of: "|", with: "\\|")) | "
-                         + "\(e.rangeText) | \(e.help.replacingOccurrences(of: "|", with: "\\|")) |")
+                         + "\(e.rangeText) | \(e.englishHelp.replacingOccurrences(of: "|", with: "\\|")) |")
         }
         return lines.joined(separator: "\n")
     }

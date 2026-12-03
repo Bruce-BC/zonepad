@@ -89,6 +89,18 @@ final class StringsTests: XCTestCase {
         XCTAssertEqual(unused.sorted(), [], "keys no code asks for")
     }
 
+    func testEveryRegistryEntryHasKoreanAndNoneIsLeftOver() {
+        let ids = Set(SettingsRegistry.entries.map(\.id))
+        XCTAssertEqual(Set(L10n.settingKorean.keys), ids, "every registry entry, nothing else")
+        for e in SettingsRegistry.entries {
+            XCTAssertEqual(e.title, e.englishTitle, e.id); XCTAssertEqual(e.help, e.englishHelp, e.id)
+        }
+        L10n.language = .ko
+        XCTAssertEqual(SettingsRegistry.entry("general.language")?.title, "언어")
+        XCTAssertEqual(SettingsRegistry.entry("debug.log_level")?.help, "debug: app log 에 더 많은 줄")
+        XCTAssertFalse(SettingsRegistry.manualTable().contains("app log 에"), "the MANUAL table stays English")
+    }
+
     func testLanguageConfig() throws {
         XCTAssertEqual(ZonepadConfiguration.defaults.language, .en)
         XCTAssertEqual(try ConfigurationLoader.parse("[general]\nlanguage = \"ko\"\n").0.language, .ko)

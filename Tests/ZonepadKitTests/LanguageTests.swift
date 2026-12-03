@@ -78,4 +78,53 @@ final class LanguageTests: XCTestCase {
         XCTAssertFalse(back.contains("language"), back)
         XCTAssertEqual(reloads, 2)
     }
+
+    /// The settings window: General → Language with the keyboard only; the app's reload (here the same rule the app
+    /// applies on a successful reload) sets the language, and the window's next render is in it.
+    func testSettingsWindowSwitchesTheLanguageByKeyboard() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let config = dir.appendingPathComponent("config.toml")
+        var env = SettingsEnvironment()
+        env.reload = {
+            let text = (try? String(contentsOf: config, encoding: .utf8)) ?? ""
+            if let c = try? ConfigurationLoader.parse(text).0 { L10n.language = c.language }
+        }
+        let m = SettingsModel(configURL: config, layoutsURL: dir.appendingPathComponent("layouts.toml"), environment: env)
+        m.refresh()
+        XCTAssertEqual(SettingsText.tabTitle(.general), "General")
+        while m.focusedStop != .field("general.language") { m.handle(.tab) }
+        m.handle(.right)
+        XCTAssertEqual(L10n.language, .ko)
+        XCTAssertEqual(m.configuration.language, .ko)
+        XCTAssertEqual(SettingsText.tabTitle(.general), "일반")
+        XCTAssertEqual(SettingsText.windowTitle, "zonepad 설정")
+        XCTAssertTrue(try String(contentsOf: config, encoding: .utf8).contains("language = \"ko\""))
+        m.handle(.left)
+        XCTAssertEqual(L10n.language, .en)
+        XCTAssertFalse(try String(contentsOf: config, encoding: .utf8).contains("language"), "the default removes the line")
+    }
+
+    /// The language field opens its own section rather than sitting under Multi-mapping.
+    func testLanguageHasItsOwnSection() {
+        XCTAssertEqual(SettingsText.section(.field("general.language")), "Language")
+        L10n.language = .ko
+        XCTAssertEqual(SettingsText.section(.field("general.language")), "언어")
+    }
+
+    func testFailureMessagesAreRedInBothLanguages() {
+        let e = ConfigError(line: 2, message: "x", code: .ze402)
+        for l in Language.allCases {
+            L10n.language = l
+            XCTAssertTrue(SettingsText.isFailure(SettingsText.refused(e)), "\(l)")
+            XCTAssertTrue(SettingsText.isFailure(SettingsText.writeFailed("/p", "e")), "\(l)")
+            XCTAssertTrue(SettingsText.isFailure(SettingsText.undoRefused(e)), "\(l)")
+            XCTAssertTrue(SettingsText.isFailure(SettingsText.undoChangedOutside("config.toml")), "\(l)")
+            XCTAssertTrue(SettingsText.isFailure(SettingsText.readBackDiffers("/p")), "\(l)")
+            XCTAssertTrue(SettingsText.isFailure(SettingsText.fileBroken(e)), "\(l)")
+            XCTAssertFalse(SettingsText.isFailure(SettingsText.saved("gap")), "\(l)")
+            XCTAssertFalse(SettingsText.isFailure(SettingsText.noChange), "\(l)")
+        }
+    }
 }
