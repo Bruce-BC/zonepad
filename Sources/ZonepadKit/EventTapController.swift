@@ -78,6 +78,11 @@ public final class EventTapController {
     private var thread: TapThread?
     /// Decided on the first event and cached (tap thread only).
     private var timestampUnit: MonotonicClock.TimestampUnit?
+    /// §23.2 / §23.4: the listen-only left-button tap, only while a monitor is magnet or locked (`setMouseListening`).
+    /// Its events go to `mouseHandler` on the tap thread; it never swallows or changes one.
+    public var mouseHandler: ((MouseInput) -> Void)?
+    private var mouseTap: CFMachPort?
+    private var mouseSource: CFRunLoopSource?
 
     public init(handler: @escaping (InputEvent) -> Bool) { self.handler = handler }
 
@@ -141,7 +146,81 @@ public final class EventTapController {
         CFMachPortInvalidate(port)
     }
 
-    deinit { stop() }
+    deinit { stop(); setMouseListening(false) }
+
+    /// Whether the mouse tap is up.
+    public var isMouseListening: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return mouseTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+    }
+
+    /// §23.4: turns the listen-only mouse tap on (a monitor is magnet or locked) or off (every monitor is normal: the
+    /// keyboard tap alone, as before). Any thread. false = it could not be created (no Accessibility permission).
+    @discardableResult
+    public func setMouseListening(_ on: Bool) -> Bool {
+        lock.lock()
+        let port = mouseTap, src = mouseSource
+        if !on { mouseTap = nil; mouseSource = nil }
+        lock.unlock()
+        guard on else {
+            if let port {
+                CGEvent.tapEnable(tap: port, enable: false)
+                if let src, let loop = existingLoop() { CFRunLoopRemoveSource(loop, src, .commonModes) }
+                CFMachPortInvalidate(port)
+            }
+            return true
+        }
+        if let port { return CGEvent.tapIsEnabled(tap: port) }
+        let loop = runLoop()
+        let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
+            | (1 << CGEventType.leftMouseDragged.rawValue)
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let controller = Unmanaged<EventTapController>.fromOpaque(refcon).takeUnretainedValue()
+            controller.processMouse(type: type, event: event)
+            return Unmanaged.passUnretained(event)
+        }
+        guard let created = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+            eventsOfInterest: CGEventMask(mask), callback: callback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque())
+        else { return false }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
+        CFRunLoopAddSource(loop, source, .commonModes)
+        CGEvent.tapEnable(tap: created, enable: true)
+        lock.lock(); mouseTap = created; mouseSource = source; lock.unlock()
+        return true
+    }
+
+    private func existingLoop() -> CFRunLoop? {
+        lock.lock(); defer { lock.unlock() }
+        return thread?.loop
+    }
+
+    private func processMouse(type: CGEventType, event: CGEvent) {
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            lock.lock(); let port = mouseTap; lock.unlock()
+            if let port, isTrusted() { CGEvent.tapEnable(tap: port, enable: true) }
+        default:
+            let p = event.location
+            guard let input = Self.mouseInput(type: type, x: Double(p.x), y: Double(p.y), flags: event.flags,
+                                              at: eventTime(event.timestamp)) else { return }
+            mouseHandler?(input)
+        }
+    }
+
+    /// A left-button event → `MouseInput` (AX coordinates: the event location is already top-left based); other
+    /// types give nil.
+    public static func mouseInput(type: CGEventType, x: Double, y: Double, flags: CGEventFlags, at time: Millis) -> MouseInput? {
+        let p = Point(x: x, y: y)
+        switch type {
+        case .leftMouseDown: return .down(p, at: time)
+        case .leftMouseDragged: return .dragged(p, at: time)
+        case .leftMouseUp: return .up(p, shift: flags.contains(.maskShift), at: time)
+        default: return nil
+        }
+    }
 
     private func process(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {

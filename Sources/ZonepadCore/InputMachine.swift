@@ -172,7 +172,7 @@ public enum RejectReason: Equatable, Sendable {
 }
 
 /// `edited`: an editor opened from the menu or the CLI saved (§16.17 / §16.18).
-public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow, edited, answeredNotice }
+public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedMonitor, focusedWindow, edited, answeredNotice, unlocked }
 
 public enum InputEffect: Equatable, Sendable {
     case beginSession
@@ -228,6 +228,10 @@ public enum InputEffect: Equatable, Sendable {
     case resetMonitorOrder
     /// §21.3: the pending notice's choice (true = primary, false = close), from `[keys] notice` then return / esc.
     case answerNotice(Bool)
+    /// §23.1 ZP-80: `[keys] mode_cycle` (idle): every monitor to the next window mode, with a short HUD.
+    case cycleWindowMode
+    /// §23.3 ZP-82: `[keys] unlock` on the monitor numbers: the session's window leaves the locked mode.
+    case unlockTarget
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -358,6 +362,7 @@ public struct InputMachine: Sendable {
         let chord = KeyChord(modifiers: s.modifiers, key: s.key)
         return chord == configuration.focusControlPrefix || chord == configuration.prefix
             || Direction.allCases.contains { configuration.focus[$0] == chord }
+            || chord == configuration.keys.modeCycle
     }
 
     private mutating func idleKeyDown(_ s: KeyStroke, at t: Millis) -> InputResult {
@@ -384,6 +389,10 @@ public struct InputMachine: Sendable {
         if let dir = Direction.allCases.first(where: { configuration.focus[$0] == chord }) {
             swallowedDown.insert(s.key)
             return InputResult(swallow: true, effects: [.focus(dir)])
+        }
+        if let cycle = configuration.keys.modeCycle, chord == cycle {  // §23.1: no session, just the HUD
+            swallowedDown.insert(s.key)
+            return InputResult(swallow: true, effects: [.cycleWindowMode])
         }
         // a new press of a key still recorded as swallowed means its keyUp was lost (tap disabled): forget it
         swallowedDown.remove(s.key)
@@ -458,6 +467,9 @@ public struct InputMachine: Sendable {
             if let n = keys.notice, key == n, context.noticePending {  // §21.3: the notice never took the keyboard itself
                 enter(.answeringNotice, at: t)
                 return [.hideOverlay]
+            }
+            if let u = keys.unlock, key == u {  // §23.3: the effect side beeps when the window was not locked
+                return [.unlockTarget] + end(.unlocked)
             }
             return monitorKey(key, at: t, context: context)
         case .answeringNotice:

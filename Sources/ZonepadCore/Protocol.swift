@@ -56,6 +56,11 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     /// §21.4 ZP-73: `zonepad report [--out <dir>] [--since <24h|7d>]` — the bug-report zip; `since` in seconds,
     /// `out` an absolute folder (the CLI resolves it) or nil = `~/Library/Logs/Zonepad/reports/`.
     case report(since: TimeInterval, out: String?)
+    /// §23.1 ZP-80: `zonepad mode normal|magnet|locked|status [--monitor <n>]` — `mode` nil = status; `monitor` nil =
+    /// every monitor (1-based in zonepad's order otherwise).
+    case mode(WindowMode?, monitor: Int?)
+    /// §23.3 ZP-82: `zonepad unlock` — the focused window leaves the locked mode.
+    case unlock
 }
 
 /// §21.4: `zonepad report` defaults and parsing.
@@ -173,6 +178,8 @@ public enum CLIParser {
       list <monitors|presets|windows|favorites> [--json]   list state
       pin <on|off|status|clear>                     placed-zone pinning: toggle, show, forget records
       pin mode <swap|overlap|block|status>          placing onto a pinned zone: trade places, on top, or refuse
+      mode <normal|magnet|locked|status> [--monitor <n>]   window mode: free mouse, snap to zones, or locked in place
+      unlock                                        release the focused window from the locked mode
       preset edit <key>                             open the split editor for a slot (1 2 3 q w e a s d z x c)
       monitors order <n…>|reset                     new monitor order by today's numbers (e.g. 3 1 2), or back to the default
       reload                                        reload config.toml
@@ -219,9 +226,32 @@ public enum CLIParser {
         case "--help", "-h", "help": return a.isEmpty ? .success(.help) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "--version", "-v", "version": return a.isEmpty ? .success(.version) : fail("unexpected arguments: \(a.joined(separator: " "))")
         case "app": return a.isEmpty ? .success(.runApp) : fail("unexpected arguments: \(a.joined(separator: " "))")
-        case "reload", "doctor", "quit", "support":
+        case "reload", "doctor", "quit", "support", "unlock":
             guard a.isEmpty else { return fail("unexpected arguments: \(a.joined(separator: " "))") }
-            return req(cmd == "reload" ? .reload : cmd == "doctor" ? .doctor : cmd == "support" ? .support : .quit)
+            switch cmd {
+            case "reload": return req(.reload)
+            case "doctor": return req(.doctor)
+            case "support": return req(.support)
+            case "unlock": return req(.unlock)
+            default: return req(.quit)
+            }
+        case "mode":  // §23.1
+            let usage = "mode needs one of: normal magnet locked status [--monitor <n>]"
+            guard let first = a.first else { return fail(usage) }
+            let mode: WindowMode?
+            if first == "status" { mode = nil } else {
+                guard let m = WindowMode(rawValue: first) else { return fail(usage) }
+                mode = m
+            }
+            var monitor: Int?
+            let tail = Array(a.dropFirst())
+            if !tail.isEmpty {
+                guard tail.count == 2, tail[0] == "--monitor", let n = Int(tail[1]), n >= 1 else {
+                    return fail("mode: --monitor needs a monitor number >= 1")
+                }
+                monitor = n
+            }
+            return req(.mode(mode, monitor: monitor))
         case "place":
             guard let addr = a.first else { return fail("place needs an address like 1.3.12") }
             guard ZoneAddress.parse(addr) != nil else { return fail("invalid address '\(addr)' (monitor.preset.zones, e.g. 1.3.12 or 0.q.12qw)") }

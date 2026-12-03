@@ -474,6 +474,10 @@ public final class SessionController {
                 changeMonitorOrder(nil, configuration: configuration)
             case .answerNotice(let choice):
                 answerNotice?(choice)
+            case .cycleWindowMode:  // §23.1: idle, no session
+                service.modes.cycle()
+            case .unlockTarget:  // §23.3: the session's window; a window that was not locked beeps
+                if !service.modes.unlock(target) { feedback.beep() }
             }
         }
         if pendingCapture {  // nothing shown (silent armed stage)

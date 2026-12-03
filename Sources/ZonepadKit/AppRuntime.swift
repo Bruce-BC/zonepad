@@ -143,6 +143,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         session.configurationApplied = { [weak self] c in
             self?.applyAnimation(c)
             self?.overlay.configuration = c
+            self?.service.modes.configurationChanged()  // §23.1 `[window_mode]`
         }
         session.refreshDisplayCount()  // from here on handle() reads the cache, never AppKit
         // §18.8: after the trial without a key, zonepad chords pass through (the tap stays up for the notice)
@@ -189,6 +190,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         session.answerNotice = { [weak exitNotice] wantsReport in exitNotice?.answer(wantsReport) }
         menu.abnormalExitPending = { [weak exitNotice] in exitNotice?.pending ?? false }
         menu.onAbnormalExitReport = { [weak exitNotice] in exitNotice?.reportFromMenu() }
+        setUpWindowModes()
         commands = makeCommandHandler()
         startLicenseChecks()
         store.startWatching()
@@ -204,6 +206,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.overlay.prepare()
             self?.plate.screensChanged()
             self?.session.refreshDisplayCount()
+            self?.service.modes.displaysChanged()  // §23.3: a detached monitor's locks go
             self?.appLog.info([("event", "monitors-changed"), ("count", String(NSScreen.screens.count))])
         }
         // §21.3: main-thread hangs, watched from the tap thread
@@ -218,6 +221,47 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.permissionTimer = timer
             self.checkPermissions()
         }
+    }
+
+    // MARK: - window modes (§23)
+
+    /// Main thread, at launch: locks from `locks.json`, the AX watcher, the overlay for the drag preview and HUDs, the
+    /// mouse tap (only while a monitor is magnet or locked), the menu's 「창 모드」 and 「이 창 고정 풀기」.
+    private func setUpWindowModes() {
+        let modes = service.modes
+        modes.locks = LockStore(url: LockStore.defaultURL)
+        modes.watcher = AXWindowWatcher()
+        modes.overlay = overlay
+        modes.overlayAvailable = { [weak self] in !(self?.service.plateReservedBySession ?? true) }
+        modes.onChange = { [weak self] in self?.windowModesChanged() }
+        tap.mouseHandler = { [weak self] input in  // tap thread → main
+            DispatchQueue.main.async { self?.service.modes.drag.handle(input) }
+        }
+        menu.windowModes = { [weak self] in self?.service.modes.modes() ?? [] }
+        menu.onSetMode = { [weak self] mode, monitor in self?.service.modes.setMode(mode, monitor: monitor) }
+        menu.onUnlockWindow = { [weak self] in
+            guard let self else { return }
+            if !self.service.modes.unlock(self.accessibility.focusedWindow()) { self.service.feedback.beep() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.service.modes.appTerminated(pid: app.processIdentifier)
+        }
+        modes.apply()
+    }
+
+    /// Main thread: the menu icon follows the modes (§23.5); the mouse tap is up only while needed (§23.4).
+    private func windowModesChanged() {
+        menu?.modesChanged()
+        updateMouseTap()
+    }
+
+    private func updateMouseTap() {
+        guard let tap, let service else { return }
+        let on = service.modes.needsMouse && AXIsProcessTrusted()
+        if !on { service.modes.drag.reset() }
+        tap.perform { tap.setMouseListening(on) }
     }
 
     // MARK: - license (§18)
@@ -296,6 +340,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         service?.endLandings()  // §16.21: no correction after quit; enhanced UI turned back on where zonepad turned it off
         plate.hidePlate(fade: 0)
         tap?.stop()
+        tap?.setMouseListening(false)
         licenseTimer?.invalidate()
         listener?.stop()
         store?.stopWatching()
@@ -363,6 +408,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Main thread.
     private func refreshMenu(trusted: Bool, secureInput: Bool) {
         menu?.update(AppStatus(trusted: trusted, secureInput: secureInput, configError: store.lastError))
+        updateMouseTap()  // §23.4: the permission came or went
     }
 
     private func openConfig() {
@@ -492,6 +538,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append("event tap: \(tap.isRunning ? "running" : "stopped")")
         lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs, delayedMs: session.lastPrefixDelayMs))
         lines.append(CommandHandler.wildcardLine(store.current))
+        lines.append(CommandHandler.windowModeLine(service.modes.modes(), mouse: tap.isMouseListening))  // §23
         if let e = store.lastError {
             lines.append("config: \(AppStatus.configErrorText(e)) \(e.code.rawValue): \(e.message) (\(store.url.path)) — previous configuration in use")
         } else {

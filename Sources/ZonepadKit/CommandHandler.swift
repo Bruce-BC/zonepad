@@ -93,6 +93,11 @@ public final class CommandHandler {
     /// §16.12 doctor line: whether the wildcard flow is on.
     public static func wildcardLine(_ c: ZonepadConfiguration) -> String { "wildcard: \(c.wildcardEnabled ? "on" : "off")" }
 
+    /// §23 doctor line: the modes and whether the mouse is listened to (only while a monitor is magnet or locked).
+    public static func windowModeLine(_ modes: [WindowMode], mouse: Bool) -> String {
+        "window mode: " + MenuBarIcon.modeLine(modes).dropFirst("Mode: ".count) + " · mouse: \(mouse ? "listening" : "off")"
+    }
+
     /// §20.1 doctor line under the conflicts: alt+letter global chords block macOS special characters; nil = none.
     public static func specialCharacterLine(_ c: ZonepadConfiguration) -> String? {
         let chords = ShortcutAudit.specialCharacterChords(configuration: c)
@@ -153,6 +158,15 @@ public final class CommandHandler {
         case .list(.favorites): return list(.favorites)
         case .pin(let c): return pin(c)
         case .pinMode(let policy): return pinMode(policy)
+        case .mode(let mode, let monitor): return windowMode(mode, monitor: monitor)
+        case .unlock:  // §23.3
+            guard service.accessibility.isTrusted() else { return Self.notTrusted }
+            guard let window = service.accessibility.focusedWindow() else {
+                return ZonepadResponse(ok: false, message: "no focused window", code: .ze103)
+            }
+            return service.modes.unlock(window)
+                ? ZonepadResponse(ok: true, message: "unlocked")
+                : ZonepadResponse(ok: false, message: "the focused window is not locked")
         case .place(let text, let app):
             guard tilingAllowed else { return Self.licenseRequired }
             guard service.accessibility.isTrusted() else { return Self.notTrusted }
@@ -288,6 +302,27 @@ public final class CommandHandler {
         var message = "on_occupied: \(pins.occupiedPolicy(service.configuration).rawValue) (\(source))"
         if !pins.isEnabled(service.configuration) { message += "\npinning is off: nothing is pinned, so the mode has no effect" }
         return ZonepadResponse(ok: true, message: message)
+    }
+
+    /// §23.1 ZP-80: `mode <m> [--monitor n]` sets the mode until the app restarts (like `pin on|off`; `[window_mode]` in
+    /// config.toml keeps it); `status` (nil) only reports. Either way the mode of every monitor follows.
+    private func windowMode(_ mode: WindowMode?, monitor: Int?) -> ZonepadResponse {
+        let modes = service.modes
+        if let mode, let error = modes.setMode(mode, monitor: monitor) { return ZonepadResponse(ok: false, message: error) }
+        if mode == nil, let monitor, !(1...max(1, service.orderedDisplays().count)).contains(monitor) {
+            return ZonepadResponse(ok: false, message: "no monitor \(monitor) (monitors 1–\(service.orderedDisplays().count))")
+        }
+        let all = modes.modes()
+        let source = modes.override == nil ? "config" : "menu/cli"
+        var lines: [String] = []
+        if let monitor, monitor <= all.count {
+            lines.append("monitor \(monitor): \(all[monitor - 1].rawValue) (\(source))")
+        } else {
+            lines.append(MenuBarIcon.modeLine(all) + " (\(source))")
+            if Set(all).count > 1 { lines += all.enumerated().map { "\($0.offset + 1)  \($0.element.rawValue)" } }
+        }
+        lines.append("locked windows: \(modes.locks.locks.count)")
+        return ZonepadResponse(ok: true, message: lines.joined(separator: "\n"))
     }
 
     private func list(_ kind: ListKind) -> ZonepadResponse {

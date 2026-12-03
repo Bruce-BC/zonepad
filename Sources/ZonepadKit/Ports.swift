@@ -308,6 +308,9 @@ public enum OverlayScene: Equatable {
     case splitEditor(display: DisplayInfo, preset: PresetKey, editor: SplitEditor)
     /// §16.18 ZP-47: the order editor — every monitor's number now, and the new number of those pressed.
     case monitorOrder(displays: [DisplayInfo], editor: MonitorOrderEditor)
+    /// §23: a small capsule on `display` — the `mode_cycle` HUD (`Mode: Magnet`) or, with `lock`, 「고정됨」 while a
+    /// locked window is dragged. Nothing dimmed.
+    case hud(display: DisplayInfo, text: String, lock: Bool)
 }
 
 public protocol OverlayPort: AnyObject {

@@ -484,3 +484,43 @@ grid = ["123",
   - 못 넣은 파일은 `summary.md` 「not included」 에 이유와 함께 · zip 자체를 못 쓰면 이유 출력 · 종료 코드 1
 - issue 올리기: `docs/BUG_REPORTING.md` (검색 → 보고서 → 내용 확인 → 「버그 보고」 양식 · 제목 `[ZE301] …` / `[no-code] …`)
   - issue 를 받을 공개 저장소는 미정 (spec §21.6) — 그동안 menu 「버그 보고…」 는 zip 과 이 가이드만 엶 · `[report] issues_repo = "owner/name"` 를 넣으면 양식 화면을 build · macOS · 오류 코드가 채워진 채 엶
+
+## 23. 창 모드 — 일반 · 마그넷 · 고정 (예정, 설치본에 없음 — 구현 Task 10 · 설치 전)
+
+- 대상: zonepad 로 배치한 창만 · 배치한 적 없는 창은 어느 모드에서도 마우스로 자유
+- 모드는 모니터별 · 기본 `normal`
+
+| 모드 | 마우스로 끌어 놓기 | 마우스로 크기 조절 |
+|---|---|---|
+| 일반 `normal` (기본) | 자유 | 자유 |
+| 마그넷 `magnet` | 놓는 순간 커서 아래 구역에 붙음 · 끄는 동안 그 구역을 overlay 로 표시 · 구역 경계 근처 (구역 크기의 15 % 안) = 두 구역 병합 · `shift` 를 누른 채 놓기 = 이번 한 번 자유 | 놓은 뒤 각 변이 20 pt 안의 구역 경계로 맞춰짐 · 그보다 먼 변은 그대로 |
+| 고정 `locked` | 끄는 동안 창은 따라 움직이고 「Locked」 표시 · 놓는 순간 기억한 자리로 되돌아감 | 같음 |
+
+- 마그넷 기준 분할 = 그 모니터에서 마지막으로 쓴 프리셋 · 아직 배치한 적 없는 모니터에 놓기 = 자유 · 다른 모니터로 끌면 그 모니터의 기준 분할 (그 모니터도 마그넷일 때)
+- 고정: 배치가 끝난 frame 을 `~/Library/Application Support/Zonepad/locks.json` 에 기억 (앱 재시작 뒤 유지 · 창 제목 없음)
+  - 앱이 스스로 바꾼 frame 도 1 초 안에 되돌림 · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305`
+  - 키보드로 다시 배치 · 맞바꿈 (12절 `swap`) = 새 자리를 기억
+  - 풀기: menu 「이 창 고정 풀기」 · `zonepad unlock` · 모니터 번호 화면의 `[keys] unlock` (기본 없음 — 설정해야 동작) · 창 닫힘 · 앱 종료 · 모니터 분리 · 그 모니터를 고정 아닌 모드로 바꿈
+  - 허용: 최소화 · 전체 화면 · 다른 Space (돌아오면 기억한 자리 확인)
+  - 고정 모드의 창은 `[pinning] enabled = false` 여도 자기 구역을 고정한 것으로 취급
+- 모드 바꾸기 (앱 재시작 시 설정값으로 복귀 · `zonepad pin on|off` 와 같음)
+  - menu 「창 모드」 → 「모든 모니터」 또는 「모니터 N」 아래 Normal · Magnet · Locked (check = 지금 모드)
+  - CLI `zonepad mode normal|magnet|locked [--monitor <n>]` · `zonepad mode status`
+  - 단축키 `[keys] mode_cycle` (기본 없음) — 세션 밖에서 모든 모니터를 일반 → 마그넷 → 고정 순환 + 잠깐 `Mode: Magnet` 표시
+  - 고정으로 바꾸면 이미 배치된 창을 지금 자리로 기억 · 고정에서 벗어나면 기억 지움
+- 설정 (계속 유지하려면 여기에)
+
+```toml
+[window_mode]
+default = "normal"                              # normal · magnet · locked
+per_monitor = { "37D8832A-…" = "magnet" }       # 모니터 UUID (zonepad list monitors) 별 덮어쓰기
+
+[keys]
+unlock = "v"            # 모니터 번호 화면에서 대상 창 고정 풀기 (기본 없음 · 모니터 번호 화면 키와 겹치면 ZE403)
+mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd 중 하나 필요 · prefix · focus · focus_control 과 겹치면 ZE403)
+```
+
+- menu bar 아이콘: 일반 = 기본 모양 · 마그넷 = 오른쪽 아래 자석 · 고정 = 자물쇠 · 모니터별로 다르면 점 2개 (menu 첫 줄 `Mode: Mixed (1: Magnet · 2: Normal)`) · 권한 없음 · Secure Input · 설정 오류가 있으면 그 아이콘이 먼저
+  - Secure Input 아이콘이 자물쇠에서 다른 경고 모양으로 바뀜 (고정 모드와 구별)
+- 마우스 이벤트는 마그넷 · 고정 모니터가 있을 때만 듣기 전용으로 받음 · 모두 일반이면 지금처럼 키보드만 · `zonepad doctor` 줄 `window mode: … · mouse: listening|off`
+- 확인 전: 입력 모니터링 권한 창이 뜨는지 (손쉬운 사용 권한만으로 충분할 것으로 예상)

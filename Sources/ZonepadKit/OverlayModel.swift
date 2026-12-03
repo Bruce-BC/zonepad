@@ -44,7 +44,7 @@ final class OverlayDelay {
 /// What one display's panel shows, for transition planning. `hole` is display-local (AX, y down):
 /// nil = the whole display dimmed, the full display = nothing dimmed.
 struct OverlayPanelState: Equatable {
-    enum Stage: Equatable { case observation, presets, zones, hints, picker, missionControl, editor }
+    enum Stage: Equatable { case observation, presets, zones, hints, picker, missionControl, editor, hud }
     var stage: Stage
     var hole: Rect?
 
@@ -76,6 +76,8 @@ struct OverlayPanelState: Equatable {
             self.init(stage: .editor, hole: display.id == displayID ? full : nil)
         case .monitorOrder:
             self.init(stage: .editor, hole: nil)  // §16.18: every monitor dimmed under its numbers, like the numbers
+        case .hud:
+            self.init(stage: .hud, hole: full)  // §23: a capsule only — nothing dimmed, the windows stay in view
         }
     }
 }

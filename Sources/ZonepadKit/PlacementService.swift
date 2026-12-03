@@ -25,6 +25,8 @@ public final class PlacementService {
     public let recent = RecentPresets()
     /// §16.6: frames of windows zonepad placed, while they stay there.
     public let pins = PinStore()
+    /// §23 ZP-80–83: window modes (normal · magnet · locked), the locks and the mouse drags.
+    public private(set) lazy var modes = WindowModeService(service: self)
     /// Runs `work` after `delay` seconds on the main thread; tests replace it with a manual scheduler.
     public var schedule: (Double, @escaping () -> Void) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -71,11 +73,7 @@ public final class PlacementService {
     /// Pinned frames for the zone screen (spec §16.6), `[]` when pinning is off. Adopts or drops records only
     /// once their move has landed.
     public func pinnedFrames(excludingPid: Int32?, excludingFrame: Rect?) -> [Rect] {
-        guard pins.isEnabled(configuration) else { return [] }
-        // `isMoving` first: a move that lands after the list was read must not judge records against that list
-        let moving = mover.isMoving
-        return pins.pinnedFrames(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
-                                 excludingFrame: excludingFrame, isMoving: moving)
+        pins(excludingPid: excludingPid, excludingFrame: excludingFrame).map(\.frame)
     }
 
     /// Records that are still live; never changes the store.
@@ -184,11 +182,13 @@ public final class PlacementService {
                               order: currentIndex == monitorIndex ? .sizeFirst : .positionFirst,
                               traceID: traceID, mover: activeMover)
         if takeCarried(window) { landing.bypass = true }  // §16.23: a swap stopped this window's landing first
+        landing.lockedFrom = modes.lockFrame(pid: window.pid, near: current)  // §23.3: its lock moves with it
         // An earlier landing of this window stops now, before the mover starts: a `live` move writes in-between
         // frames that its verify reads would take for drift and pull back to its old target. Its enhanced-UI
         // bypass passes to this placement, so enhanced UI never comes back on in between.
         for old in landings where old.window.isSameWindow(as: window) {
             if old.bypass, !landing.bypass { old.bypass = false; landing.bypass = true }
+            if landing.lockedFrom == nil { landing.lockedFrom = old.lockedFrom }
             end(old, event: "superseded", frame: nil, updatePin: false)
         }
         landings.append(landing)
@@ -215,11 +215,16 @@ public final class PlacementService {
 
     /// The live pins (pid + frame) other than the moving window's own (`excludingPid` / `excludingFrame`); [] when
     /// pinning is off. Like `pinnedFrames`, records are adopted or dropped only once their move has landed.
+    /// §23.3: a locked window holds its zone like a pin, also with pinning off (its lock is the record).
     public func pins(excludingPid: Int32?, excludingFrame: Rect?) -> [PinStore.Pin] {
-        guard pins.isEnabled(configuration) else { return [] }
+        let locked = modes.lockPins(excludingPid: excludingPid, excludingFrame: excludingFrame)
+        guard pins.isEnabled(configuration) else { return locked }
+        // `isMoving` first: a move that lands after the list was read must not judge records against that list
         let moving = mover.isMoving
-        return pins.pins(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
-                         excludingFrame: excludingFrame, isMoving: moving)
+        var all = pins.pins(windows: accessibility.visibleWindows(), excludingPid: excludingPid,
+                            excludingFrame: excludingFrame, isMoving: moving)
+        for l in locked where !all.contains(where: { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }) { all.append(l) }
+        return all
     }
 
     /// `swap`: places `window` at `address` and sends the window pinned there to the moving window's previous frame.
@@ -283,9 +288,26 @@ public final class PlacementService {
             return outcome
         }
         let traceID = traceSwap(pid: displaced.pid, event: "swap", frame: from, detail: "to=\(PlacementTrace.text(previous))")
-        moveDisplaced(displaced, from: from, to: previous, traceID: traceID)
+        moveDisplaced(displaced, from: from, to: previous, traceID: traceID,
+                      lockedFrom: modes.lockFrame(pid: displaced.pid, near: from))
         return outcome
     }
+
+    // MARK: - window modes (§23)
+
+    /// §23.2 / §23.3: puts `window` at `frame` at once through the verified landing (a locked window back to its lock, a
+    /// magnet resize onto zone edges). Anything in flight for the window ends first (DIRECTIVES §7 ②); its frame is
+    /// read again (§7 ①). `lockedFrom` = the lock the window holds (kept at the frame it lands on).
+    public func restore(_ window: WindowPort, to frame: Rect, lockedFrom: Rect?) {
+        mover.settleAll()
+        endWaits(for: window)
+        stopLandings(window)
+        guard let from = window.frame else { releaseCarried(window); return }
+        moveDisplaced(window, from: from, to: frame, traceID: nil, lockedFrom: lockedFrom)
+    }
+
+    /// A landing of `window` is still applying or verifying its frame.
+    func isLanding(_ window: WindowPort) -> Bool { landings.contains { $0.window.isSameWindow(as: window) } }
 
     /// The window of `pin`'s pid at the pin frame (within the pin tolerance) that is not `other`; nil = gone or AX
     /// cannot reach it.
@@ -319,7 +341,7 @@ public final class PlacementService {
     }
 
     /// The displaced window's move: lands at once through the verified path (§16.21), its pin recorded like `place`'s.
-    private func moveDisplaced(_ window: WindowPort, from: Rect, to frame: Rect, traceID: Int?) {
+    private func moveDisplaced(_ window: WindowPort, from: Rect, to frame: Rect, traceID: Int?, lockedFrom: Rect?) {
         let ordered = orderedDisplays()
         let fromIndex = MonitorOrdering.index(containing: (from.midX, from.midY), in: ordered)
         let toIndex = MonitorOrdering.index(containing: (frame.midX, frame.midY), in: ordered)
@@ -328,6 +350,7 @@ public final class PlacementService {
         let landing = Landing(window: window, final: final, resizable: resizable,
                               order: fromIndex == toIndex ? .sizeFirst : .positionFirst, traceID: traceID, mover: immediate)
         if takeCarried(window) { landing.bypass = true }
+        landing.lockedFrom = lockedFrom
         landings.append(landing)
         immediate.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: frame, from: from, visualFrom: nil)
         if let reached = window.frame, PinStore.near(reached, final) {
@@ -362,6 +385,8 @@ public final class PlacementService {
         let mover: WindowMover
         /// What `place` recorded in `PinStore`; replaced by the frame the landing ends on.
         var pinned: Rect?
+        /// §23.3: the lock the window held when it started moving; moved to the frame it lands on (or dropped).
+        var lockedFrom: Rect?
         var corrections = 0
         /// The off-target frame read just before the last correction (fix round 1: a correction that changes
         /// nothing ends the landing).
@@ -459,6 +484,9 @@ public final class PlacementService {
         releaseBypass(l)
         if updatePin, let frame, let pinned = l.pinned {
             pins.replace(pid: l.window.pid, old: pinned, with: frame)
+        }
+        if event == "gone" || (updatePin && frame != nil) {  // §23.3: superseded / stopped landings change no lock
+            modes.landingEnded(window: l.window, lockedFrom: l.lockedFrom, frame: updatePin ? frame : nil, gone: event == "gone")
         }
         if let id = l.traceID {
             traceEnd(id, window: l.window, event: event, frame: frame,

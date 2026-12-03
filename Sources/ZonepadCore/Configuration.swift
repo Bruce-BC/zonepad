@@ -44,12 +44,20 @@ public struct KeyMap: Equatable, Sendable {
     /// Default `b` (left hand, §20.1; `n` of the §27.2 proposal is a right-hand key). nil = off: the default steps
     /// aside (with a load warning) when a config written before it binds `b` on the monitor numbers already.
     public var notice: PhysicalKey?
+    /// `unlock` (§23.3 ZP-82): on the monitor numbers, releases the session's window from the locked mode and ends the
+    /// session. Default none (§20.1: no right-hand `u`; the settings window assigns a left-hand key).
+    public var unlock: PhysicalKey?
+    /// `mode_cycle` (§23.1 ZP-80): the idle chord that cycles every monitor normal → magnet → locked (+ a short HUD).
+    /// Default none; a global chord like the prefix (ctrl, alt or cmd), never equal to another zonepad chord.
+    public var modeCycle: KeyChord?
 
     public init(confirm: PhysicalKey = .space, multi: PhysicalKey = .g, order: PhysicalKey = .r,
-                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.a, .s, .w, .d], notice: PhysicalKey? = .b) {
+                splitEditor: PhysicalKey = .t, sessionFocus: [PhysicalKey] = [.a, .s, .w, .d], notice: PhysicalKey? = .b,
+                unlock: PhysicalKey? = nil, modeCycle: KeyChord? = nil) {
         self.confirm = confirm; self.multi = multi; self.order = order; self.splitEditor = splitEditor
         self.sessionFocus = sessionFocus
         self.notice = notice
+        self.unlock = unlock; self.modeCycle = modeCycle
     }
 
     /// Right-hand alias of `confirm`.
@@ -134,6 +142,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var lookNative: Bool = true
     /// §16.22 ZP-59: `[placement] target_fullscreen` — what a placement onto a monitor showing a full-screen app does.
     public var targetFullScreen: TargetFullScreenMode = .exit
+    /// §23.1 ZP-80: `[window_mode] default` and `per_monitor` — normal / magnet / locked per monitor.
+    public var windowModes = WindowModeTable()
     /// §16.17: preset keys `config.toml` itself sets (`[presets.<key>]`): they win over `layouts.toml`, so the split
     /// editor refuses them.
     public var presetsInConfigFile: Set<PresetKey> = []
@@ -202,10 +212,12 @@ private struct RawConfig: Decodable {
     var look: RawLook?
     var placement: RawPlacement?
     var report: RawReport?
+    var windowMode: RawWindowMode?
 
     enum CodingKeys: String, CodingKey {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
         case placement, report
+        case windowMode = "window_mode"
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -274,6 +286,13 @@ private struct RawDebug: Decodable {
     enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace"; case logLevel = "log_level" }
 }
 
+/// §23.1: `[window_mode]`.
+private struct RawWindowMode: Decodable {
+    var defaultMode: String?
+    var perMonitor: [String: String]?
+    enum CodingKeys: String, CodingKey { case defaultMode = "default"; case perMonitor = "per_monitor" }
+}
+
 /// §21.5: `[report]`.
 private struct RawReport: Decodable {
     var issuesRepo: String?
@@ -303,8 +322,11 @@ private struct RawKeys: Decodable {
     var splitEditor: String?
     var sessionFocus: [String]?
     var notice: String?
+    var unlock: String?
+    var modeCycle: String?
     enum CodingKeys: String, CodingKey {
-        case confirm, multi, order, notice
+        case confirm, multi, order, notice, unlock
+        case modeCycle = "mode_cycle"
         case splitEditor = "split_editor"
         case sessionFocus = "session_focus"
     }
@@ -572,6 +594,18 @@ public struct ConfigurationLoader {
             }
             c.targetFullScreen = mode
         }
+        if let w = raw.windowMode {
+            func mode(_ v: String, _ key: String) throws(ConfigError) -> WindowMode {
+                guard let m = WindowMode(rawValue: v) else {
+                    throw err("window_mode.\(key) must be normal, magnet or locked, got '\(v)'", "window_mode", key)
+                }
+                return m
+            }
+            if let v = w.defaultMode { c.windowModes.defaultMode = try mode(v, "default") }
+            for (uuid, v) in (w.perMonitor ?? [:]).sorted(by: { $0.key < $1.key }) {
+                c.windowModes.perMonitor[uuid] = try mode(v, "per_monitor")
+            }
+        }
 
         if let text = raw.focusControl?.labels {
             do { c.focusControlLabels = try HintLabels.parse(text) } catch {
@@ -630,6 +664,8 @@ public struct ConfigurationLoader {
             if let s = k.order { c.keys.order = try key(s, "order") }
             if let s = k.splitEditor { c.keys.splitEditor = try key(s, "split_editor") }
             if let s = k.notice { c.keys.notice = try key(s, "notice") }
+            if let s = k.unlock { c.keys.unlock = try key(s, "unlock") }  // §23.3
+            if let s = k.modeCycle { c.keys.modeCycle = try globalChord(s, "keys", "mode_cycle") }  // §23.1
             if let list = k.sessionFocus {
                 guard list.count == Direction.allCases.count else {
                     throw err("keys.session_focus needs 4 keys (west, south, north, east), got \(list.count)", "keys", "session_focus")
@@ -637,6 +673,16 @@ public struct ConfigurationLoader {
                 var keys: [PhysicalKey] = []
                 for s in list { keys.append(try key(s, "session_focus")) }
                 c.keys.sessionFocus = keys
+            }
+        }
+        // §23.1: the mode cycle is an idle chord like the prefix, the focus chords and the picker chord
+        if let cycle = c.keys.modeCycle {
+            var chords: [(name: String, chord: KeyChord)] = [("prefix", c.prefix), ("focus_control.prefix", c.focusControlPrefix)]
+            for d in Direction.allCases { if let f = c.focus[d] { chords.append(("focus.\(d.rawValue)", f)) } }
+            if let clash = chords.first(where: { $0.chord == cycle }) {
+                throw ConfigError(line: lineOf(key: "mode_cycle", table: "keys", in: text),
+                                  message: "keys.mode_cycle '\(cycle.text)' is the same chord as \(clash.name); choose another chord",
+                                  code: .ze403)
             }
         }
         // Task 9 fix round 3: the notice key came after `[keys]` existed — its default never turns a config that
@@ -766,7 +812,8 @@ struct ScreenKeys {
             + confirm + focus
             + [KeyBinding(key: k.multi, action: "multi-mapping", source: multiSource),
                keyed(k.order, "the order editor", "order")]
-            + (k.notice.map { [keyed($0, "the notice answer", "notice")] } ?? []))
+            + (k.notice.map { [keyed($0, "the notice answer", "notice")] } ?? [])
+            + (k.unlock.map { [keyed($0, "unlocking the window", "unlock")] } ?? []))
         let preset = ScreenKeys(name: "preset screen", bindings:
             PresetKey.allCases.map { KeyBinding(key: $0.physicalKey, action: "preset \($0.rawValue)") }
             + fixed([.tab], "the recent split (tab)") + fixed(arrows, "the preset cursor") + back

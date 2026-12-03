@@ -17,6 +17,12 @@ public final class RecentPresets: @unchecked Sendable {
         last = preset
     }
 
+    /// §23.2: the base split of a magnet monitor — the latest preset placed on that display (nil = none yet).
+    public func preset(forDisplay id: String) -> PresetKey? {
+        lock.lock(); defer { lock.unlock() }
+        return byDisplay[id]
+    }
+
     /// Records keyed by 1-based index in `orderedDisplayIDs` (displays not listed drop out), plus the latest
     /// preset on any display.
     public func snapshot(orderedDisplayIDs: [String]) -> (byIndex: [Int: PresetKey], last: PresetKey?) {

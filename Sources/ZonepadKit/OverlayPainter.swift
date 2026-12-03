@@ -217,6 +217,18 @@ enum LabelPainter {
 }
 
 /// Draws labels, zone borders and the preset card into the content layer (flipped, display-local).
+/// §23: the mode / lock HUD capsule.
+enum HUDStyle {
+    static let backgroundAlpha = 0.78
+    static func fontSize(display: CGRect) -> Double { (min(display.width, display.height) * 0.028).clamped(to: 18...34) }
+    static func padding(fontSize: Double) -> Double { fontSize * 0.9 }
+    /// Centred horizontally, its centre at two thirds of the display's height.
+    static func capsule(contentWidth: Double, fontSize: Double, display: CGRect) -> CGRect {
+        let w = contentWidth + 2 * padding(fontSize: fontSize), h = fontSize * 2.2
+        return CGRect(x: display.midX - w / 2, y: display.minY + display.height * 2 / 3 - h / 2, width: w, height: h)
+    }
+}
+
 final class OverlayPainter: NSObject, CALayerDelegate {
     private var scene: OverlayScene?
     private var displayID = ""
@@ -338,7 +350,32 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                                           bounds: bounds, style: style)
         case .monitorOrder(let displays, let editor):
             EditorPainter.drawMonitorOrder(editor, displays: displays, displayID: displayID, bounds: bounds, style: style)
+        case .hud(let display, let text, let lock):
+            guard display.id == displayID else { return }
+            drawHUD(text, lock: lock)
         }
+    }
+
+    /// §23: a dark capsule at the lower third of the display, the text in the label white (a lock before it).
+    private func drawHUD(_ text: String, lock: Bool) {
+        let size = HUDStyle.fontSize(display: bounds)
+        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+        let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
+        let glyph = lock ? size * 1.1 : 0
+        let gap = lock ? size * 0.5 : 0
+        let r = HUDStyle.capsule(contentWidth: textWidth + glyph + gap, fontSize: size, display: bounds)
+        let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+        NSColor(white: 0.08, alpha: HUDStyle.backgroundAlpha).setFill()
+        path.fill()
+        NSColor(white: style.labelWhite, alpha: 0.35).setStroke()
+        path.lineWidth = style.borderScale
+        path.stroke()
+        var x = r.minX + HUDStyle.padding(fontSize: size)
+        if lock {
+            drawLock(center: CGPoint(x: x + glyph / 2, y: r.midY), size: glyph)
+            x += glyph + gap
+        }
+        LabelPainter.draw(text, in: CGRect(x: x, y: r.minY, width: textWidth, height: r.height), size: size, style: style)
     }
 
     /// §16.3: the favourite name plate (`★1 1.3.12`) in a dark capsule at the top centre of the display.

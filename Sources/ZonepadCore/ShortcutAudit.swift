@@ -57,6 +57,7 @@ public enum ShortcutAudit {
             if let c = configuration.focus[d] { bindings.append(("focus.\(d.rawValue)", c)) }
         }
         bindings.append(("focus_control.prefix", configuration.focusControlPrefix))  // §17.3
+        if let cycle = configuration.keys.modeCycle { bindings.append(("keys.mode_cycle", cycle)) }  // §23.1
         return bindings
     }
 
