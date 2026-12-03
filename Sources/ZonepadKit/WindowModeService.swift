@@ -190,10 +190,25 @@ public final class WindowModeService {
         guard startupScanPending, service.accessibility.isTrusted() else { return }
         startupScanPending = false
         let all = service.accessibility.allWindows()  // other Spaces, minimized and hidden windows too
-        // §23.3 허용: a window in native full screen covers its display, not its lock — it still exists
-        let fullScreenPids = Set(fullScreenWindows(in: all).map(\.snapshot.pid))
-        locks.remove { l in
-            !fullScreenPids.contains(l.pid) && !all.contains { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }
+        let unmatched = locks.locks.filter { l in !all.contains { $0.pid == l.pid && PinStore.near($0.frame, l.frame) } }
+        // §23.3 허용: a window in native full screen covers its display, not its lock. Its lock stays when that app has
+        // a display-sized window on the lock's display — the window list alone decides (AX rarely reaches another
+        // Space); a lock with no such window on its own display was a window closed while zonepad was off.
+        let displays = liveDisplays?() ?? service.displays.displays()
+        var groups: [String: (locks: [LockStore.Lock], windows: [WindowSnapshot])] = [:]
+        for snap in all {
+            guard let d = displays.first(where: { PinStore.near($0.frame, snap.frame) }) else { continue }
+            groups["\(snap.pid) \(d.id)", default: ([], [])].windows.append(snap)
+        }
+        for l in unmatched { groups["\(l.pid) \(l.display)", default: ([], [])].locks.append(l) }
+        locks.remove { l in unmatched.contains(l) && (groups["\(l.pid) \(l.display)"]?.windows.isEmpty ?? true) }
+        // Watched only one-to-one (one such lock, one such window of that app on that display) and when AX reaches it
+        // and says full screen — never a window of the same app that zonepad did not place (§23.1, DIRECTIVES §7 ①).
+        // Otherwise the lock waits without a watch until its window is on screen at its frame (`syncWatches`).
+        for g in groups.values where g.locks.count == 1 && g.windows.count == 1 {
+            guard let window = service.accessibility.window(for: g.windows[0]), window.isFullScreen,
+                  !watches.contains(where: { $0.window.isSameWindow(as: window) }) else { continue }
+            watch(window, frame: g.locks[0].frame)
         }
         reportStoreProblems()
         syncWatches()
@@ -377,26 +392,12 @@ public final class WindowModeService {
         let missing = locks.locks.filter { l in !watches.contains { $0.window.pid == l.pid && PinStore.near($0.frame, l.frame) } }
         guard !missing.isEmpty, service.accessibility.isTrusted() else { return }
         let windows = service.accessibility.visibleWindows()
-        var fullScreen = fullScreenWindows(in: windows)
+        // only the window on screen at the lock's frame (pid + frame, like `PinStore`) — a full-screen window is paired
+        // in the restart scan alone (`startupScan`)
         for l in missing {
-            if let snap = windows.first(where: { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }),
-               let window = service.accessibility.window(for: snap) {
-                watch(window, frame: l.frame)
-            } else if let i = fullScreen.firstIndex(where: { $0.snapshot.pid == l.pid }),
-                      !watches.contains(where: { $0.window.isSameWindow(as: fullScreen[i].window) }) {
-                // in full screen now (a restart): watched so that leaving full screen is checked against its lock
-                watch(fullScreen.remove(at: i).window, frame: l.frame)
-            }
-        }
-    }
-
-    /// Windows in native full screen: a frame covering a whole display and AX `AXFullScreen` = true.
-    private func fullScreenWindows(in snapshots: [WindowSnapshot]) -> [(snapshot: WindowSnapshot, window: WindowPort)] {
-        let frames = (liveDisplays?() ?? service.displays.displays()).map(\.frame)
-        return snapshots.compactMap { s in
-            guard frames.contains(where: { PinStore.near($0, s.frame) }), let w = service.accessibility.window(for: s),
-                  w.isFullScreen else { return nil }
-            return (s, w)
+            guard let snap = windows.first(where: { $0.pid == l.pid && PinStore.near($0.frame, l.frame) }),
+                  let window = service.accessibility.window(for: snap) else { continue }
+            watch(window, frame: l.frame)
         }
     }
 

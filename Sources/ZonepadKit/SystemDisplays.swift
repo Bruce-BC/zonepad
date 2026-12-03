@@ -37,11 +37,17 @@ public final class SystemDisplays: DisplayPort {
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
-        let cg = ids.prefix(Int(count)).map { id -> (String, Rect) in
+        let cg = unmirrored(Array(ids.prefix(Int(count))), mirrorOf: CGDisplayMirrorsDisplay).map { id -> (String, Rect) in
             let b = CGDisplayBounds(id)  // CG global: top-left origin, y down (= AX)
             return (identifier(displayID: id), Rect(x: b.minX, y: b.minY, width: b.width, height: b.height))
         }
         return live(cg: cg, cached: SystemDisplays().displays())
+    }
+
+    /// The displays without the mirrors: a display that mirrors another (`mirrorOf` ≠ `kCGNullDirectDisplay`) shows
+    /// the same picture and is not in AppKit's list; the display it mirrors stays.
+    static func unmirrored(_ ids: [CGDirectDisplayID], mirrorOf: (CGDirectDisplayID) -> CGDirectDisplayID) -> [CGDirectDisplayID] {
+        ids.filter { mirrorOf($0) == kCGNullDirectDisplay }
     }
 
     /// The CG displays (`id`, bounds) with the usable area of the cached display of the same id, moved and resized
