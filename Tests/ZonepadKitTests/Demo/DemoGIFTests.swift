@@ -80,6 +80,41 @@ final class DemoGIFTests: XCTestCase {
         XCTAssertTrue((5_000...7_000).contains(run.duration), "\(run.duration) ms")
     }
 
+    /// Task 13 review I1: the preview plate, once its spring has settled, is drawn exactly where the window then lands
+    /// (within 1 px of the GIF) — one display and two; a frame inside the 250 ms spring is the spring, not an offset.
+    func testSettledPreviewIsDrawnWhereTheWindowLands() throws {
+        let cases: [(DemoScene, String, keyDown: Millis, release: Millis)] = [
+            (.merge, "1.3.1w", 3_800, 4_600), (.place, "2.3.q", 3_400, 4_000),
+        ]
+        for (scene, address, down, release) in cases {
+            let run = DemoRecorder.run(scene)
+            let target = try target(address, scene)
+            let settled = try XCTUnwrap(run.plate.state(at: release - 1), scene.name).frame
+            for (a, b) in [(settled.x, target.x), (settled.y, target.y), (settled.width, target.width),
+                           (settled.height, target.height)] {
+                XCTAssertEqual(a, b, accuracy: 0.5, "\(scene.name): preview = placement target")
+            }
+            let canvas = DemoRenderer.Canvas(viewport: DemoRenderer.viewport(scene))
+            let drawn = canvas.rect(settled), landed = canvas.rect(try XCTUnwrap(run.finalFrames[DemoScene.editor]))
+            for (a, b) in [(drawn.minX, landed.minX), (drawn.minY, landed.minY), (drawn.maxX, landed.maxX),
+                           (drawn.maxY, landed.maxY)] {
+                XCTAssertEqual(a, b, accuracy: 1, "\(scene.name): drawn preview = drawn window, in GIF pixels")
+            }
+            // 116 ms into the spring (the 12 fps frame at 3 916 ms in merge.gif) the plate is on the curve between
+            // where it started (zone 1 / the window) and the target — about 93 % there, not at a wrong place
+            let move = try XCTUnwrap(run.plate.events.lazy.compactMap { e -> DemoPlate.Move? in
+                if case .move(let m) = e, m.at == down { return m }; return nil
+            }.first, scene.name)
+            let from = try XCTUnwrap(move.from, scene.name)
+            let p = SpringTuning.progress(at: 0.116, settling: move.settling)
+            XCTAssertEqual(p, 0.927, accuracy: 0.001)
+            XCTAssertEqual(move.settling, Double(ZonepadConfiguration.defaults.animationDurationMs) / 1000)
+            let mid = try XCTUnwrap(run.plate.state(at: down + 116), scene.name).frame
+            XCTAssertEqual(mid, DemoPlate.mix(from, target, p), scene.name)
+            XCTAssertNotEqual(mid, target, scene.name)
+        }
+    }
+
     // MARK: - curve and writer
 
     func testSpringProgressFollowsTheGhostSpring() {

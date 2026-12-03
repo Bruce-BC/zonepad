@@ -53,10 +53,7 @@ enum DemoRenderer {
 
     static func frame(_ run: DemoRun, at t: Millis, presses: [DemoKeyPress]) -> CGImage {
         let scene = run.scene
-        let f = scene.displays.map(\.frame)
-        let x0 = f.map(\.minX).min()!, y0 = f.map(\.minY).min()!
-        let viewport = Rect(x: x0, y: y0, width: f.map(\.maxX).max()! - x0, height: f.map(\.maxY).max()! - y0)
-        let canvas = Canvas(viewport: viewport)
+        let canvas = Canvas(viewport: viewport(scene))
         let ctx = canvas.context()
         let snap = run.snapshot(at: t)
         for d in scene.displays { drawDesktop(d, canvas: canvas, ctx: ctx, menuIcon: d.id == scene.displays[0].id) }
@@ -76,6 +73,13 @@ enum DemoRenderer {
     }
 
     // MARK: - canvas
+
+    /// Every display of the scene (AX points).
+    static func viewport(_ scene: DemoScene) -> Rect {
+        let f = scene.displays.map(\.frame)
+        let x0 = f.map(\.minX).min()!, y0 = f.map(\.minY).min()!
+        return Rect(x: x0, y: y0, width: f.map(\.maxX).max()! - x0, height: f.map(\.maxY).max()! - y0)
+    }
 
     /// AX points of `viewport` → output pixels (y up), the strip below.
     struct Canvas {

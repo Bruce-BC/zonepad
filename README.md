@@ -12,7 +12,7 @@
 
 - macOS 전용, 키보드만으로 focus된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 경량 수동 tiling manager
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
-- 로컬 설치본 build `e806bad` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
+- 로컬 설치본 build `05e5e53` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
 - 무료 · 후원은 선택 (spec §26) — menu 「Sponsor… / 후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors (`Bruce-BC`) + Ko-fi (`sentim2`) · 주소 정본 = `support.json` 1곳 (README 위 badge · 앱 menu · 설정 창 · `FUNDING.yml` 이 따라감) (`docs/MANUAL.md` 21절)
 
@@ -104,7 +104,7 @@
 - `zonepad list monitors|presets|windows|favorites [--json]` — `monitors` 에 방향 (`landscape` · `portrait`) 과 `empty` 열
 - `zonepad pin on|off|status|clear` — 배치 구역 고정 켜기 · 끄기 · 상태 (켜짐 여부 · 값 출처 `config` 또는 `menu/cli` · 고정 개수) · 기록 전부 지우기
 - `zonepad reload` · `zonepad doctor` · `zonepad quit`
-- `zonepad language en|ko|status` — 인터페이스 언어 (예정 · Task 11b, spec §24.5): 기본 영어 · 한국어 선택 · 메뉴 · overlay 안내 · 알림 · 설정 창이 재시작 없이 바뀜 · CLI 응답 · doctor · log 는 영어 고정 · 설정 `[general] language` · 설정 창 General 탭 (설치본 `8db7d31` = 메뉴 · 알림 한국어) · Task 11b 설치 뒤 메뉴 · 알림이 영어 (기본) 로 바뀜 · 한국어 유지 = 설정 창 General → Language → 한국어 또는 `zonepad language ko`
+- `zonepad language en|ko|status` — 인터페이스 언어 (spec §24.5): 기본 영어 · 한국어 선택 · 메뉴 · overlay 안내 · 알림 · 설정 창이 재시작 없이 바뀜 · CLI 응답 · doctor · log 는 영어 고정 · 설정 `[general] language` · 설정 창 General 탭 · 한국어 = 설정 창 General → Language → 한국어 또는 `zonepad language ko`
 - `doctor` 첫 줄: `build: <commit>` (실행 중인 bundle 의 Info.plist `ZonepadBuildCommit` · 없으면 `build: unknown`, 예: `swift run`) — app 응답 · app 미실행 때 local 출력 모두 (§16.6b) · 대안: `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
 - `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off`
 - 오류 코드 · 보고서 (spec §21): CLI 실패 stderr `zonepad: ZE7xx …` (종료 코드 0/1/2/64 그대로) · `doctor` 의 `last_exit:` 줄 · `zonepad report [--since 24h|7d] [--out <dir>]` = log · doctor · 설정 (가림 처리) zip, 전송 없음 · 버그 보고 순서 `docs/BUG_REPORTING.md` · 양식 `.github/ISSUE_TEMPLATE/` · CI 실패 = `[CI] build-dmg failed on <branch>` issue (`docs/MANUAL.md` 22절)
