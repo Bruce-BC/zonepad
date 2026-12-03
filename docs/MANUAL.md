@@ -599,11 +599,14 @@ grid = ["123",
 - 고정: 배치가 끝난 frame 을 `~/Library/Application Support/Zonepad/locks.json` 에 기억 (앱 재시작 뒤 유지 · 창 제목 없음)
   - 모니터 위치 · 해상도를 바꾸면 기억한 자리도 그 모니터를 따라 이동 · 분리한 모니터의 기억은 삭제
   - 재시작 몇 초 뒤 이미 닫힌 창의 기억만 정리
-  - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 놓는 순간 확인 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
-  - 앱이 스스로 바꾼 frame 도 1 초 안에 되돌림 · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305`
+  - 마우스 버튼을 누르고 있는 동안은 되돌리지 않음 · 창 테두리 바로 바깥 (크기 조절 자리) 을 잡아 끌어도 같음
+  - 놓은 뒤 창의 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (예정 · Task 10c, §23.7 ZP-101 · 설치본 `a10b67b` = 놓는 순간 확인)
+  - 앱이 스스로 바꾼 frame 도 바뀜이 멈추면 (0.25 초 조용 · 최대 1.5 초) 한 번 되돌림 (예정 · Task 10c · 설치본 `a10b67b` = 1 초 안에 되돌림) · 같은 창이 10 초 안에 5번 넘게 되돌려지면 고정 해제 + log `ZE305` (예정: 한 묶음 = 1번)
   - macOS 기본 타일 (창을 화면 위 끝으로 끌어 절반 배치 등) 로 놓은 경우 (§23.7 ZP-101, 예정 · Task 10c · 설치본 `a10b67b` 은 타일 도중 여러 번 되돌리며 버벅임): macOS 가 창을 옮기는 frame 이 다 끝날 때까지 기다렸다가 한 번만 되돌림 — 바뀜이 0.25 초 멈추면 끝 (최대 1.5 초 · 버튼을 누르고 있는 동안은 기다림) · `ZE305` 횟수도 이 묶음 하나에 1
   - 마그넷 모드도 같음: 놓은 뒤 창이 자리를 잡으면 구역에 한 번 붙임 (예정 · Task 10c)
-  - 진단: `[debug] log_level = "debug"` 이면 `zonepad.log` 에 `trace=lock event=change|echo|burst-end|restore|ze305|reconfigure-hold|reconfigure-end` 줄 (pid · 앱 이름 · frame 숫자 · 창 제목 없음)
+  - 진단 (예정 · Task 10c): 설정 창 Advanced 「Log level」 = debug → 문제를 다시 재현 → menu 「버그 보고…」 → 보고서의 `zonepad.log` 에 `trace=lock event=change|echo|burst-end|restore|ze305|reconfigure-hold|reconfigure-end` 줄 (pid · 앱 이름 · frame 숫자 · 창 제목 없음)
+    - 끝나면 「Log level」 을 info 로 되돌림 (debug 는 log 가 많음)
+    - 부록 — 설정 파일로 켜기: `config.toml` 의 `[debug] log_level = "debug"`
   - 키보드로 다시 배치 · 맞바꿈 (12절 `swap`) = 새 자리를 기억
   - 풀기: menu 「이 창 고정 풀기」 · `zonepad unlock` · 모니터 번호 화면의 `[keys] unlock` (기본 없음 — 설정해야 동작) · 창 닫힘 · 앱 종료 · 모니터 분리 · 고정 아닌 모드로 바꿈
   - 허용: 최소화 · 전체 화면 · 다른 Space (돌아오면 기억한 자리 확인 · 다투기 횟수에 안 셈)
