@@ -36,6 +36,10 @@ public final class PlacementService {
     var waits: [FullScreenWait] = []
     /// §16.19 ZP-48 step 0: `[debug] placement_trace` sink.
     public var trace = PlacementTrace()
+    /// §21.2 ZP-71: the app log (ZE1xx / ZE3xx lines); nil = not logged (tests that do not look at it).
+    public var log: AppLog?
+    /// The app name a log line carries (never a window title).
+    public var appName: (Int32) -> String = PlacementTrace.runningAppName
     private var traceSerial = 0
     /// Traced placements from their start until their landing ends (or until they give up), by serial.
     private var tracedInFlight: [Int: WindowPort] = [:]
@@ -460,6 +464,25 @@ public final class PlacementService {
             traceEnd(id, window: l.window, event: event, frame: frame,
                      detail: "corrections=\(l.corrections)" + (reason.map { " reason=\($0)" } ?? ""))
         }
+        if event == "gave-up" { logGaveUp(l, frame: frame, reason: reason) }
+    }
+
+    /// §21.1: the verify loop gave up (§16.21) — ZE302 when the position was reached but not the size (the window
+    /// refused the size change), else ZE301. Pid and app name only, never a title.
+    private func logGaveUp(_ l: Landing, frame: Rect?, reason: String?) {
+        guard let log else { return }
+        let sizeRefused = frame.map { f in
+            abs(f.x - l.final.x) <= Self.verifyTolerance && abs(f.y - l.final.y) <= Self.verifyTolerance
+        } ?? false
+        log.error(sizeRefused ? .ze302 : .ze301,
+                  logFields(l.window.pid, placement: l.traceID)
+                      + [("target", AppLog.frame(l.final)), ("actual", AppLog.frame(frame)),
+                         ("retries", String(l.corrections)), ("reason", reason ?? "-")])
+    }
+
+    /// `placement=<serial|-> pid=<pid> app=<name>` — the fields every placement log line starts with.
+    func logFields(_ pid: Int32, placement: Int?) -> [(String, String)] {
+        [("placement", placement.map(String.init) ?? "-"), ("pid", String(pid)), ("app", appName(pid))]
     }
 
     private func acquireBypass(_ l: Landing) {
@@ -505,6 +528,10 @@ public final class PlacementService {
     /// monitor `0` → the session ends), as before.
     public func captureFocusedWindow() -> WindowPort? {
         let capture = accessibility.focusedWindowCapture()
+        if case .failed(let pid, let reason) = capture, let log {  // §21.1 ZE103 (§16.21 C4)
+            log.error(.ze103, [("pid", pid.map(String.init) ?? "-"), ("app", pid.map(appName) ?? "-"),
+                               ("reason", reason.rawValue)])
+        }
         guard configuration.placementTrace else { return capture.window }
         switch capture {
         case .captured(let w, let source):
@@ -545,6 +572,10 @@ public final class PlacementService {
 
     /// `NSWorkspace.activeSpaceDidChangeNotification` (main): logged for every traced placement still in flight.
     public func spaceDidChange() {
+        // §21.1 ZE304: a Space change with a placement still landing or waiting (it may land on the wrong Space)
+        if let log, !landings.isEmpty || !waits.isEmpty {
+            log.warn(.ze304, [("landings", String(landings.count)), ("waits", String(waits.count))])
+        }
         for (id, window) in tracedInFlight.sorted(by: { $0.key < $1.key }) {
             trace.record(pid: window.pid, placement: id, event: "space-change", frame: window.frame,
                          detail: "fullscreen=\(window.isFullScreen ? "yes" : "no")")

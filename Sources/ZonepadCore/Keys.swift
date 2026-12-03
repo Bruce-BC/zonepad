@@ -85,7 +85,11 @@ public struct Modifiers: OptionSet, Hashable, Codable, Sendable {
 public struct ConfigError: Error, Equatable {
     public var line: Int?
     public var message: String
-    public init(line: Int? = nil, message: String) { self.line = line; self.message = message }
+    /// §21.1: ZE401 TOML syntax · ZE402 a value (range, format; the default) · ZE403 a key conflict.
+    public var code: ErrorCode
+    public init(line: Int? = nil, message: String, code: ErrorCode = .ze402) {
+        self.line = line; self.message = message; self.code = code
+    }
 }
 
 public struct KeyChord: Hashable, Codable, Sendable {

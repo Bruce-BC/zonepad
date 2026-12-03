@@ -16,6 +16,8 @@ public final class ConfigurationStore {
     public private(set) var current: ZonepadConfiguration = .defaults
     public private(set) var lastError: ConfigError?
     public private(set) var warnings: [String] = []
+    /// §21.2: the app log — ZE401–403 when a load fails, an INFO line when one succeeds; nil = not logged.
+    public var log: AppLog?
     private var fingerprint: [Int]?
     private var watching = false
     private var sources: [DispatchSourceFileSystemObject] = []
@@ -49,8 +51,10 @@ public final class ConfigurationStore {
             self.warnings = warnings
             reported = warnings
             result = .success(config)
+            log?.info([("event", "config-reload"), ("result", "ok"), ("warnings", String(warnings.count))])
         } catch {
             lastError = error
+            log?.error(error.code, [("line", error.line.map(String.init) ?? "-"), ("message", error.message)])
             reported = []  // the failed file's own warnings are unknown; the previous load's are not this one's
             result = .failure(error)
         }

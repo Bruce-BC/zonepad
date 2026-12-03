@@ -24,12 +24,7 @@ public struct MCDumpOptions: Codable, Equatable, Sendable {
     public func resolvingOut(cwd: String, home: String) -> MCDumpOptions {
         guard let p = out else { return self }
         var r = self
-        let full: String
-        if p == "~" { full = home }
-        else if p.hasPrefix("~/") { full = (home as NSString).appendingPathComponent(String(p.dropFirst(2))) }
-        else if p.hasPrefix("/") { full = p }
-        else { full = (cwd as NSString).appendingPathComponent(p) }
-        r.out = (full as NSString).standardizingPath
+        r.out = resolvePath(p, cwd: cwd, home: home)
         return r
     }
 }
@@ -58,6 +53,36 @@ public enum ZonepadRequest: Codable, Equatable, Sendable {
     case monitorOrderReset
     /// §26.1 ZP-67: `zonepad support` — open the donation page in the default browser.
     case support
+    /// §21.4 ZP-73: `zonepad report [--out <dir>] [--since <24h|7d>]` — the bug-report zip; `since` in seconds,
+    /// `out` an absolute folder (the CLI resolves it) or nil = `~/Library/Logs/Zonepad/reports/`.
+    case report(since: TimeInterval, out: String?)
+}
+
+/// §21.4: `zonepad report` defaults and parsing.
+public enum ReportRequest {
+    /// `--since` default: the last 24 hours.
+    public static let defaultSince: TimeInterval = 24 * 3_600
+
+    /// `24h`, `7d`, `90m` → seconds; nil = not a positive whole number of minutes, hours or days.
+    public static func parseSince(_ text: String) -> TimeInterval? {
+        guard let unit = text.last, let n = Int(text.dropLast()), n > 0 else { return nil }
+        switch unit {
+        case "m": return TimeInterval(n) * 60
+        case "h": return TimeInterval(n) * 3_600
+        case "d": return TimeInterval(n) * 86_400
+        default: return nil
+        }
+    }
+}
+
+/// `~`, `~/x`, absolute and relative paths → an absolute, standardized path (the app runs in its own directory).
+public func resolvePath(_ p: String, cwd: String, home: String) -> String {
+    let full: String
+    if p == "~" { full = home }
+    else if p.hasPrefix("~/") { full = (home as NSString).appendingPathComponent(String(p.dropFirst(2))) }
+    else if p.hasPrefix("/") { full = p }
+    else { full = (cwd as NSString).appendingPathComponent(p) }
+    return (full as NSString).standardizingPath
 }
 
 public struct ZonepadResponse: Codable, Equatable, Sendable {
@@ -66,8 +91,23 @@ public struct ZonepadResponse: Codable, Equatable, Sendable {
     public var json: String?
     /// The CLI's exit status when it is not 0 / 1 (3 = license required, §18.8); nil = from `ok`.
     public var exitCode: Int32?
-    public init(ok: Bool, message: String, json: String? = nil, exitCode: Int32? = nil) {
-        self.ok = ok; self.message = message; self.json = json; self.exitCode = exitCode
+    /// §21.1 ZP-70: the `ZE` code of a failure (`--json` shows it; the CLI writes `zonepad: <code> <message>` to
+    /// stderr); nil = no code — success, or an ordinary refusal. A String, so a newer app's codes still decode.
+    public var code: String?
+    public init(ok: Bool, message: String, json: String? = nil, exitCode: Int32? = nil, code: ErrorCode? = nil) {
+        self.ok = ok; self.message = message; self.json = json; self.exitCode = exitCode; self.code = code?.rawValue
+    }
+
+    /// The CLI's stderr line for a response with a code (`zonepad: ZE101 Accessibility permission …`); nil = none.
+    public var stderrLine: String? { code.map { "zonepad: \($0) \(message)" } }
+
+    /// `--json` output: the list JSON when there is one, else (a failure with a code) the whole response as JSON,
+    /// else the message.
+    public var jsonOutput: String {
+        if let json { return json }
+        guard code != nil, let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8)
+        else { return message }
+        return text
     }
 
     /// What the CLI process exits with.
@@ -75,6 +115,32 @@ public struct ZonepadResponse: Codable, Equatable, Sendable {
 
     /// Exit status of a tiling request refused because the trial is over and no key is active.
     public static let licenseRequiredExitCode: Int32 = 3
+}
+
+/// §21.1: how the CLI reports a failure of its own (no reply from the app): the stderr line and the exit code.
+/// Exit codes stay as before (호출자 보존): 1 request failed · 2 app not running (ZE701) · 64 usage (ZE702).
+public struct CLIFailure: Equatable {
+    public var code: ErrorCode
+    public var message: String
+    public var exitCode: Int32
+    public init(code: ErrorCode, message: String, exitCode: Int32) {
+        self.code = code; self.message = message; self.exitCode = exitCode
+    }
+
+    /// `zonepad: ZE701 app is not running (socket …)`.
+    public var stderrLine: String { "zonepad: \(code.rawValue) \(message)" }
+
+    public static func usage(_ message: String) -> CLIFailure { CLIFailure(code: .ze702, message: message, exitCode: 64) }
+
+    public static func socket(_ error: SocketError) -> CLIFailure {
+        switch error {
+        case .notRunning(let path): return CLIFailure(code: .ze701, message: "app is not running (socket \(path))", exitCode: 2)
+        case .io(let m) where m.hasPrefix("no response"):
+            return CLIFailure(code: .ze705, message: m, exitCode: 1)
+        case .io(let m): return CLIFailure(code: .ze703, message: m, exitCode: 1)
+        case .badResponse: return CLIFailure(code: .ze704, message: "bad response from app", exitCode: 1)
+        }
+    }
 }
 
 public enum CLICommand: Equatable {
@@ -106,6 +172,7 @@ public enum CLIParser {
       doctor                                        check config, shortcuts, permission, license
       license <activate <key>|status|deactivate>    license commands (the free build answers: not required)
       support                                       open the donation page (optional; zonepad is free)
+      report [--out <dir>] [--since <24h|7d>]       bug-report zip (logs, doctor, config; nothing is sent)
       quit                                          quit the running zonepad app
       app                                           run the menu bar app
       --help, --version
@@ -201,6 +268,24 @@ public enum CLIParser {
             }
             guard Set(numbers).count == numbers.count else { return fail("monitors order: each monitor once") }
             return req(.monitorOrder(numbers))
+        case "report":  // §21.4
+            var since = ReportRequest.defaultSince
+            var out: String?
+            var tail = a[...]
+            while let flag = tail.popFirst() {
+                switch flag {
+                case "--out":
+                    guard let path = tail.popFirst(), !path.hasPrefix("--") else { return fail("--out needs a folder") }
+                    out = path
+                case "--since":
+                    guard let v = tail.popFirst(), let s = ReportRequest.parseSince(v) else {
+                        return fail("--since needs a period like 24h or 7d")
+                    }
+                    since = s
+                default: return fail("unexpected argument: \(flag)")
+                }
+            }
+            return req(.report(since: since, out: out))
         case "debug":
             if a.first == "window" {
                 guard a.count == 1 else { return fail("unexpected arguments: \(a.dropFirst().joined(separator: " "))") }

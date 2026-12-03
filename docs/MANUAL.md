@@ -328,6 +328,7 @@ grid = ["123",
 | 설정이 안 먹힘 | menu bar 의 오류 줄 번호 · `zonepad doctor` |
 | 구역 키가 경고음 | 고정 구역 (12절) — `zonepad pin status` · 필요하면 `zonepad pin clear` |
 | 전체 화면에서 옮긴 창이 구역에 안 맞음 | `[debug] placement_trace = true` 로 재현 1회 → `placement.log` 전달 |
+| 예기치 못한 종료 · 오동작 (다음 버전, 22절) | 보고서 zip (`zonepad report` · menu 「버그 보고…」) → `docs/BUG_REPORTING.md` 순서로 issue |
 | 매핑한 창이 사라짐 (다른 모니터에 전체 화면 앱) | 창은 그 모니터의 데스크톱 Space 에 있음 → 그 전체 화면 앱을 끝내거나 `ctrl+←` 로 데스크톱으로 가면 보임 · 다음 버전에서 고침 (20절) |
 
 ## 19. 알려진 한계
@@ -460,3 +461,23 @@ grid = ["123",
 - 후원 서비스: GitHub Sponsors (menu 「후원…」 · `zonepad support`) + Ko-fi (README · 사이트) — spec §26.4
 - 현재 후원 주소 미정 (계정 개설 대기) — 그동안 menu 「후원…」 숨김 · `zonepad support` 응답 `support link not set` (종료 코드 1)
 - 앱 안 팝업 · 실행 횟수 기반 안내 없음
+
+## 22. 문제가 생겼을 때 — 오류 코드 · 보고서 (예정, 설치본에 없음 — 구현 Task 9 · 설치 전)
+
+- 오류 코드 `ZE` + 3자리 (spec §21.1) — 첫 자리 = 영역: 1 권한 · 2 입력 · 3 배치 · 4 설정 · 5 overlay · 모니터 · 6 라이선스 · 7 CLI · 9 비정상 종료 · 내부
+  - CLI 실패는 stderr 첫 줄 `zonepad: ZE701 app is not running (socket …)` · 종료 코드는 그대로 (0 성공 · 1 실패 · 2 앱 실행 중 아님 · 64 사용법)
+  - `--json` 실패 응답에 `"code"` 필드 · `zonepad doctor` 의 설정 오류 줄에도 코드 (`config error (line 4) ZE402: …`)
+- 앱 log `~/Library/Logs/Zonepad/zonepad.log` (Console.app 에서도 `app.zonepad`) — 한 줄 예: `2026-12-02T23:10:04.512+09:00 ERROR ZE301 placement=- pid=… app="Brave Browser" target=… actual=… retries=3 build=…`
+  - 창 제목 · 입력한 키 · 라이선스 키 · 이메일은 기록 안 함 · 홈 폴더는 `~`
+  - 1 MB 넘으면 `zonepad.log.1` … `.3` 으로 돌림 (`placement.log` 도 같음)
+  - 자세한 기록: `[debug] log_level = "debug"`
+- 비정상 종료 감지: 다음 실행 때 알림 1회 「지난번 zonepad 가 비정상 종료됐습니다 (ZE901)」 → 「보고서 만들기」 · 닫으면 다시 묻지 않음 (다음 비정상 종료 때 다시)
+  - `zonepad doctor` 줄 `last_exit: clean` 또는 `last_exit: abnormal 2026-12-02T23:01 (ZE901, crash report: found|none)` — 앱이 꺼진 상태 (`kill -9` 등) 의 crash report 는 macOS 가 crash 때만 남김 (`none` 이 정상)
+  - 앱이 2초 넘게 멈추면 log 에 ZE902 (멈춘 시간 포함)
+- 보고서 `zonepad report [--since 24h|7d] [--out <폴더>]` · menu 「버그 보고…」 · 비정상 종료 알림 버튼 — 셋 다 같은 zip
+  - 결과 `~/Library/Logs/Zonepad/reports/zonepad-report-<build>-<시각>.zip` · Finder 에서 선택된 상태 · 안의 파일 목록 출력
+  - 내용: `summary.md` (build · macOS · 모니터 크기와 배율 · 기간 안 오류 코드 상위 10개 · issue 초안) · `doctor.txt` · `zonepad.log` · `placement.log` (있으면) · `config.toml` (`[license]` 값 가림) · `crash/*.ips` (최근 3개)
+  - 네트워크 전송 · 자동 업로드 없음 · 앱이 꺼져 있어도 `zonepad report` 동작
+  - 못 넣은 파일은 `summary.md` 「not included」 에 이유와 함께 · zip 자체를 못 쓰면 이유 출력 · 종료 코드 1
+- issue 올리기: `docs/BUG_REPORTING.md` (검색 → 보고서 → 내용 확인 → 「버그 보고」 양식 · 제목 `[ZE301] …` / `[no-code] …`)
+  - issue 를 받을 공개 저장소는 미정 (spec §21.6) — 그동안 menu 「버그 보고…」 는 zip 과 이 가이드만 엶 · `[report] issues_repo = "owner/name"` 를 넣으면 양식 화면을 build · macOS · 오류 코드가 채워진 채 엶

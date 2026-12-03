@@ -77,6 +77,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     /// §26.1 ZP-67 「후원…」: the donation page; nil = item hidden. Opened with `onOpenURL` (the default browser).
     public var donationURL: URL?
     public var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// §21.4 ZP-73 「버그 보고…」: builds the report zip and shows it (+ the bug form or the guideline); nil = hidden.
+    public var onBugReport: (() -> Void)?
 
     public static let splitEditorMenuTitle = "분할 편집…"
     public static let monitorOrderMenuTitle = "모니터 순서…"
@@ -86,6 +88,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public static let manageDevicesMenuTitle = "기기 관리…"
     /// §26.1 ZP-67 / ZP-68: the only in-app donation mention — no popup, no launch-count reminder.
     public static let supportMenuTitle = "후원…"
+    /// §21.4 / §21.5: same as `zonepad report` (+ the bug form when `[report] issues_repo` is set).
+    public static let bugReportMenuTitle = "버그 보고…"
 
     /// Menu item for placed-zone pins (§16.6); checked = `PinStore.isEnabled`.
     public static let pinMenuTitle = "배치 구역 고정"
@@ -128,14 +132,15 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         for i in Self.items(status: status, license: license, pinsOn: pinsEnabled(), loginOn: LoginItem.isEnabled,
                             editSplit: onEditSplit != nil, monitorOrder: onMonitorOrder != nil,
-                            donationURL: donationURL, target: self) {
+                            donationURL: donationURL, bugReport: onBugReport != nil, target: self) {
             menu.addItem(i)
         }
     }
 
     /// The menu's items, built without a status item (tests read the titles). `target` nil = items act on nothing.
     static func items(status: AppStatus?, license: LicenseMenu?, pinsOn: Bool, loginOn: Bool, editSplit: Bool,
-                      monitorOrder: Bool, donationURL: URL?, target: MenuBarController?) -> [NSMenuItem] {
+                      monitorOrder: Bool, donationURL: URL?, bugReport: Bool = false,
+                      target: MenuBarController?) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         func action(_ title: String, _ selector: Selector) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: selector, keyEquivalent: "")
@@ -174,6 +179,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             items.append(manage)
         }
         items.append(.separator())
+        if bugReport { items.append(action(Self.bugReportMenuTitle, #selector(MenuBarController.bugReportItem))) }
         if donationURL != nil { items.append(action(Self.supportMenuTitle, #selector(MenuBarController.openSupport))) }
         items.append(action("Quit zonepad", #selector(MenuBarController.quit)))
         return items
@@ -188,6 +194,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func enterLicenseKey() { license?.onEnterKey() }
     @objc private func deactivateLicense() { license?.onDeactivate() }
     @objc private func manageDevices() { license?.onManageDevices?() }
+    @objc private func bugReportItem() { onBugReport?() }
     @objc private func openSupport() { if let url = donationURL { onOpenURL(url) } }
 
     @objc private func toggleLogin() {
@@ -204,6 +211,33 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+// MARK: - diagnostics (§21.3 · §21.4)
+
+public enum DiagnosticDialogs {
+    /// §21.3 ZP-72: shown once after a launch that found the previous run ended abnormally; true = 「보고서 만들기」.
+    /// Ignoring it is final: the next abnormal exit asks again.
+    public static func abnormalExit(_ previous: PreviousRun) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "지난번 zonepad 가 비정상 종료됐습니다 (\(ErrorCode.ze901.rawValue))"
+        alert.informativeText = previous.doctorLine + "\n보고서 (zip) 는 이 Mac 에만 만들어지고 자동으로 보내지지 않음"
+        alert.addButton(withTitle: "보고서 만들기")
+        alert.addButton(withTitle: "닫기").keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// A report that could not be made (disk, permission).
+    public static func reportFailed(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "보고서를 만들지 못했습니다"
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "확인")
+        NSApp.activate()
+        alert.runModal()
     }
 }
 

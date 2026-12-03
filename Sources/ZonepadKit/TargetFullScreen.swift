@@ -192,6 +192,10 @@ extension PlacementService {
     /// (`exited` · `timeout` · `ambiguous` · `none` · `refused`), and the error code when it is one; never a title.
     private func traceTarget(_ id: Int?, window: WindowPort, monitor: Int, display: DisplayInfo, pid: Int32,
                              result: String, error: Bool = false) {
+        if error {  // §21.1 ZE307 in the app log whether or not the trace is on
+            log?.error(.ze307, logFields(window.pid, placement: id)
+                + [("monitor", String(monitor)), ("result", result), ("fullscreen_app", appName(pid))])
+        }
         guard let id else { return }
         trace.record(pid: window.pid, placement: id, event: "target-fullscreen", frame: display.frame,
                      detail: "monitor=\(monitor) display=\(display.id) app-pid=\(pid) result=\(result)"
@@ -274,6 +278,9 @@ extension PlacementService {
         } else if w.polls >= Self.fullScreenMaxPolls || (ownDone && targetDone) {
             // the limit, or the window went away while waiting
             feedback.beep()  // still full screen (or never settled): leave it where it is
+            if w.ownExit && !ownDone {  // §21.1 ZE303 (§16.15): the window's own full-screen exit never settled
+                log?.error(.ze303, logFields(w.window.pid, placement: w.traceID) + [("polls", String(w.polls))])
+            }
             if let t = w.target, !targetDone {
                 traceTarget(w.traceID, window: w.window, monitor: t.monitor, display: t.display, pid: t.pid,
                             result: "timeout", error: true)

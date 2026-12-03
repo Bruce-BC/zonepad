@@ -416,4 +416,48 @@ final class CommandHandlerTests: XCTestCase {
         XCTAssertFalse(r.handler().handle(.doctor).message.contains("license:"), "no service wired → no line")
         #endif
     }
+
+    // §21.3 ZP-72: doctor's `last_exit:` line, from the run marker
+    func testDoctorShowsLastExit() {
+        let r = Rig()
+        let h = r.handler()
+        XCTAssertFalse(h.handle(.doctor).message.contains("last_exit:"), "not wired: no line")
+        h.lastExit = { .clean }
+        XCTAssertTrue(h.handle(.doctor).message.split(separator: "\n").contains("last_exit: clean"))
+        let started = Date(timeIntervalSince1970: 1_800_000_000)
+        h.lastExit = { .abnormal(startedAt: started, build: "aaa", crashReports: [URL(fileURLWithPath: "/x/zonepad.ips")]) }
+        let line = h.handle(.doctor).message.split(separator: "\n").first { $0.hasPrefix("last_exit:") }.map(String.init)
+        XCTAssertEqual(line, "last_exit: abnormal \(PreviousRun.minuteFormatter.string(from: started)) (ZE901, crash report: found)")
+        XCTAssertTrue(h.handle(.doctor).message.hasPrefix("build: "), "build stays the first line")
+    }
+
+    // §21.4 ZP-73: `zonepad report` goes to the wired builder; §21.1 codes on failures
+    func testReportRequestAndResponseCodes() {
+        let r = Rig()
+        let h = r.handler()
+        XCTAssertFalse(h.handle(.report(since: 60, out: nil)).ok, "not wired")
+        var seen: (TimeInterval, URL?)?
+        h.makeReport = { since, out in seen = (since, out); return ZonepadResponse(ok: true, message: "report: /x.zip") }
+        XCTAssertEqual(h.handle(.report(since: 7_200, out: "/tmp/out")).message, "report: /x.zip")
+        XCTAssertEqual(seen?.0, 7_200)
+        XCTAssertEqual(seen?.1?.path, "/tmp/out")
+        r.ax.trusted = false
+        XCTAssertTrue(h.handle(.report(since: 60, out: nil)).ok, "a report needs no Accessibility permission")
+        XCTAssertEqual(h.handle(.place(address: "2.3.12", app: nil)).code, "ZE101")
+        r.ax.trusted = true
+        r.ax.focused = nil
+        XCTAssertEqual(h.handle(.place(address: "2.3.12", app: nil)).code, "ZE103")
+        XCTAssertNil(h.handle(.list(.presets)).code, "success has no code")
+    }
+
+    // §21.4 「버그 보고…」 in the menu only when wired
+    func testBugReportMenuItem() {
+        func titles(_ bug: Bool) -> [String] {
+            MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
+                                    monitorOrder: false, donationURL: nil, bugReport: bug, target: nil).map(\.title)
+        }
+        XCTAssertEqual(MenuBarController.bugReportMenuTitle, "버그 보고…")
+        XCTAssertFalse(titles(false).contains("버그 보고…"))
+        XCTAssertEqual(titles(true).suffix(2), ["버그 보고…", "Quit zonepad"])
+    }
 }

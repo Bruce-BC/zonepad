@@ -1,0 +1,9 @@
+# spec §21.5: no blank issues; the manual's troubleshooting section first.
+blank_issues_enabled: false
+contact_links:
+  - name: 매뉴얼 「문제가 생겼을 때」 · Manual troubleshooting
+    url: https://github.com/Bruce-BC/zonepad/blob/main/docs/MANUAL.md#18-문제-해결
+    about: 자주 생기는 문제와 오류 코드 · common problems and error codes
+  - name: 버그 보고 가이드 · Bug reporting guide
+    url: https://github.com/Bruce-BC/zonepad/blob/main/docs/BUG_REPORTING.md
+    about: 보고서 zip 만들기 · 제목 형식 · 쓰지 말아야 할 것 · how to make and check the report zip

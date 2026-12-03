@@ -84,22 +84,41 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var tickTimer: Timer?
     private var permissionPosts = ChangeFilter<PermissionState>()
+    /// tap thread: ZE202 logged for the current run of failed tap creations (once until a start succeeds).
+    private var tapCreateFailureLogged = false
+    /// §21.2 ZP-71 app log (thread-safe), §21.3 ZP-72 run marker (main) and hang watchdog (tap thread).
+    private let appLog = AppLog(build: BuildInfo.current, unified: true)
+    private let runMarker = RunMarker()
+    private var watchdog: HangWatchdog?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // a second instance quits before it prompts, takes the keyboard, adds a status item or starts timers
         guard startSocket() else { return }
+        // §21.3: the marker of the previous run → how it ended; this run's marker is written now
+        let previous = runMarker.begin(build: BuildInfo.current ?? "unknown", now: Date())
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        appLog.info([("event", "start"), ("version", ZonepadKitVersion.value),
+                     ("macos", "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"), ("pid", String(getpid()))])
+        if case .abnormal(let started, let build, let reports) = previous {
+            appLog.error(.ze901, [("started", AppLog.isoFormatter.string(from: started)), ("previous_build", build),
+                                  ("crash_reports", String(reports.count))]
+                             + reports.map { ("crash_report", $0.path) })
+        }
         // normal first-launch UX: macOS shows its own Accessibility prompt once if not yet trusted
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
 
         store = ConfigurationStore(url: ConfigurationLoader.defaultURL) { [weak self] result, _ in
             self?.configurationChanged(result)
         }
+        store.log = appLog  // §21.2: ZE4xx and reload lines
         store.reload()
         let config = store.current
+        appLog.level = config.logLevel
         let licenseService = LicenseService.app()  // started; nil in the free build
         license = licenseService
         service = PlacementService(accessibility: accessibility, displays: SystemDisplays(), feedback: SystemFeedback(),
                                    mover: ImmediateMover(), configuration: config)
+        service.log = appLog  // §21.1: ZE103 · ZE301–304 · ZE307
         applyAnimation(config)
         overlay = OverlayController(configuration: config)
         overlay.prepare()  // §16.2: panels exist before the first prefix
@@ -129,6 +148,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             return swallow
         }
         tap.onDisabled = { [weak self] in self?.session.reset(); self?.rescheduleTick() }  // tap thread
+        tap.log = appLog  // ZE201
         // effect side (main) → tap thread, e.g. ending a session whose monitor `0` has no captured window
         session.performOnInputThread = { [weak self] block in
             guard let self, let tap = self.tap else { return }
@@ -150,6 +170,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.onEditSplit = { [weak self] in self?.session.openSplitEditor(nil) }  // §16.17
         menu.onMonitorOrder = { [weak self] in self?.session.openMonitorOrder() }  // §16.18
         menu.donationURL = ZonepadSupportConfig.donationURL  // §26.1 ZP-67: nil = 「후원…」 hidden
+        menu.onBugReport = { [weak self] in self?.bugReport(code: nil) }  // §21.4 「버그 보고…」
         commands = makeCommandHandler()
         startLicenseChecks()
         store.startWatching()
@@ -165,6 +186,16 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.overlay.prepare()
             self?.plate.screensChanged()
             self?.session.refreshDisplayCount()
+            self?.appLog.info([("event", "monitors-changed"), ("count", String(NSScreen.screens.count))])
+        }
+        // §21.3: main-thread hangs, watched from the tap thread
+        let dog = HangWatchdog(log: appLog)
+        dog.start(on: tap)
+        watchdog = dog
+        if case .abnormal = previous {  // §21.3: one notice; its button = the same report as the menu and the CLI
+            DispatchQueue.main.async { [weak self] in
+                if DiagnosticDialogs.abnormalExit(previous) { self?.bugReport(code: .ze901) }
+            }
         }
         tap.perform { [weak self] in
             guard let self else { return }
@@ -232,6 +263,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // §21.3: a normal quit (menu, `zonepad quit`, logout) removes the marker; only a second instance never wrote one
+        if runMarker.previous != nil {
+            appLog.info([("event", "quit")])
+            runMarker.endCleanly()
+        }
+        watchdog?.stop()
         service?.mover.settleAll()  // a placement in flight still lands (`zonepad quit` / menu Quit mid-animation)
         service?.endLandings()  // §16.21: no correction after quit; enhanced UI turned back on where zonepad turned it off
         plate.hidePlate(fade: 0)
@@ -246,7 +283,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func checkPermissions() {
         let trusted = AXIsProcessTrusted()
         if trusted {
-            if !tap.isRunning { tap.stop(); tap.start() }
+            if !tap.isRunning {
+                tap.stop()
+                if tap.start() { tapCreateFailureLogged = false }
+                else if !tapCreateFailureLogged { tapCreateFailureLogged = true; appLog.error(.ze202) }  // §21.1
+            }
         } else if tap.isRunning || !session.isIdle {
             tap.stop()  // release the keyboard at once when trust is lost, without waiting for main
             session.reset()
@@ -255,6 +296,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let secure = IsSecureEventInputEnabled()
         // idle: no main-thread wakeup unless something the menu shows has changed
         guard permissionPosts.changed(PermissionState(trusted: trusted, secureInput: secure)) else { return }
+        if secure { appLog.warn(.ze203, [("secure_input", "on")]) }  // §21.1: logged when it turns on (or at launch)
+        if !trusted { appLog.error(.ze101) }
         DispatchQueue.main.async { [weak self] in self?.refreshMenu(trusted: trusted, secureInput: secure) }
     }
 
@@ -276,6 +319,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func configurationChanged(_ result: Result<ZonepadConfiguration, ConfigError>) {
         // the session applies it when idle and hands it back through `configurationApplied` (mover, overlay)
+        if case .success(let c) = result { appLog.level = c.logLevel }  // §21.2 `[debug] log_level`
         if case .success(let c) = result, let session, let tap { tap.perform { session.updateConfiguration(c) } }
         refreshMenu(trusted: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled())
     }
@@ -343,7 +387,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func makeCommandHandler() -> CommandHandler {
-        CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
+        let handler = CommandHandler(service: service, reload: { [weak self] in self?.reloadResponse() ?? Self.gone },
                        doctor: { [weak self] in self?.doctorResponse() ?? Self.gone },
                        quit: { DispatchQueue.main.async { NSApp.terminate(nil) } }, buildCommit: BuildInfo.current,
                        missionControlDump: { [weak self] options, reply in
@@ -357,6 +401,49 @@ final class AppController: NSObject, NSApplicationDelegate {
                        openSplitEditor: { [weak self] key in self?.session.openSplitEditor(key) },  // §16.17
                        layoutsURL: store.layoutsURL,  // §16.18
                        openURL: { NSWorkspace.shared.open($0) })  // §26.1 ZP-67 `zonepad support`
+        handler.lastExit = { [weak self] in self?.runMarker.previous }  // §21.3 doctor `last_exit:`
+        handler.makeReport = { [weak self] since, out in  // §21.4 `zonepad report`
+            guard let self else { return Self.gone }
+            switch self.buildReport(since: since, out: out) {
+            case .success(let r):
+                NSWorkspace.shared.activateFileViewerSelecting([r.zip])
+                return ZonepadResponse(ok: true, message: r.text)
+            case .failure(let e):
+                return ZonepadResponse(ok: false, message: "report failed: \(e.message)")
+            }
+        }
+        return handler
+    }
+
+    // MARK: - report (§21.4 · §21.5)
+
+    /// Main thread. The zip with this app's doctor output and monitors in zonepad's order.
+    private func buildReport(since: TimeInterval, out: URL?) -> Result<ReportResult, ReportError> {
+        let builder = ReportBuilder(log: appLog.url, placementLog: PlacementTrace.defaultURL, configURL: store.url,
+                                    marker: runMarker,
+                                    doctor: { [weak self] in self?.commands?.handle(.doctor).message ?? "doctor unavailable" },
+                                    environment: .current(build: BuildInfo.current, displays: service.orderedDisplays()))
+        do { return .success(try builder.build(since: since, out: out)) }
+        catch let e as ReportError { return .failure(e) }
+        catch { return .failure(ReportError("\(error)")) }
+    }
+
+    /// Main thread: 「버그 보고…」 and the ZE901 notice — the zip shown in Finder, then the bug form with build, macOS
+    /// and the code filled in when `[report] issues_repo` is set, else the guideline (issue link 예정 until §21.6).
+    private func bugReport(code: ErrorCode?) {
+        switch buildReport(since: ReportRequest.defaultSince, out: nil) {
+        case .failure(let e):
+            DiagnosticDialogs.reportFailed(e.message)
+        case .success(let r):
+            NSWorkspace.shared.activateFileViewerSelecting([r.zip])
+            let v = ProcessInfo.processInfo.operatingSystemVersion
+            if let url = IssueURL.make(repo: store.current.reportIssuesRepo, build: BuildInfo.current ?? "unknown",
+                                       macOS: "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", code: code) {
+                NSWorkspace.shared.open(url)
+            } else if let guide = Bundle.main.url(forResource: "BUG_REPORTING", withExtension: "md") {
+                NSWorkspace.shared.open(guide)
+            }
+        }
     }
 
     private static let gone = ZonepadResponse(ok: false, message: "zonepad is shutting down")
@@ -369,7 +456,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             let extra = store.warnings.map { "\nwarning: \($0)" }.joined()
             return ZonepadResponse(ok: true, message: "reloaded \(store.url.path)" + extra)
         case .failure(let e):
-            return ZonepadResponse(ok: false, message: "\(AppStatus.configErrorText(e)): \(e.message) — previous configuration kept")
+            return ZonepadResponse(ok: false, message: "\(AppStatus.configErrorText(e)): \(e.message) — previous configuration kept",
+                                   code: e.code)
         }
     }
 
@@ -381,7 +469,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         lines.append(CommandHandler.prefixLatencyLine(session.lastPrefixLatencyMs, delayedMs: session.lastPrefixDelayMs))
         lines.append(CommandHandler.wildcardLine(store.current))
         if let e = store.lastError {
-            lines.append("config: \(AppStatus.configErrorText(e)): \(e.message) (\(store.url.path)) — previous configuration in use")
+            lines.append("config: \(AppStatus.configErrorText(e)) \(e.code.rawValue): \(e.message) (\(store.url.path)) — previous configuration in use")
         } else {
             lines.append("config: ok (\(store.url.path))")
         }

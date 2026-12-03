@@ -1,0 +1,23 @@
+# spec §21.5: feature requests have their own form.
+name: 기능 요청 · Feature request
+description: 마우스 없이 하고 싶은 일 · something you want to do without the mouse
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 하고 싶은 일 · What you want to do
+      description: 지금은 어떻게 하는지 (마우스가 필요한 곳) · how you do it today, and where the mouse comes in
+    validations:
+      required: true
+  - type: textarea
+    id: keys
+    attributes:
+      label: 생각한 키 흐름 · Keys you have in mind
+      placeholder: "alt+tab → 2 → …"
+  - type: input
+    id: build
+    attributes:
+      label: build
+      description: "첫 줄 of `zonepad doctor` (선택 · optional)"

@@ -1,0 +1,88 @@
+# spec §21.5 ZP-74: the bug form. Field ids `build`, `macos`, `code` are filled from the app's 「버그 보고…」 link
+# (IssueURL.make) — keep them in step with Sources/ZonepadKit/ReportBuilder.swift.
+name: 버그 보고 · Bug report
+description: zonepad 가 예상과 다르게 동작하거나 비정상 종료됨 · zonepad misbehaved or quit unexpectedly
+title: "[no-code] "
+labels: ["bug", "needs-repro"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        먼저 `zonepad report` (또는 메뉴 「버그 보고…」) 로 보고서 zip 을 만들고, 내용을 확인한 뒤 아래에 끌어다 놓아 주세요.
+        제목: `[ZE301] 짧은 설명 — 앱` · 오류 코드가 없으면 `[no-code] …` · 가이드: docs/BUG_REPORTING.md
+        Make a report zip first (`zonepad report` or the menu), check it, then drag it into "Report zip" below.
+  - type: textarea
+    id: steps
+    attributes:
+      label: 무엇을 했는지 · What you did (keys in order)
+      placeholder: "alt+tab → 2 → q → 1"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 결과 · Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 결과 · Actual
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: 얼마나 자주 · How often
+      options:
+        - 매번 · every time
+        - 가끔 · sometimes
+        - 한 번 · once
+    validations:
+      required: true
+  - type: input
+    id: code
+    attributes:
+      label: 오류 코드 · Error code
+      description: "ZE… (zonepad doctor, the notice, or summary.md); none if there is none"
+      placeholder: ZE301
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: build
+      description: "첫 줄 of `zonepad doctor` (build: …)"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS
+      placeholder: "15.2"
+    validations:
+      required: true
+  - type: input
+    id: monitors
+    attributes:
+      label: 모니터 구성 · Monitors
+      description: summary.md 의 monitors 줄 · the monitors lines of summary.md
+  - type: input
+    id: apps
+    attributes:
+      label: 관련 앱 · Related apps
+      placeholder: Brave, ego lite
+  - type: textarea
+    id: report
+    attributes:
+      label: 보고서 zip · Report zip
+      description: zip 을 끌어다 놓기 (선택 · 화면 녹화도 가능) · drag the zip here (and a screen recording if you have one)
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: 확인 · Check
+      options:
+        - label: zip 안 파일을 열어 보이기 싫은 내용이 없음을 확인했음 · I opened the files in the zip and checked them
+          required: true
+        - label: 라이선스 키 · 주문 번호 · 이메일을 쓰지 않았음 · No license keys, order numbers or emails above
+          required: true

@@ -70,6 +70,8 @@ public final class EventTapController {
     public var onDisabled: (() -> Void)?
     /// Read on the tap thread when the system disables the tap.
     public var isTrusted: () -> Bool = { AXIsProcessTrusted() }
+    /// §21.2: the app log (ZE201 when the system disabled the tap by a timeout and it was re-enabled).
+    public var log: AppLog?
     private let lock = NSLock()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -147,6 +149,7 @@ public final class EventTapController {
             if isTrusted() {
                 lock.lock(); let port = tap; lock.unlock()
                 if let port { CGEvent.tapEnable(tap: port, enable: true) }
+                if type == .tapDisabledByTimeout { log?.warn(.ze201, [("reenabled", port == nil ? "no" : "yes")]) }
             } else {
                 stop()  // permission revoked: release the keyboard instead of re-enabling a tap that cannot work
             }

@@ -70,6 +70,7 @@
 - `zonepad reload` · `zonepad doctor` · `zonepad quit`
 - `doctor` 첫 줄: `build: <commit>` (실행 중인 bundle 의 Info.plist `ZonepadBuildCommit` · 없으면 `build: unknown`, 예: `swift run`) — app 응답 · app 미실행 때 local 출력 모두 (§16.6b) · 대안: `PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist`
 - `doctor` 의 v1.1 줄: `prefix → overlay: N ms` (`overlay_delay_ms` 로 늦춘 시간은 따로 표기) · `wildcard: on|off`
+- 오류 코드 · 보고서 (spec §21, Task 9 · 설치 전): CLI 실패 stderr `zonepad: ZE7xx …` (종료 코드 0/1/2/64 그대로) · `doctor` 의 `last_exit:` 줄 · `zonepad report [--since 24h|7d] [--out <dir>]` = log · doctor · 설정 (가림 처리) zip, 전송 없음 · 버그 보고 순서 `docs/BUG_REPORTING.md` · 양식 `.github/ISSUE_TEMPLATE/` · CI 실패 = `[CI] build-dmg failed on <branch>` issue (`docs/MANUAL.md` 22절)
 
 ## 8. 키 흐름
 

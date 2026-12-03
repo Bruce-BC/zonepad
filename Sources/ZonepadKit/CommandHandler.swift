@@ -34,6 +34,10 @@ public final class CommandHandler {
     let donationURL: URL?
     /// Opens a link in the default browser (the app: `NSWorkspace.open`); nil = links cannot be opened here.
     let openURL: ((URL) -> Void)?
+    /// §21.3 ZP-72: how the previous run ended (`RunMarker.previous`); nil = not known here (no `last_exit:` line).
+    public var lastExit: (() -> PreviousRun?)?
+    /// §21.4 ZP-73: builds the report zip (`since` seconds, `out` folder or nil = default) and shows it; nil = not wired.
+    public var makeReport: ((TimeInterval, URL?) -> ZonepadResponse)?
 
     public init(service: PlacementService, reload: @escaping () -> ZonepadResponse,
                 doctor: @escaping () -> ZonepadResponse, quit: @escaping () -> Void, buildCommit: String? = nil,
@@ -105,7 +109,7 @@ public final class CommandHandler {
     /// §18.8: tiling requests refused after the trial without a key (CLI exit 3).
     static let licenseRequired = ZonepadResponse(
         ok: false, message: "license required — trial over; zonepad license activate <key>",
-        exitCode: ZonepadResponse.licenseRequiredExitCode)
+        exitCode: ZonepadResponse.licenseRequiredExitCode, code: .ze604)
 
     /// §16.18: `[monitors] order` set in config.toml (anything but "custom") locks the order editor.
     static let monitorOrderLocked = ZonepadResponse(
@@ -114,8 +118,9 @@ public final class CommandHandler {
 
     private var tilingAllowed: Bool { license?.allowsTiling ?? true }
 
-    private static let notTrusted = ZonepadResponse(
-        ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility")
+    static let notTrusted = ZonepadResponse(
+        ok: false, message: "Accessibility permission is not granted; enable zonepad in System Settings > Privacy & Security > Accessibility",
+        code: .ze101)
 
     /// One switch; requests that touch windows check the Accessibility permission first.
     public func handle(_ request: ZonepadRequest) -> ZonepadResponse {
@@ -124,6 +129,7 @@ public final class CommandHandler {
         case .doctor:  // §16.6b: `build: <commit>` always heads the output
             var r = doctor()
             r.message = BuildInfo.line(buildCommit) + "\n" + r.message
+            if let previous = lastExit?() { r.message += "\n" + previous.doctorLine }  // §21.3
             if !LicenseState.isRequired {
                 r.message += "\n" + LicenseService.notRequiredLine  // §26.2: the free build wires no service
             } else if let license {
@@ -140,6 +146,9 @@ public final class CommandHandler {
             return ZonepadResponse(ok: true, message: license.doctorLine)
         case .quit: quit(); return ZonepadResponse(ok: true, message: "quitting")
         case .support: return support()
+        case .report(let since, let out):  // §21.4: no permission, license or network involved
+            guard let makeReport else { return ZonepadResponse(ok: false, message: "report is not available in this process") }
+            return makeReport(since, out.map { URL(fileURLWithPath: $0, isDirectory: true) })
         case .list(.presets): return list(.presets)  // configuration only: no permission needed
         case .list(.favorites): return list(.favorites)
         case .pin(let c): return pin(c)
@@ -165,7 +174,8 @@ public final class CommandHandler {
             case .refusedTargetFullScreen(let n):
                 return ZonepadResponse(ok: false, message: "target monitor \(n) is showing a full-screen app (target_fullscreen = refuse)")
             case .noWindow:
-                return ZonepadResponse(ok: false, message: app.map { "no window for app \($0)" } ?? "no focused window")
+                return ZonepadResponse(ok: false, message: app.map { "no window for app \($0)" } ?? "no focused window",
+                                       code: .ze103)
             case .failed(let m): return ZonepadResponse(ok: false, message: m)
             }
         case .focusDirection(let d):

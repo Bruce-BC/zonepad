@@ -6,9 +6,10 @@ func err(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 
 func runApp() -> Never { AppRuntime.run() }
 
-func localDoctor() -> Never {
-    print(BuildInfo.line(BuildInfo.current))  // §16.6b: this CLI's own bundle stamp
-    print("zonepad doctor (local)")
+/// The local doctor's text (app not running): config, conflicts, how the last run ended.
+func localDoctorText() -> String {
+    var out: [String] = [BuildInfo.line(BuildInfo.current), "zonepad doctor (local)"]  // §16.6b: this CLI's own stamp
+    func print(_ s: String) { out.append(s) }
     do {
         let (cfg, warnings) = try ConfigurationLoader.load(url: ConfigurationLoader.defaultURL)
         print("config: ok (\(ConfigurationLoader.defaultURL.path))")
@@ -19,10 +20,33 @@ func localDoctor() -> Never {
         if let w = CommandHandler.specialCharacterLine(cfg) { print(w) }  // §20.1
     } catch {
         let line = error.line.map { " (line \($0))" } ?? ""
-        print("config: error\(line): \(error.message)")
+        print("config: error\(line) \(error.code.rawValue): \(error.message)")
     }
+    // §21.3: the marker of a run that is not running now = that run ended abnormally (the app reports it at launch)
+    print(RunMarker().peek().doctorLine)
     print("app not running — permission, Secure Input and license not checked")
+    return out.joined(separator: "\n")
+}
+
+func localDoctor() -> Never {
+    print(localDoctorText())
     exit(2)
+}
+
+/// §21.4: `zonepad report` while the app is not running (e.g. after it crashed) — the same zip, built here.
+func localReport(since: TimeInterval, out: String?) -> Never {
+    let builder = ReportBuilder(log: AppLog.defaultDirectory.appendingPathComponent(AppLog.fileName),
+                                placementLog: PlacementTrace.defaultURL, configURL: ConfigurationLoader.defaultURL,
+                                marker: RunMarker(), doctor: localDoctorText,
+                                environment: .current(build: BuildInfo.current))
+    do {
+        let result = try builder.build(since: since, out: out.map { URL(fileURLWithPath: $0, isDirectory: true) })
+        print(result.text)
+        exit(0)
+    } catch {
+        err(CLIFailure(code: .ze999, message: "report failed: \((error as? ReportError)?.message ?? "\(error)")", exitCode: 1).stderrLine)
+        exit(1)
+    }
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -30,9 +54,10 @@ if Bundle.main.bundlePath.hasSuffix(".app") && CLIParser.isAppLaunch(args) { run
 
 switch CLIParser.parse(args) {
 case .failure(let e):
-    err("zonepad: \(e.message)")
+    let failure = CLIFailure.usage(e.message)  // §21.1: `zonepad: ZE702 …`, exit 64 as before
+    err(failure.stderrLine)
     err(CLIParser.helpText)
-    exit(64)
+    exit(failure.exitCode)
 case .success(.help):
     print(CLIParser.helpText)
     exit(0)
@@ -49,19 +74,30 @@ case .success(.request(var request, let json)):
                                                                 home: NSHomeDirectory()))
         timeout = CLIParser.lateReplyTimeout
     }
+    if case .report(let since, let out) = request {  // §21.4: the app writes `--out`, so make it absolute
+        request = .report(since: since, out: out.map {
+            resolvePath($0, cwd: FileManager.default.currentDirectoryPath, home: NSHomeDirectory())
+        })
+        timeout = CLIParser.lateReplyTimeout
+    }
     if CommandHandler.repliesLater(request) { timeout = CLIParser.lateReplyTimeout }  // §18: license calls wait for the provider
     do {
         let resp = try SocketTransport.send(request, path: path, timeoutSeconds: timeout)
-        print(json ? (resp.json ?? resp.message) : resp.message)
+        // §21.1: a failure with a code goes to stderr as `zonepad: <code> <message>` (with --json, the JSON on stdout too)
+        if let line = resp.stderrLine {
+            if json { print(resp.jsonOutput) }
+            err(line)
+        } else {
+            print(json ? resp.jsonOutput : resp.message)
+        }
         exit(resp.processExitCode)  // 3 = license required (§18.8)
     } catch {
-        switch error {
-        case .notRunning:
+        if case .notRunning = error {
             if request == .doctor { localDoctor() }
-            err("zonepad app is not running (socket \(path))")
-            exit(2)
-        case .io(let m): err("zonepad: \(m)"); exit(1)
-        case .badResponse: err("zonepad: bad response from app"); exit(1)
+            if case .report(let since, let out) = request { localReport(since: since, out: out) }
         }
+        let failure = CLIFailure.socket(error)  // ZE701 exit 2 · ZE703/704/705 exit 1
+        err(failure.stderrLine)
+        exit(failure.exitCode)
     }
 }

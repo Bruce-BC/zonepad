@@ -3,6 +3,8 @@
 # identity zonepad-dev is imported into a temporary keychain and signs the app, so Accessibility approval survives
 # updates. Without them the app is ad-hoc signed (re-approve Accessibility after each install).
 # Warning-free install is scripts/install.sh (curl, no quarantine); a browser-downloaded dmg is quarantined (MANUAL 1.1).
+# spec §21.7 ZP-76: a failed run opens (or comments on) the issue "[CI] build-dmg failed on <branch>" in this (private)
+# repository; the next successful run on that branch closes it. Only those two jobs get `issues: write`.
 name: build-dmg
 
 on:
@@ -121,3 +123,72 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" \
             "${{ steps.zip.outputs.path }}" "${{ steps.zip.outputs.sha }}" \
             dist/Zonepad.zip dist/Zonepad.zip.sha256 --clobber
+
+  # spec §21.7 ZP-76: after `dmg` failed (its log is complete by then) — one open issue per branch, comments after that
+  report-failure:
+    needs: dmg
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      actions: read  # the failed step's name and the job log
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      RUN_ID: ${{ github.run_id }}
+      SHA: ${{ github.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or comment on the CI failure issue
+        run: |
+          set -euo pipefail
+          TITLE="[CI] build-dmg failed on $BRANCH"
+          JOBS="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs")"
+          JOB_ID="$(jq -r '.jobs[] | select(.name == "dmg") | .id' <<<"$JOBS" | head -1)"
+          STEP="$(jq -r '[.jobs[] | select(.name == "dmg") | .steps[] | select(.conclusion == "failure") | .name] | join(", ")' <<<"$JOBS")"
+          LOG="$(gh api "repos/$GH_REPO/actions/jobs/$JOB_ID/logs" 2>/dev/null | tail -n 50 || true)"
+          BODY="$RUNNER_TEMP/body.md"
+          {
+            echo "- run: $RUN_URL"
+            echo "- commit: $SHA"
+            echo "- failed step: ${STEP:-unknown}"
+            echo
+            echo "last 50 log lines:"
+            echo
+            echo '```'
+            echo "${LOG:-(log not available)}"
+            echo '```'
+          } > "$BODY"
+          NUM="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+                 | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)"
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" --body-file "$BODY"
+          else
+            gh issue create --title "$TITLE" --body-file "$BODY"
+          fi
+
+  # spec §21.7: the next successful run on the branch closes its open failure issue
+  close-failure-issue:
+    needs: dmg
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Close the CI failure issue of this branch
+        run: |
+          set -euo pipefail
+          TITLE="[CI] build-dmg failed on $BRANCH"
+          for NUM in $(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+                       | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number'); do
+            gh issue close "$NUM" --comment "build-dmg passed again: $RUN_URL ($SHA)"
+          done

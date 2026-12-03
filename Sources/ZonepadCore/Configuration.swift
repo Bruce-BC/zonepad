@@ -114,6 +114,11 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     /// §16.19 ZP-48 step 0: `[debug] placement_trace` — log each placement's frames to
     /// `~/Library/Logs/Zonepad/placement.log` (diagnosis only; never window titles).
     public var placementTrace: Bool = false
+    /// §21.2 ZP-71: `[debug] log_level` — `"info"` (default) or `"debug"`; DEBUG lines reach the app log only with debug.
+    public var logLevel: LogLevel = .info
+    /// §21.5 ZP-74 · §21.6: `[report] issues_repo` — `owner/name` of the GitHub repository whose bug form 「버그 보고…」
+    /// opens; empty (default, §21.6 not decided yet) = the menu makes the zip and opens the guideline only.
+    public var reportIssuesRepo: String = ""
     /// §17.8 ZP-55: `[multi]` multi-mapping settings.
     public var multi = MultiSettings()
     /// §20.1 ZP-56: `[keys]` left-hand keys of the session screens.
@@ -190,10 +195,11 @@ private struct RawConfig: Decodable {
     var keys: RawKeys?
     var look: RawLook?
     var placement: RawPlacement?
+    var report: RawReport?
 
     enum CodingKeys: String, CodingKey {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
-        case placement
+        case placement, report
         case focusControl = "focus_control"
         case modalTimeoutMs = "modal_timeout_ms"
         case mergeReleaseGraceMs = "merge_release_grace_ms"
@@ -258,7 +264,14 @@ private struct RawPlacement: Decodable {
 
 private struct RawDebug: Decodable {
     var placementTrace: Bool?
-    enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace" }
+    var logLevel: String?
+    enum CodingKeys: String, CodingKey { case placementTrace = "placement_trace"; case logLevel = "log_level" }
+}
+
+/// §21.5: `[report]`.
+private struct RawReport: Decodable {
+    var issuesRepo: String?
+    enum CodingKeys: String, CodingKey { case issuesRepo = "issues_repo" }
 }
 
 /// §17.8: `[multi]`.
@@ -417,7 +430,8 @@ public struct ConfigurationLoader {
         } catch {
             let d = String(describing: error)
             let line = lineNumber(in: d) ?? (d.contains("monitors.order") ? lineOf(key: "order", table: "monitors", in: text) : nil)
-            throw ConfigError(line: line, message: d)
+            // ZE401: the file is not TOML zonepad can read; a value the decoder itself checks (monitors.order) is ZE402
+            throw ConfigError(line: line, message: d, code: d.contains("monitors.order must be") ? .ze402 : .ze401)
         }
 
         var c = ZonepadConfiguration.defaults
@@ -531,6 +545,20 @@ public struct ConfigurationLoader {
         if let b = raw.wildcard?.enabled { c.wildcardEnabled = b }
         if let b = raw.look?.native { c.lookNative = b }
         if let b = raw.debug?.placementTrace { c.placementTrace = b }
+        if let v = raw.debug?.logLevel {
+            guard let level = LogLevel(configValue: v) else {
+                throw err("debug.log_level must be info or debug, got '\(v)'", "debug", "log_level")
+            }
+            c.logLevel = level
+        }
+        if let v = raw.report?.issuesRepo {
+            let repo = v.trimmingCharacters(in: .whitespaces)
+            guard repo.isEmpty || repo.range(of: #"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil else {
+                throw err("report.issues_repo must be owner/name (e.g. someone/zonepad-issues) or empty, got '\(v)'",
+                          "report", "issues_repo")
+            }
+            c.reportIssuesRepo = repo
+        }
         if let v = raw.placement?.targetFullscreen {
             guard let mode = TargetFullScreenMode(rawValue: v) else {
                 throw err("placement.target_fullscreen must be exit or refuse, got '\(v)'", "placement", "target_fullscreen")
@@ -557,7 +585,7 @@ public struct ConfigurationLoader {
             let line = raw.focusControl?.prefix != nil ? lineOf(key: "prefix", table: "focus_control", in: text)
                                                        : lineOf(key: clash.key, table: clash.table, in: text)
             throw ConfigError(line: line, message: "focus_control.prefix '\(c.focusControlPrefix.text)' is the same chord as "
-                              + "\(clash.name); choose another chord for one of them")
+                              + "\(clash.name); choose another chord for one of them", code: .ze403)
         }
 
         if let m = raw.multi {
@@ -613,7 +641,7 @@ public struct ConfigurationLoader {
                 let line = blamed.source.flatMap { lineOf(key: $0.key, table: $0.table, in: text) }
                 let other = blamed == clash.later ? clash.earlier : clash.later
                 throw ConfigError(line: line, message: "\(blamed.source?.name ?? blamed.action) '\(blamed.key.name)' is already used on the "
-                                  + "\(screen.name) for \(other.action); choose another key")
+                                  + "\(screen.name) for \(other.action); choose another key", code: .ze403)
             }
         }
 

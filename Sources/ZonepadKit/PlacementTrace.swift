@@ -62,20 +62,10 @@ public final class PlacementTrace {
         NSRunningApplication(processIdentifier: pid)?.localizedName ?? "?"
     }
 
-    /// Appends each line to `url`; the folder and the file are created at the first line only.
+    /// Appends each line to `url`; the folder and the file are created at the first line only. Rotated like the
+    /// app log (spec §21.2: 1 MB, `.1` … `.3`).
     public static func fileWriter(url: URL) -> (String) -> Void {
-        { line in
-            let fm = FileManager.default
-            let data = Data((line + "\n").utf8)
-            if !fm.fileExists(atPath: url.path) {
-                try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                fm.createFile(atPath: url.path, contents: data)
-                return
-            }
-            guard let h = try? FileHandle(forWritingTo: url) else { return }
-            defer { try? h.close() }
-            _ = try? h.seekToEnd()
-            try? h.write(contentsOf: data)
-        }
+        let file = RotatingFile(url: url)
+        return { file.append($0) }
     }
 }
