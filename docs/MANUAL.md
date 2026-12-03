@@ -51,6 +51,7 @@ open ~/Applications/Zonepad.app
 - 설치본이 임시 서명이면 `install-local.sh` 가 경고를 출력
 - 설치본의 build commit 확인: `/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist` · 또는 `zonepad doctor` 첫 줄 `build: <commit>`
 - push 전 검사: `scripts/check-type-time.sh` (식 하나의 type-check 가 300 ms 를 넘으면 실패 · CI 도 `swift test` 앞에서 실행, spec §25.9) → `swift test` → `swift build -c release`
+- README 시연 GIF 다시 만들기: `scripts/gen-demo.sh` → `docs/media/{place,merge,focus,settings}.gif` + 첫 프레임 `*-still.png` (가로 800 px · 12 fps · 반복 · 파일당 2 MB 이하 검사) · 실제 overlay · 설정 창을 화면 밖에서 그림 — 화면 녹화 · 권한 · 사용자 조작 없음 · 로그인한 세션에서 실행 · 결과 파일을 commit · 장면의 키 · overlay 모양 · 설정 창이 바뀐 commit 에서 같이 실행 · CI 는 GIF 를 만들지 않음 (일반 `swift test` 의 `DemoGIFTests` 가 장면 키가 지금 키 표 · 기본 분할로 그 구역에 닿는지 확인, 어긋나면 실패, spec §28)
 
 ## 2. 권한 — 손쉬운 사용
 

@@ -1,0 +1,169 @@
+import AppKit
+import ImageIO
+import XCTest
+import ZonepadCore
+@testable import ZonepadKit
+
+/// spec §28 ZP-103: the README demo GIFs. The ordinary run (CI included) checks that every scene's keys still do
+/// what its GIF shows — through the real `InputMachine` and `SessionController` — and that the committed GIFs meet
+/// §28.2 (800 px, looping, ≤ 2 MB). `ZONEPAD_WRITE_DEMO=1` (`scripts/gen-demo.sh`) renders and writes them.
+final class DemoGIFTests: XCTestCase {
+    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    static let media = root.appendingPathComponent("docs/media", isDirectory: true)
+    static let names = ["place", "merge", "focus", "settings"]
+
+    func target(_ address: String, _ scene: DemoScene) throws -> Rect {
+        let ordered = MonitorOrdering.ordered(scene.displays, order: .leftToRight)
+        return try PlacementPlanner.target(for: XCTUnwrap(ZoneAddress.parse(address)), displays: ordered, currentIndex: 1,
+                                           configuration: .defaults).frame
+    }
+
+    /// The scene's keys fed to a bare `InputMachine` (no effect side): every effect, in order.
+    func machineEffects(_ scene: DemoScene) -> [InputEffect] {
+        var m = InputMachine(configuration: .defaults)
+        let ctx = InputContext(monitorCount: scene.displays.count)
+        var effects: [InputEffect] = []
+        for e in scene.events { effects += m.handle(e, context: ctx).effects }
+        return effects
+    }
+
+    // MARK: - scenes against the real key table (§28.3: a key change fails here and asks for new GIFs)
+
+    func testSceneChordsAreTheDefaultChords() {
+        let c = ZonepadConfiguration.defaults
+        XCTAssertEqual(DemoScene.prefix, c.prefix, "place / merge open with the default prefix")
+        XCTAssertEqual(DemoScene.focusWest, c.focus[.west])
+        XCTAssertEqual(DemoScene.focusEast, c.focus[.east])
+        XCTAssertEqual(c.presets[.three]?.name, "quarters", "preset key 3 is the 4-way split")
+        XCTAssertEqual(c.presets[.three]?.zone(forKey: .q), 4, "q = bottom left of the 4-way split")
+    }
+
+    func testPlaceLandsBottomLeftOfMonitorTwo() throws {
+        let scene = DemoScene.place
+        XCTAssertEqual(machineEffects(scene).filter { if case .place = $0 { return true }; return false },
+                       [.place(ZoneAddress(monitor: .index(2), preset: .three, zones: [4]))])
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("2.3.q", scene))
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertTrue((4_000...6_000).contains(run.duration), "\(run.duration) ms")
+    }
+
+    func testMergeHoldsOneAndWForTheWholeScreen() throws {
+        let scene = DemoScene.merge
+        XCTAssertEqual(machineEffects(scene).filter { if case .place = $0 { return true }; return false },
+                       [.place(ZoneAddress(monitor: .index(1), preset: .three, zones: [1, 2, 4, 5]))])
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("1.3.1w", scene))
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertTrue(run.timeline.contains { s in
+            if case .zones(_, _, _, let lit, _, _, _, _, _, _)? = s.overlay { return lit == [1, 2, 4, 5] }
+            return false
+        }, "the whole-screen preview is shown while both keys are down")
+        XCTAssertTrue((4_000...6_000).contains(run.duration), "\(run.duration) ms")
+    }
+
+    func testFocusMovesEditorBrowserTerminal() {
+        let scene = DemoScene.focus
+        XCTAssertEqual(machineEffects(scene).filter { if case .focus = $0 { return true }; return false },
+                       [.focus(.west), .focus(.east), .focus(.east)])
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.focusHistory, [DemoScene.browser, DemoScene.editor, DemoScene.browser, DemoScene.terminal])
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertTrue((3_000...5_000).contains(run.duration), "\(run.duration) ms")
+    }
+
+    func testSettingsSceneChangesOneValueByKeyboardAndCloses() throws {
+        let run = try SettingsDemo.run(render: false)
+        XCTAssertEqual(run.changed, [SettingsDemo.field], "one value changed, by keys only")
+        XCTAssertTrue(run.closed, "esc closes the window")
+        XCTAssertTrue((5_000...7_000).contains(run.duration), "\(run.duration) ms")
+    }
+
+    // MARK: - curve and writer
+
+    func testSpringProgressFollowsTheGhostSpring() {
+        let s = 0.25
+        XCTAssertEqual(SpringTuning.progress(at: 0, settling: s), 0, accuracy: 1e-9)
+        XCTAssertGreaterThan(SpringTuning.progress(at: s - 0.001, settling: s), 0.998, "within 0.1 % at the settling time")
+        XCTAssertEqual(SpringTuning.progress(at: 10, settling: s), 1, "Core Animation ends at the duration")
+        var last = -1.0
+        for i in 0...25 {
+            let p = SpringTuning.progress(at: Double(i) * 0.01, settling: s)
+            XCTAssertGreaterThan(p, last, "critically damped: no overshoot, always forward")
+            last = p
+        }
+    }
+
+    func testWriterLoopsAtTwelveFramesASecondAndMergesHeldFrames() throws {
+        let a = Self.solid(800, 60, 0.2), b = Self.solid(800, 60, 0.6), c = Self.solid(800, 60, 0.9)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("zp-demo-\(UUID().uuidString.prefix(8)).gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let result = try GIFWriter.write([a, a, b, c, c, c], fps: 12, to: url)
+        XCTAssertEqual(result.fps, 12)
+        let info = try XCTUnwrap(GIFInfo(url: url))
+        XCTAssertEqual(info.width, 800)
+        XCTAssertEqual(info.loopCount, 0, "loops forever")
+        XCTAssertEqual(info.frameCount, 3, "a held picture is one frame with a longer delay")
+        XCTAssertEqual(info.delays.count, 3)
+        for (d, n) in zip(info.delays, [2.0, 1, 3]) { XCTAssertEqual(d, n / 12, accuracy: 0.006) }
+    }
+
+    func testWriterLowersColoursThenFpsWhenOverTheLimit() throws {
+        let frames = (0..<6).map { Self.solid(800, 60, Double($0) / 6) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("zp-demo-\(UUID().uuidString.prefix(8)).gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let result = try GIFWriter.write(frames, fps: 12, to: url, limitBytes: 10)
+        XCTAssertFalse(result.fits)
+        XCTAssertEqual(result.attempts, GIFWriter.attempts.count, "every step tried")
+        XCTAssertEqual(result.fps, GIFWriter.attempts.last?.fps)
+    }
+
+    // MARK: - committed files (§28.2)
+
+    func testCommittedGIFsMeetTheLimits() throws {
+        for name in Self.names {
+            let gif = Self.media.appendingPathComponent("\(name).gif")
+            let info = try XCTUnwrap(GIFInfo(url: gif), "\(name).gif missing — run scripts/gen-demo.sh")
+            XCTAssertEqual(info.width, 800, name)
+            XCTAssertEqual(info.loopCount, 0, name)
+            XCTAssertGreaterThan(info.frameCount, 3, name)
+            XCTAssertLessThanOrEqual(info.bytes, GIFWriter.limitBytes, name)
+            let still = try XCTUnwrap(NSImage(contentsOf: Self.media.appendingPathComponent("\(name)-still.png")), name)
+            XCTAssertEqual(still.representations.first?.pixelsWide, 800, name)
+        }
+    }
+
+    // MARK: - writing (ZONEPAD_WRITE_DEMO=1 only)
+
+    func testWriteDemoGIFs() throws {
+        guard ProcessInfo.processInfo.environment["ZONEPAD_WRITE_DEMO"] == "1" else {
+            throw XCTSkip("set ZONEPAD_WRITE_DEMO=1 (scripts/gen-demo.sh)")
+        }
+        guard !NSScreen.screens.isEmpty else { throw XCTSkip("no window server") }
+        try FileManager.default.createDirectory(at: Self.media, withIntermediateDirectories: true)
+        let movies: [(String, () throws -> [CGImage])] = [
+            ("place", { DemoRenderer.frames(DemoRecorder.run(.place), fps: 12) }),
+            ("merge", { DemoRenderer.frames(DemoRecorder.run(.merge), fps: 12) }),
+            ("focus", { DemoRenderer.frames(DemoRecorder.run(.focus), fps: 12) }),
+            ("settings", { try SettingsDemo.frames(fps: 12) }),
+        ]
+        for (name, make) in movies {
+            let frames = try make()
+            let first = try XCTUnwrap(frames.first, name)
+            XCTAssertEqual(first.width, 800, name)
+            let result = try GIFWriter.write(frames, fps: 12, to: Self.media.appendingPathComponent("\(name).gif"))
+            XCTAssertTrue(result.fits, "\(name).gif is \(result.bytes) bytes")
+            try GIFWriter.writePNG(first, to: Self.media.appendingPathComponent("\(name)-still.png"))
+            print("demo: \(name).gif \(result.bytes) bytes · \(frames.count) frames at \(result.fps) fps · \(result.frameCount) stored")
+        }
+    }
+
+    static func solid(_ w: Int, _ h: Int, _ grey: Double) -> CGImage {
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: grey, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()!
+    }
+}

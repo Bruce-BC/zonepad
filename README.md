@@ -5,11 +5,41 @@
 [![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/sentim2)
 <!-- support:end -->
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/place-still.png">
+  <img src="docs/media/place.gif" width="800" alt="zonepad, keyboard only: alt+tab shows the monitor numbers, 2 picks the second monitor, 3 its 4-way split, q the bottom-left zone, and the Editor window moves there.">
+</picture>
+
 - macOS 전용, 키보드만으로 focus된 창을 「모니터 → 프리셋 → 구역」 순서로 항상 같은 자리에 놓는 경량 수동 tiling manager
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
 - 로컬 설치본 build `e806bad` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
 - 무료 · 후원은 선택 (spec §26) — menu 「Sponsor… / 후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors (`Bruce-BC`) + Ko-fi (`sentim2`) · 주소 정본 = `support.json` 1곳 (README 위 badge · 앱 menu · 설정 창 · `FUNDING.yml` 이 따라감) (`docs/MANUAL.md` 21절)
+
+## How it works
+
+- 아래 GIF 는 화면 녹화가 아니라 실제 overlay · 설정 창을 화면 밖에서 그린 것 (spec §28 · 다시 만들기 `scripts/gen-demo.sh`) · 창은 이름만 있는 상자 · 동작은 설치본 `05e5e53` 기준
+- 배치 (맨 위 GIF): prefix `alt+tab` → 모니터 `2` → 4분할 `3` → 구역 `q` (왼쪽 아래)
+- 병합: 4분할에서 `1` 을 누른 채 `w` → 전체 미리보기 → 함께 떼면 전체 화면 (감싸는 직사각형, §16.24)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/merge-still.png">
+  <img src="docs/media/merge.gif" width="800" alt="On the 4-way split, holding 1 and then w previews the whole screen; releasing both keys places the Editor window full screen.">
+</picture>
+
+- focus: `alt+h` · `alt+l` 로 옆 창으로 focus 이동
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/focus-still.png">
+  <img src="docs/media/focus.gif" width="800" alt="Three windows side by side; alt+h moves the focus to the Editor on the left, alt+l back to the Browser and on to the Terminal.">
+</picture>
+
+- 설정 창: zonepad menu 가 열린 상태에서 「Settings…」 의 `⌘,` (또는 `zonepad settings`) → `tab` 으로 항목 이동 → `space` 로 값 바꾸기 → `esc` 로 닫기 · 창 안 조작은 키보드만
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/settings-still.png">
+  <img src="docs/media/settings.gif" width="800" alt="With the zonepad menu open, cmd+comma opens the settings window; tab moves the focus down to Wildcard, space turns it off, esc closes the window. No mouse.">
+</picture>
 
 ## 1. 빌드
 

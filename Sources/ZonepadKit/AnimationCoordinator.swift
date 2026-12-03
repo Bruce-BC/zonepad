@@ -166,4 +166,16 @@ enum SpringTuning {
         a.duration = t
         return a
     }
+
+    /// Where the spring `critical(settling:)` builds is at `time` seconds, 0 → 1, read from that animation's own
+    /// stiffness and damping (critically damped, released at rest: `1 − (1 + ωt)·e^(−ωt)`); 1 from its `duration`
+    /// on, where Core Animation hands over to the model value. For pictures that follow the plate's curve without
+    /// Core Animation — the README demo frames (spec §28.1).
+    static func progress(at time: TimeInterval, settling: TimeInterval) -> Double {
+        let a = critical(keyPath: "position", settling: settling)
+        guard time < a.duration else { return 1 }
+        let omega = Double((a.stiffness / a.mass).squareRoot())  // damping = 2ω·mass: no overshoot
+        let t = max(time, 0)
+        return 1 - (1 + omega * t) * exp(-omega * t)
+    }
 }
