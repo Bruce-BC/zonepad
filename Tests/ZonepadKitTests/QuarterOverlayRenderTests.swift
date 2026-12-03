@@ -44,4 +44,28 @@ final class QuarterOverlayRenderTests: XCTestCase {
                 .write(to: folder.appendingPathComponent(name + ".png"))
         }
     }
+
+    /// §24.5 ZP-89: the overlay's own words (editor key hints, mode HUD) in English and Korean. With
+    /// `ZONEPAD_RENDER_OVERLAY=<dir>` it writes `captions-<en|ko>-*.png`; without it each scene is drawn once.
+    func testDrawsTheCaptionsInBothLanguages() throws {
+        defer { L10n.language = .en }
+        let out = ProcessInfo.processInfo.environment["ZONEPAD_RENDER_OVERLAY"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let out { try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true) }
+        for language in Language.allCases {
+            L10n.language = language
+            let scenes: [(String, OverlayScene)] = [
+                ("slots", .splitSlots(display: display, presets: DefaultPresets.all)),
+                ("editor-size", .splitEditor(display: display, preset: .z, editor: SplitEditor(existing: nil, name: "custom-z"))),
+                ("order", .monitorOrder(displays: [display], editor: MonitorOrderEditor(current: [display]))),
+                ("hud", .hud(display: display, text: WindowModeService.hudText(.magnet), lock: false)),
+            ]
+            for (name, s) in scenes {
+                let rep = try render(s)
+                XCTAssertEqual(rep.pixelsWide, 1440)
+                guard let out else { continue }
+                try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+                    .write(to: out.appendingPathComponent("captions-\(language.rawValue)-\(name).png"))
+            }
+        }
+    }
 }
