@@ -555,7 +555,7 @@ public final class SettingsModel: ObservableObject {
             // read back: what is on disk must be these bytes — if not, someone saved in between: their file stays
             // (nothing is put back over it), no undo step, the window shows the file as it is
             guard (try? Data(contentsOf: configURL)) == Data(text.utf8) else {
-                message = SettingsText.writeFailed(configURL.path, SettingsText.readBackDiffers); environment.beep()
+                message = SettingsText.readBackDiffers(configURL.path); environment.beep()
                 environment.reload()
                 refresh()
                 return false
@@ -635,8 +635,9 @@ public final class SettingsModel: ObservableObject {
     }
 
     /// cmd+z: the last write of this window goes back (while the window is open), with the overrides it dropped.
+    /// A refused undo keeps its step (M2): it can go through once the file can be read or written again.
     public func undo() {
-        guard let last = undoStack.popLast() else { message = SettingsText.nothingToUndo; return }
+        guard let last = undoStack.last else { message = SettingsText.nothingToUndo; return }
         let restore: [() -> Void]
         switch last {
         case .keys(let lines, let created, let r):
@@ -677,6 +678,7 @@ public final class SettingsModel: ObservableObject {
                 message = SettingsText.writeFailed(url.path, "\(error)"); environment.beep(); return
             }
         }
+        undoStack.removeLast()
         environment.reload()
         restore.forEach { $0() }
         message = SettingsText.undone

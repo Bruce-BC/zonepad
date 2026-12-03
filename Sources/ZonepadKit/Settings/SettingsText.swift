@@ -155,7 +155,11 @@ enum SettingsText {
         "Not saved — \(id) is written as a sub-table, an inline table or a dotted key in config.toml; "
             + "the window cannot change that form — edit config.toml directly"
     }
-    static let readBackDiffers = "the file read back differs from what was written; the original is back"
+    /// The file on disk is not what this write produced (another save came right after): it is left as it is.
+    static func readBackDiffers(_ path: String) -> String {
+        "Not saved as shown — \(path) changed right after this write (another save?); that version was kept, nothing was put back, "
+            + "and this change is not on the undo list"
+    }
     static func undoRefused(_ e: ConfigError) -> String { "Cannot undo — \(e.code.rawValue): \(e.message)" }
     static func undoChangedOutside(_ file: String) -> String {
         "Cannot undo — \(file) changed outside the window since; edit it directly"

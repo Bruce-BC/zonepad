@@ -84,6 +84,23 @@ final class SettingsFixRound2Tests: XCTestCase {
         XCTAssertTrue(m.message?.hasPrefix("Cannot undo") == true, m.message ?? "")
     }
 
+    /// M2: a refused undo keeps its step — once the file can be read again, the same undo goes through.
+    func testRefusedUndoKeepsItsStep() throws {
+        try "gap = 2\n".write(to: config, atomically: true, encoding: .utf8)
+        let m = makeModel()
+        focus(m, .field("gap"))
+        m.handle(.right)  // 2 → 3
+        let saved = try Data(contentsOf: config)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: config.path)
+        m.handle(.z, .command)
+        XCTAssertTrue(m.message?.hasPrefix("Cannot undo") == true, m.message ?? "")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: config.path)
+        XCTAssertEqual(try Data(contentsOf: config), saved)
+        m.handle(.z, .command)
+        XCTAssertEqual(m.message, SettingsText.undone)
+        XCTAssertEqual(fileText(), "gap = 2\n")
+    }
+
     // MARK: - N4 · N5
 
     func testUndoLeavesAKeyChangedOutsideTheWindow() throws {
@@ -105,7 +122,8 @@ final class SettingsFixRound2Tests: XCTestCase {
         focus(m, .field("gap"))
         m.handle(.right)
         XCTAssertEqual(fileText(), "gap = 7\n", "the other save stays")
-        XCTAssertTrue(m.message?.contains(SettingsText.readBackDiffers) == true, m.message ?? "")
+        XCTAssertEqual(m.message, SettingsText.readBackDiffers(config.path))
+        XCTAssertFalse(m.message!.contains("original is back"), "M1: nothing is put back")
         m.afterWrite = nil
         m.handle(.z, .command)
         XCTAssertEqual(m.message, SettingsText.nothingToUndo, "no undo step for a write that did not hold")
