@@ -18,27 +18,134 @@
 
 ## How it works
 
-- 아래 GIF 는 화면 녹화가 아니라 실제 overlay · 설정 창을 화면 밖에서 그린 것 (spec §28 · 다시 만들기 `scripts/gen-demo.sh`) · 창은 이름만 있는 상자 · 동작은 설치본 `05e5e53` 기준
-- 배치 (맨 위 GIF): prefix `alt+tab` → 모니터 `2` → 4분할 `3` → 구역 `q` (왼쪽 아래)
-- 병합: 4분할에서 `1` 을 누른 채 `w` → 전체 미리보기 → 함께 떼면 전체 화면 (감싸는 직사각형, §16.24)
+- Each GIF is drawn offscreen from the real overlay and settings window (not a screen recording) — the keys run through the real input machine · windows are plain labelled boxes · behaviour of the installed build `05e5e53` · remake with `scripts/gen-demo.sh` (spec §28)
+- The window pickers here are zonepad's own card grid (`[look] native = false`); by default the same labels sit on the real Mission Control (MANUAL §20)
+- Place (top GIF): `alt+tab` → monitor `2` → 4-way split `3` → zone `q` (bottom left)
+
+### Merge zones
+
+- on the 4-way split hold `1`, add `w` → whole-screen preview → release both = full screen (the smallest rectangle around the keys, §16.24)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/merge-still.png">
   <img src="docs/media/merge.gif" width="800" alt="On the 4-way split, holding 1 and then w previews the whole screen; releasing both keys places the Editor window full screen.">
 </picture>
 
-- focus: `alt+h` · `alt+l` 로 옆 창으로 focus 이동
+### Focus
+
+- `alt+h` · `alt+j` · `alt+k` · `alt+l` = focus the window to the west · south · north · east
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/focus-still.png">
   <img src="docs/media/focus.gif" width="800" alt="Three windows side by side; alt+h moves the focus to the Editor on the left, alt+l back to the Browser and on to the Terminal.">
 </picture>
 
-- 설정 창: zonepad menu 가 열린 상태에서 「Settings…」 의 `⌘,` (또는 `zonepad settings`) → `tab` 으로 항목 이동 → `space` 로 값 바꾸기 → `esc` 로 닫기 · 창 안 조작은 키보드만
+### Multi-mapping (several windows at once)
+
+- `alt+tab` → `g` → labels `1` `2` `3` → `space` → monitor `2` → thirds `a` → zones `1` `2` `3` — the picked windows wait in a deck on the right edge and go one per zone key (MANUAL §11.2)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/multi-still.png">
+  <img src="docs/media/multi.gif" width="800" alt="alt+tab, then g opens the window picker; 1, 2 and 3 pick the Editor, the Browser and the Terminal, space ends the picking; monitor 2, thirds, and the zone keys 1, 2, 3 place the three windows side by side one after another from a deck on the right edge.">
+</picture>
+
+### Window picker
+
+- ``alt+` `` → a label (`3`) raises and focuses that window → monitor `1` → halves `2` → zone `2` (MANUAL §11.1)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/picker-still.png">
+  <img src="docs/media/picker.gif" width="800" alt="alt+backtick shows every window as a labelled card; 3 picks the Terminal at the back, which comes to the front; then monitor 1, halves and zone 2 put it on the right half.">
+</picture>
+
+### Window hints
+
+- `alt+tab` → `f` → a label = focus that window, nothing moves (MANUAL §11)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/hints-still.png">
+  <img src="docs/media/hints.gif" width="800" alt="alt+tab, then f puts a small label on every window; 3 focuses the Terminal and the session ends without moving anything.">
+</picture>
+
+### Favourites
+
+- `alt+tab` → `` ` `` = favourite 1 previewed → `tab` `tab` = the next ones → `return` places it (MANUAL §10)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/favorites-still.png">
+  <img src="docs/media/favorites.gif" width="800" alt="alt+tab, then backtick previews favourite 1 (1.2.1); tab steps to favourite 2 (2.3.1w) and 3 (2.a.3); return places the Editor in the right third of monitor 2.">
+</picture>
+
+### Wildcard and the recent split
+
+- hold `alt`: `tab` `tab` = cursor on the empty monitor → let go of `alt` → `tab` = the recent split (`⇥ tab` mark; halves on a fresh start) → `1` (MANUAL §5, §9)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/wildcard-still.png">
+  <img src="docs/media/wildcard.gif" width="800" alt="Holding alt, a second tab moves the cursor to the empty monitor 2; letting go of alt opens its splits with halves marked tab; tab picks halves and 1 places the Editor on the left half.">
+</picture>
+
+### Pinned zones and swap
+
+- a window placed by zonepad pins its zone (`⇄` on the zone screen) → placing another window there swaps the two (default; overlap or block in Settings) (MANUAL §12, §20)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/swap-still.png">
+  <img src="docs/media/swap.gif" width="800" alt="The Browser sits pinned in zone 1; alt+tab, 1, 3 shows zone 1 with a swap mark; 1 puts the Editor there and the Browser takes the Editor's old place.">
+</picture>
+
+### Step back with esc
+
+- `esc` = one screen back: zones → splits → monitor numbers → closed (MANUAL §7)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/esc-still.png">
+  <img src="docs/media/esc.gif" width="800" alt="alt+tab, 1, 3 opens the zone screen; esc goes back to the splits, esc again to the monitor numbers, and a third esc closes the overlay.">
+</picture>
+
+### Custom split editor
+
+- `alt+tab` → `1` → `t` → slot `z` → `d` `d` = three columns → `space` → `space` → `e` × 4 = first column wider → `space` saves → `1` places (MANUAL §20, ZP-46)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/split-editor-still.png">
+  <img src="docs/media/split-editor.gif" width="800" alt="From the split screen, t opens the split editor; slot z, two d presses make three columns, space twice reaches the widths, e widens the first column, space saves it and 1 places the Editor in the wide first column.">
+</picture>
+
+### Monitor order
+
+- `alt+tab` → `r` → press the monitors in the new order (`2` `1`) → saved, numbers swap (MANUAL §20, ZP-47)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/monitor-order-still.png">
+  <img src="docs/media/monitor-order.gif" width="800" alt="alt+tab, then r opens the monitor order editor; pressing 2 then 1 makes the right monitor number 1, saved at once, and the numbers come back in the new order.">
+</picture>
+
+### Settings window
+
+- `⌘,` from the zonepad menu (or `zonepad settings`) → `tab` moves → `space` toggles → `esc` closes — keyboard only (MANUAL §14)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/settings-still.png">
   <img src="docs/media/settings.gif" width="800" alt="With the zonepad menu open, cmd+comma opens the settings window; tab moves the focus down to Wildcard, space turns it off, esc closes the window. No mouse.">
+</picture>
+
+### Window modes
+
+- Settings `⌘4` → `→` Magnet → `→` Locked — one mode for every monitor; the menu bar icon gains a magnet or a lock (MANUAL §23)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/modes-still.png">
+  <img src="docs/media/modes.gif" width="800" alt="In the settings window, cmd+4 opens Window modes; the right arrow switches Normal to Magnet and then Locked, and the zonepad menu bar icon changes with it.">
+</picture>
+
+### Language
+
+- Settings General → `⇧⇥` (Language) → `→` 한국어 — the window, menus and overlay text switch at once, no restart (MANUAL §14.1)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/language-still.png">
+  <img src="docs/media/language.gif" width="800" alt="In the settings window, shift+tab reaches Language and the right arrow picks Korean; the window switches to Korean at once.">
 </picture>
 
 ## 1. 빌드

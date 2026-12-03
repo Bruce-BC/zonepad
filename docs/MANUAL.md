@@ -51,7 +51,11 @@ open ~/Applications/Zonepad.app
 - 설치본이 임시 서명이면 `install-local.sh` 가 경고를 출력
 - 설치본의 build commit 확인: `/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist` · 또는 `zonepad doctor` 첫 줄 `build: <commit>`
 - push 전 검사: `scripts/check-type-time.sh` (식 하나의 type-check 가 300 ms 를 넘으면 실패 · CI 도 `swift test` 앞에서 실행, spec §25.9) → `swift test` → `swift build -c release`
-- README 시연 GIF 다시 만들기: `scripts/gen-demo.sh` → `docs/media/{place,merge,focus,settings}.gif` + 첫 프레임 `*-still.png` (가로 800 px · 12 fps · 반복 · 파일당 2 MB 이하 검사) · 실제 overlay · 설정 창을 화면 밖에서 그림 — 화면 녹화 · 권한 · 사용자 조작 없음 · 로그인한 세션에서 실행 · 결과 파일을 commit · 장면의 키 · overlay 모양 · 설정 창이 바뀐 commit 에서 같이 실행 · CI 는 GIF 를 만들지 않음 (일반 `swift test` 의 `DemoGIFTests` 가 장면 키가 지금 키 표 · 기본 분할로 그 구역에 닿는지 확인, 어긋나면 실패, spec §28)
+- README 시연 GIF 다시 만들기: `scripts/gen-demo.sh` → `docs/media/<이름>.gif` + 첫 프레임 `<이름>-still.png` (가로 800 px · 12 fps · 반복 · 파일당 2 MB 이하 검사) · 실제 overlay · 설정 창을 화면 밖에서 그림 — 화면 녹화 · 권한 · 사용자 조작 없음 · 로그인한 세션에서 실행 · 결과 파일을 commit · 장면의 키 · overlay 모양 · 설정 창이 바뀐 commit 에서 같이 실행 · CI 는 GIF 를 만들지 않음 (일반 `swift test` 의 `DemoGIFTests` 가 장면 키가 지금 키 표 · 기본 분할로 그 구역에 닿는지 확인, 어긋나면 실패, spec §28)
+  - 장면 15개 (README 「How it works」 기능 순서): `place` 배치 · `merge` 병합 · `focus` 방향 focus · `multi` 다중 매핑 (11.2절) · `picker` 창 선택 화면 (11.1절) · `hints` 창 hint (11절) · `favorites` 즐겨찾기 순환 (10절) · `wildcard` 빈 모니터 + 최근 분할 (5 · 9절) · `swap` 고정 구역 맞바꿈 (12 · 20절) · `esc` 한 단계 뒤로 (7절) · `split-editor` 분할 편집기 · `monitor-order` 모니터 순서 편집기 (20절) · `settings` 설정 창 · `modes` 창 모드 + menu bar 아이콘 (23절) · `language` 언어 (14.1절)
+  - 장면 정본: `Tests/ZonepadKitTests/Demo/DemoScenes.swift` (`DemoScene.tour`) · `SettingsDemo.swift` (`SettingsDemo.scripts`) · 이름 목록은 `scripts/gen-demo.sh` 의 `NAMES` 와 같게 유지
+  - 창 선택 장면 (`multi` · `picker`) = zonepad 자체 카드 격자 (`[look] native = false`) · 실제 Mission Control 은 화면 밖에서 그릴 수 없음 · 카드 아이콘 = 글자 타일 · 미리보기 = 창 상자 그림 (실제 앱 아이콘 · 화면 내용 없음)
+  - 일부만 다시 만들기: `ZONEPAD_WRITE_DEMO=1 ZONEPAD_DEMO_ONLY=multi,picker swift test --filter DemoGIFTests/testWriteDemoGIFs` (크기 검사는 `scripts/gen-demo.sh` 전체 실행에서)
 
 ## 2. 권한 — 손쉬운 사용
 
