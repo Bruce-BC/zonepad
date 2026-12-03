@@ -251,14 +251,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         env.displays = { [weak self] in self?.service.displays.displays() ?? [] }
         env.reload = { [weak self] in self?.store.reload() }
         env.overrideNote = { [weak self] id in self.flatMap { Self.overrideNote(id, service: $0.service) } }
-        env.clearOverride = { [weak self] id in
-            guard let service = self?.service else { return }
-            switch id {  // §24 controller note: saving in the window makes config the value again
-            case "pinning.enabled": service.pins.enabledOverride = nil
-            case "pinning.on_occupied": service.pins.occupiedOverride = nil
-            case "window_mode.default", "window_mode.per_monitor": if service.modes.source == "saved" { service.modes.resetModes() }
-            default: break
-            }
+        env.clearOverride = { [weak self] id, old, new in
+            guard let service = self?.service else { return nil }
+            return Self.clearOverride(id, old: old, new: new, service: service)
         }
         env.loginItemEnabled = { LoginItem.isEnabled }
         env.setLoginItem = { LoginItem.setEnabled($0) }
@@ -272,6 +267,31 @@ final class AppController: NSObject, NSApplicationDelegate {
         let model = SettingsModel(configURL: store.url, layoutsURL: store.layoutsURL, environment: env)
         settings = SettingsWindowController(model: model)
         menu.onOpenSettings = { [weak self] in self?.settings?.show() }
+    }
+
+    /// §24 controller note: saving a key in the window makes config the value again — only that key (one monitor's
+    /// mode, not every saved mode), only when its value changed (the model calls this after the reload). Returns how
+    /// to put the override back for the window's undo.
+    static func clearOverride(_ id: String, old: SettingValue, new: SettingValue, service: PlacementService) -> (() -> Void)? {
+        let pins = service.pins
+        switch id {
+        case "pinning.enabled":
+            guard let was = pins.enabledOverride else { return nil }
+            pins.enabledOverride = nil
+            return { pins.enabledOverride = was }
+        case "pinning.on_occupied":
+            guard let was = pins.occupiedOverride else { return nil }
+            pins.occupiedOverride = nil
+            return { pins.occupiedOverride = was }
+        case "window_mode.default":
+            return service.modes.dropSaved(defaultMode: true, monitors: [])
+        case "window_mode.per_monitor":
+            guard case .map(let a) = old, case .map(let b) = new else { return nil }
+            let changed = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }
+            return service.modes.dropSaved(defaultMode: false, monitors: changed)
+        default:
+            return nil
+        }
     }
 
     /// The note a settings field shows while the menu or the CLI holds another value.

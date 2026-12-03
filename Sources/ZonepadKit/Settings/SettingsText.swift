@@ -99,14 +99,14 @@ enum SettingsText {
     }
 
     // hints (the bottom bar)
-    static let hintBrowse = "tab next · ⇧tab back · ⌘1–8 tabs · ⌘⌫ reset · ⌘Z undo · esc close"
+    static let hintBrowse = "tab next · ⇧tab back · ⌘1–8 tabs · ⇧X / ⌘⌫ reset · ⌘Z undo · esc close"
     static func hint(for kind: SettingKind) -> String {
         switch kind {
         case .bool: return "space toggle"
         case .int, .double: return "← → change · return type"
         case .choice, .monitorOrder: return "← → choose"
-        case .chord, .key, .keyList: return "space record · delete clear"
-        case .text, .chordList: return "return edit · delete clear"
+        case .chord, .key, .keyList: return "space record · x / delete clear"
+        case .text, .chordList: return "return edit · x / delete clear"
         case .addressList: return "↑↓ select · ⌥↑↓ move · delete remove · return edit/add"
         case .modeMap: return "↑↓ monitor · ← → mode · delete default"
         case .presetTables: return "arrows select · return edit · r rename · v copy · x clear"
@@ -142,6 +142,22 @@ enum SettingsText {
     static func fileError(_ e: ConfigError) -> String {
         "config.toml has an error\(e.line.map { " on line \($0)" } ?? "") (\(e.code.rawValue)): \(e.message) — the app keeps the previous settings"
     }
+    /// The file itself does not parse (edited by hand): no field is to blame.
+    static func fileBroken(_ e: ConfigError) -> String {
+        "Not saved — config.toml itself has an error (\(e.code.rawValue)\(e.line.map { ", line \($0)" } ?? "")): \(e.message) — "
+            + "fix the file first (Advanced → Show config file)"
+    }
+    static let noChange = "No change"
+    static func formNotEditable(_ id: String) -> String {
+        "Not saved — \(id) is written as a sub-table, an inline table or a dotted key in config.toml; "
+            + "the window cannot change that form — edit config.toml directly"
+    }
+    static let readBackDiffers = "the file read back differs from what was written; the original is back"
+    static func undoRefused(_ e: ConfigError) -> String { "Cannot undo — \(e.code.rawValue): \(e.message)" }
+    static func undoChangedOutside(_ file: String) -> String {
+        "Cannot undo — \(file) changed outside the window since; edit it directly"
+    }
+    static func systemChord(_ chord: String) -> String { "\(chord) belongs to macOS or every app — choose another chord" }
     static let needsModifier = "Hold ctrl, alt or cmd with the key"
     static let unknownKey = "zonepad cannot use this key"
     static func slotLocked(_ k: PresetKey) -> String {

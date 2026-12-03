@@ -9,6 +9,28 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     public let model: SettingsModel
     private var window: SettingsWindow?
 
+    /// DIRECTIVES §2 (no mouse): who gets the keyboard back when the window closes. `capture` runs as the window
+    /// opens and returns how to activate the app that was frontmost (nil = none, or zonepad itself); without one the
+    /// app hides, which hands the keyboard to the app macOS puts in front.
+    struct KeyboardReturn {
+        var capture: () -> (() -> Void)?
+        var hideApp: () -> Void
+        static let system = KeyboardReturn(
+            capture: {
+                guard let app = NSWorkspace.shared.frontmostApplication,
+                      app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+                return {
+                    NSApp.yieldActivation(to: app)  // macOS 14 cooperative activation: zonepad is active as it closes
+                    app.activate()
+                }
+            },
+            hideApp: { NSApp.hide(nil) })
+    }
+    var keyboardReturn = KeyboardReturn.system
+    /// Set while the window is open: how to give the keyboard back.
+    private var returnTo: (() -> Void)?
+    private var isOpen = false
+
     public static let size = NSSize(width: 720, height: 640)
 
     public init(model: SettingsModel) {
@@ -21,11 +43,19 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// Opens (or brings forward) the window, on `tab` if given, and takes the keyboard.
     public func show(tab: SettingsTab? = nil) {
-        model.refresh()
+        willShow()
         let w = window ?? makeWindow()
         if let tab { model.select(tab: tab) }
         NSApp.activate()  // an accessory app's window would otherwise stay behind the frontmost app
         w.makeKeyAndOrderFront(nil)
+    }
+
+    /// Before the window comes forward: the files are read again and, the first time it opens, the frontmost app
+    /// is remembered for the close.
+    func willShow() {
+        model.refresh()
+        if !isOpen { returnTo = keyboardReturn.capture() }
+        isOpen = true
     }
 
     /// The files changed (the store reloaded): the open window shows the new values.
@@ -53,6 +83,17 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     public func windowWillClose(_ notification: Notification) {
         model.endInteraction()
         model.forgetUndo()  // §24.2: cmd+z while the window is open
+        // esc, cmd+w, the close button: the keyboard goes back to the app it came from (DIRECTIVES §2)
+        guard isOpen else { return }
+        isOpen = false
+        if let back = returnTo { back() } else { keyboardReturn.hideApp() }
+        returnTo = nil
+    }
+
+    /// The window lost the keyboard (cmd+tab, a click elsewhere): a chord recording stops, or zonepad's chords
+    /// would keep passing through to every app.
+    public func windowDidResignKey(_ notification: Notification) {
+        model.cancelRecording()
     }
 
     /// Offscreen picture of the window's content (tests and the review PNGs): `appearance` light or dark.
@@ -93,6 +134,7 @@ final class SettingsWindow: NSWindow {
     ]
 
     static func route(_ event: NSEvent, to model: SettingsModel) -> Bool {
+        let isRepeat = event.isARepeat
         var key = PhysicalKey(code: event.keyCode)
         if event.keyCode == 76 { key = .returnKey }  // keypad enter
         let mods = Modifiers(cocoaFlags: event.modifierFlags.rawValue)
@@ -101,6 +143,6 @@ final class SettingsWindow: NSWindow {
             if mods == .command, let action = editActions[key] { return NSApp.sendAction(action, to: nil, from: nil) }
             return false
         }
-        return model.handle(key, mods)
+        return model.handle(key, mods, isRepeat: isRepeat)
     }
 }

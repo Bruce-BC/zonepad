@@ -23,7 +23,7 @@ final class SettingsModelTests: XCTestCase {
         var env = SettingsEnvironment()
         env.displays = { [unowned self] in self.displays }
         env.setRecording = { [unowned self] in self.recording.append($0) }
-        env.clearOverride = { [unowned self] in self.cleared.append($0) }
+        env.clearOverride = { [unowned self] id, _, _ in self.cleared.append(id); return nil }
         env.reload = { [unowned self] in self.reloads += 1 }
         env.sponsorsURL = URL(string: "https://github.com/sponsors/example")
         env.koFiURL = URL(string: "https://ko-fi.com/example")

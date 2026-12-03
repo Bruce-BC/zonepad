@@ -59,6 +59,15 @@ public struct WindowModeTable: Equatable, Sendable {
         perMonitor[display] = mode == defaultMode ? nil : mode
     }
 
+    /// §24: the settings window saved `[window_mode]` keys over this saved (menu / CLI) table — only those go back to
+    /// `config`: the default when `defaultMode`, and each monitor in `monitors` (to config's own entry, or none).
+    public func returning(defaultMode: Bool, monitors: Set<String>, to config: WindowModeTable) -> WindowModeTable {
+        var t = self
+        if defaultMode { t.defaultMode = config.defaultMode }
+        for m in monitors { t.perMonitor[m] = config.perMonitor[m] }
+        return t
+    }
+
     /// `[keys] mode_cycle`: every monitor goes to the next mode after the default's (mixed monitors line up).
     public func cycled() -> WindowModeTable { WindowModeTable(default: defaultMode.next) }
 }

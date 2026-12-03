@@ -24,8 +24,9 @@ public struct SettingsEnvironment {
     public var reload: () -> Void = {}
     /// A menu / CLI value over the config value for this key, as a note (nil = none).
     public var overrideNote: (String) -> String? = { _ in nil }
-    /// Saving a key in the window drops the menu / CLI override of it: the config value is the value again.
-    public var clearOverride: (String) -> Void = { _ in }
+    /// Saving a key in the window drops the menu / CLI override of what changed (`old` → `new`, the key's values in
+    /// the file): the config value is the value again. Returns how to put the override back (undo), nil = none.
+    public var clearOverride: (_ id: String, _ old: SettingValue, _ new: SettingValue) -> (() -> Void)? = { _, _, _ in nil }
     public var loginItemEnabled: () -> Bool = { false }
     /// nil = done, else the error.
     public var setLoginItem: (Bool) -> String? = { _ in nil }
@@ -91,7 +92,7 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var orderIndex = 0
 
     /// Earlier contents of the files this window wrote (nil = the file did not exist), newest last.
-    private var undoStack: [(url: URL, text: String?)] = []
+    private var undoStack: [UndoStep] = []
 
     public static let orderChoices = ["custom", "left-to-right", "top-to-bottom"]
 
@@ -127,11 +128,11 @@ public final class SettingsModel: ObservableObject {
         SettingsRegistry.entry(id)?.value(in: configuration) ?? .text("")
     }
 
-    /// The key has a line in `config.toml`.
+    /// The key has a line in `config.toml` (or a value other than the default, in a form the line editor does not see).
     public func isSet(_ id: String) -> Bool {
         guard let e = SettingsRegistry.entry(id) else { return false }
         if case .presetTables = e.kind { return !configuration.presetsInConfigFile.isEmpty }
-        return ConfigEditor.value(in: configText, table: e.table, key: e.key) != nil
+        return ConfigEditor.value(in: configText, table: e.table, key: e.key) != nil || e.value(in: configuration) != e.defaultValue
     }
 
     public func overrideNote(_ id: String) -> String? { environment.overrideNote(id) }
@@ -196,9 +197,14 @@ public final class SettingsModel: ObservableObject {
 
     // MARK: - keyboard (§24.3)
 
-    /// One key down in the window. true = used (the window does not pass it on).
+    /// One key down in the window. true = used (the window does not pass it on). A held key's repeats only move
+    /// (focus, list selection, the split editor's cursor): they never write, record or confirm.
     @discardableResult
-    public func handle(_ key: PhysicalKey, _ mods: Modifiers = []) -> Bool {
+    public func handle(_ key: PhysicalKey, _ mods: Modifiers = [], isRepeat: Bool = false) -> Bool {
+        if isRepeat, !repeatMoves(key, mods) {
+            if case .editingText = interaction, ![.returnKey, .escape, .tab].contains(key) { return false }  // the field's
+            return true  // swallowed: a held key writes, records or confirms once
+        }
         switch interaction {
         case .recording(let id, let keys): return record(key, mods, id: id, keys: keys)
         case .splitEditor(let slot, let editor): return splitEditorKey(key, mods, slot: slot, editor: editor)
@@ -225,6 +231,7 @@ public final class SettingsModel: ObservableObject {
         switch key {
         case .tab: moveFocus(mods.contains(.shift) ? -1 : 1); return true
         case .escape: onClose(); return true
+        case .x where mods == .shift: resetFocused(); return true  // §20.1: the left-hand cmd+delete
         default: break
         }
         guard let stop = focusedStop else { return false }
@@ -238,6 +245,20 @@ public final class SettingsModel: ObservableObject {
         case .button(let b):
             if key == .space || key == .returnKey { press(b); return true }
             return verticalFocus(key)
+        }
+    }
+
+    /// The keys whose repeats only move a cursor or the focus.
+    private func repeatMoves(_ key: PhysicalKey, _ mods: Modifiers) -> Bool {
+        guard mods.subtracting(.shift).isEmpty else { return false }
+        let arrows: Set<PhysicalKey> = [.up, .down, .left, .right, .w, .a, .s, .d]
+        switch interaction {
+        case .recording, .editingText: return false
+        case .splitEditor: return arrows.union([.q, .e]).contains(key)  // the editor writes only when it saves
+        case .browsing:
+            if [.tab, .up, .down, .w, .s].contains(key) { return true }  // w / s move only inside lists
+            if case .field("presets.*")? = focusedStop { return arrows.contains(key) }
+            return false
         }
     }
 
@@ -278,13 +299,13 @@ public final class SettingsModel: ObservableObject {
             }
         case .chord, .key, .keyList:
             if key == .space || key == .returnKey { startRecording(id); return true }
-            if key == .delete { clear(e); return true }
+            if key == .delete || key == .x { clear(e); return true }  // x: §20.1 left hand, like the lists
         case .text:
             if key == .returnKey || key == .space { if case .text(let s) = v { startText(.field(id), s) }; return true }
-            if key == .delete { set(id, .text("")); return true }
+            if key == .delete || key == .x { set(id, .text("")); return true }
         case .chordList:
             if key == .returnKey || key == .space { if case .list(let l) = v { startText(.field(id), l.joined(separator: ", ")) }; return true }
-            if key == .delete { set(id, .list([])); return true }
+            if key == .delete || key == .x { set(id, .list([])); return true }
         case .addressList: return favoritesKey(key, mods)
         case .modeMap: return perMonitorKey(key, mods)
         case .presetTables: return slotsKey(key, mods)
@@ -384,6 +405,32 @@ public final class SettingsModel: ObservableObject {
         environment.setRecording(false)
     }
 
+    /// The window lost the keyboard (another app, another window): a recording ends, so zonepad's chords are its own
+    /// again — they would otherwise pass through to every app until the window comes back.
+    public func cancelRecording() {
+        if case .recording = interaction { stopRecording() }
+    }
+
+    /// Chords that belong to macOS or to every app (close, quit, switch apps, Spotlight, hide, minimise, the edit
+    /// commands): never recorded — saving one would take it from every app.
+    static func isSystemChord(_ c: KeyChord) -> Bool {
+        let cmd: Modifiers = .command
+        if c.modifiers == cmd || c.modifiers == [.command, .shift] {
+            let keys: Set<PhysicalKey> = [.w, .q, .tab, .space, .h, .m, .grave, .c, .v, .x, .z, .a, .s, .n, .o, .p, .f, .t, PhysicalKey(code: 43)]  // 43 = comma (Settings)
+            if keys.contains(c.key) { return true }
+        }
+        let others: [KeyChord] = [
+            KeyChord(modifiers: [.command, .option], key: .escape),  // Force Quit
+            KeyChord(modifiers: [.command, .option], key: .h),  // hide others
+            KeyChord(modifiers: [.command, .option], key: .space),  // Finder search
+            KeyChord(modifiers: [.command, .control], key: .q),  // lock screen
+            KeyChord(modifiers: [.command, .control], key: .f),  // full screen
+            KeyChord(modifiers: [.command, .control], key: .space),  // emoji
+            KeyChord(modifiers: .control, key: .space),  // input source
+        ]
+        return others.contains(c)
+    }
+
     private func record(_ key: PhysicalKey, _ mods: Modifiers, id: String, keys: [String]) -> Bool {
         guard let e = SettingsRegistry.entry(id) else { stopRecording(); return true }
         if mods.isEmpty || mods == [.shift] {
@@ -395,6 +442,10 @@ public final class SettingsModel: ObservableObject {
         case .chord:
             guard !mods.isDisjoint(with: [.control, .option, .command]) else {
                 message = SettingsText.needsModifier; environment.beep(); return true
+            }
+            let chord = KeyChord(modifiers: mods, key: key)
+            guard !Self.isSystemChord(chord) else {  // recording goes on
+                message = SettingsText.systemChord(chord.text); environment.beep(); return true
             }
             stopRecording()
             set(id, .text(KeyChord(modifiers: mods, key: key).text))
@@ -418,57 +469,108 @@ public final class SettingsModel: ObservableObject {
     @discardableResult
     public func set(_ id: String, _ value: SettingValue) -> Bool {
         guard let e = SettingsRegistry.entry(id) else { return false }
-        var ops: [ConfigEditor.Operation] = []
         if let literal = e.literal(for: value) {
-            ops.append(.set(table: e.table, key: e.key, literal: literal))
-        } else {
-            ops.append(.remove(table: e.table, key: e.key))
+            return writeKey(e, [.set(table: e.table, key: e.key, literal: literal)]) { text, _ in
+                ConfigEditor.value(in: text, table: e.table, key: e.key) == literal  // zonepad's own line took effect
+            }
         }
-        // an alias goes when its key is written (`[multi] key` → `[keys] multi`)
-        for alias in SettingsRegistry.entries { if case .alias(let of) = alias.kind, of == id { ops.append(.remove(table: alias.table, key: alias.key)) } }
-        return writeConfig(ops, stop: .field(id), clearing: id)
+        return reset(id)
     }
 
-    /// cmd+delete: the focused field back to its default (its line removed).
-    public func reset(_ id: String) {
-        guard let e = SettingsRegistry.entry(id) else { return }
-        writeConfig([.remove(table: e.table, key: e.key)], stop: .field(id), clearing: id)
+    /// cmd+delete (shift+x): the field back to its default — its line goes, and an alias of it too (`[multi] key`).
+    @discardableResult
+    public func reset(_ id: String) -> Bool {
+        guard let e = SettingsRegistry.entry(id) else { return false }
+        return writeKey(e, [.remove(table: e.table, key: e.key)]) { _, c in e.value(in: c) == e.defaultValue }
     }
 
     private func resetFocused() {
         guard case .field(let id)? = focusedStop, let e = SettingsRegistry.entry(id) else { return }
         switch e.kind {
         case .presetTables:  // every slot config.toml sets goes back to layouts.toml / the default
-            let ops = configuration.presetsInConfigFile.map { ConfigEditor.Operation.removeTable("presets.\($0.rawValue)") }
-            writeConfig(ops, stop: .field(id), clearing: id)
+            let keys = configuration.presetsInConfigFile
+            let ops = keys.map { ConfigEditor.Operation.removeTable("presets.\($0.rawValue)") }
+            writeConfig(ops, stop: .field(id), entry: nil, done: SettingsText.saved(id)) { _, c in c.presetsInConfigFile.isEmpty }
         default: reset(id)
         }
     }
 
-    @discardableResult
-    private func writeConfig(_ ops: [ConfigEditor.Operation], stop: SettingsStop, clearing id: String?) -> Bool {
-        let old = try? String(contentsOf: configURL, encoding: .utf8)
-        let result = ConfigEditor.edit(old ?? "", ops) { (text: String) throws(ConfigError) in
-            _ = try ConfigurationLoader.parse(text)
+    /// `ops` on the key plus the removal of its aliases (`[multi] key` goes when `[keys] multi` is written).
+    private func writeKey(_ e: SettingEntry, _ ops: [ConfigEditor.Operation],
+                          took: @escaping (String, ZonepadConfiguration) -> Bool) -> Bool {
+        var all = ops
+        for alias in SettingsRegistry.entries {
+            if case .alias(let of) = alias.kind, of == e.id { all.append(.remove(table: alias.table, key: alias.key)) }
         }
+        return writeConfig(all, stop: .field(e.id), entry: e, done: SettingsText.saved(e.id), took: took)
+    }
+
+    /// Edits config.toml: refused while the file itself does not parse, when the parser refuses the result, and when
+    /// the change would not take effect (the key is written in a form the line editor cannot change: a sub-table, an
+    /// inline table, a dotted key). Nothing is written then, and 「Saved」 shows only for a write that changed the file.
+    @discardableResult
+    private func writeConfig(_ ops: [ConfigEditor.Operation], stop: SettingsStop, entry: SettingEntry?, done: String,
+                             took: (String, ZonepadConfiguration) -> Bool) -> Bool {
+        let old = try? String(contentsOf: configURL, encoding: .utf8)
+        let before: ZonepadConfiguration
+        do { before = try ConfigurationLoader.parse(old ?? "").0 } catch {
+            message = SettingsText.fileBroken(error); environment.beep(); return false  // not the field's fault
+        }
+        var after = before
+        let result = ConfigEditor.edit(old ?? "", ops) { (text: String) throws(ConfigError) in
+            after = try ConfigurationLoader.parse(text).0
+        }
+        let text: String
         switch result {
         case .failure(let e):
-            fail(stop, e)
+            // the file parsed and zonepad's literals are valid TOML: a syntax error is the key's form in the file
+            if e.code == .ze401 { refuseForm(stop) } else { fail(stop, e) }
             return false
-        case .success(let text):
-            fieldErrors[stop] = nil
-            if text != (old ?? "") {
-                do { try Self.write(text, to: configURL) } catch {
-                    message = SettingsText.writeFailed(configURL.path, "\(error)"); environment.beep(); return false
-                }
-                undoStack.append((configURL, old))
-            }
-            if let id { environment.clearOverride(id) }
-            if let id { message = SettingsText.saved(id) }
-            environment.reload()
-            refresh()
-            return true
+        case .success(let t): text = t
         }
+        guard took(text, after) else { refuseForm(stop); return false }
+        fieldErrors[stop] = nil
+        guard text != (old ?? "") else { message = SettingsText.noChange; return true }
+        do {
+            try Self.write(text, to: configURL)
+            // read back: what is on disk is what was meant, else the original goes back
+            guard (try? String(contentsOf: configURL, encoding: .utf8)) == text else {
+                if let old { try? Self.write(old, to: configURL) } else { try? FileManager.default.removeItem(at: configURL) }
+                message = SettingsText.writeFailed(configURL.path, SettingsText.readBackDiffers); environment.beep(); return false
+            }
+        } catch {
+            message = SettingsText.writeFailed(configURL.path, "\(error)"); environment.beep(); return false
+        }
+        environment.reload()
+        var restore: [() -> Void] = []
+        if let entry {
+            let was = entry.value(in: before), now = entry.value(in: after)
+            // §24 controller note: the window's value drops the menu / CLI override — only when the value changed
+            if was != now, let back = environment.clearOverride(entry.id, was, now) { restore.append(back) }
+        }
+        if ops.contains(where: { if case .removeTable = $0 { return true }; return false }) {
+            undoStack.append(.file(url: configURL, before: old, after: text, restore: restore))
+        } else {
+            let lines = ops.compactMap { op -> UndoStep.KeyLine? in
+                switch op {
+                case .set(let table, let key, _), .remove(let table, let key):
+                    return UndoStep.KeyLine(table: table, key: key, literal: old.flatMap { ConfigEditor.value(in: $0, table: table, key: key) })
+                case .removeTable: return nil
+                }
+            }
+            undoStack.append(.keys(lines, created: old == nil, restore: restore))
+        }
+        message = done
+        refresh()
+        return true
+    }
+
+    private func refuseForm(_ stop: SettingsStop) {
+        let name: String
+        if case .field(let id) = stop { name = id } else { name = "this setting" }
+        fieldErrors[stop] = ConfigError(message: SettingsText.formNotEditable(name), code: .ze401)
+        message = SettingsText.formNotEditable(name)
+        environment.beep()
     }
 
     private func fail(_ stop: SettingsStop, _ e: ConfigError) {
@@ -484,23 +586,65 @@ public final class SettingsModel: ObservableObject {
         do { try LayoutsFile.update(url: layoutsURL, change) } catch {
             message = SettingsText.writeFailed(layoutsURL.path, "\(error)"); environment.beep(); return false
         }
-        undoStack.append((layoutsURL, old))
+        let now = try? String(contentsOf: layoutsURL, encoding: .utf8)
+        guard now != old else { message = SettingsText.noChange; return true }
+        if let now { undoStack.append(.file(url: layoutsURL, before: old, after: now, restore: [])) }
         message = done
         environment.reload()
         refresh()
         return true
     }
 
-    /// cmd+z: the last write of this window goes back (while the window is open).
+    /// One write of this window, as undo puts it back.
+    enum UndoStep {
+        struct KeyLine { var table: String?; var key: String; var literal: String? }
+        /// config.toml keys: each key's earlier literal (nil = no line) — put back on the file as it is now, so
+        /// edits made outside the window since then stay.
+        /// `created`: the write made the file — an undo that leaves it empty removes it.
+        case keys([KeyLine], created: Bool, restore: [() -> Void])
+        /// A whole file (layouts.toml, removed config tables): put back only while it is still what the window wrote.
+        case file(url: URL, before: String?, after: String, restore: [() -> Void])
+    }
+
+    /// cmd+z: the last write of this window goes back (while the window is open), with the overrides it dropped.
     public func undo() {
         guard let last = undoStack.popLast() else { message = SettingsText.nothingToUndo; return }
-        do {
-            if let text = last.text { try Self.write(text, to: last.url) } else { try FileManager.default.removeItem(at: last.url) }
-        } catch {
-            message = SettingsText.writeFailed(last.url.path, "\(error)"); environment.beep(); return
+        let restore: [() -> Void]
+        switch last {
+        case .keys(let lines, let created, let r):
+            restore = r
+            let current = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+            let ops = lines.map { l -> ConfigEditor.Operation in
+                l.literal.map { .set(table: l.table, key: l.key, literal: $0) } ?? .remove(table: l.table, key: l.key)
+            }
+            switch ConfigEditor.edit(current, ops, validate: { (t: String) throws(ConfigError) in _ = try ConfigurationLoader.parse(t) }) {
+            case .failure(let e):
+                message = SettingsText.undoRefused(e); environment.beep(); return
+            case .success(let text):
+                // the window made the file and nothing but its empty table headers are left: the file goes again
+                let leftover = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                if created, leftover.allSatisfy({ $0.isEmpty || ($0.hasPrefix("[") && $0.hasSuffix("]")) }) {
+                    try? FileManager.default.removeItem(at: configURL)
+                } else if text != current {
+                    do { try Self.write(text, to: configURL) } catch {
+                        message = SettingsText.writeFailed(configURL.path, "\(error)"); environment.beep(); return
+                    }
+                }
+            }
+        case .file(let url, let before, let after, let r):
+            restore = r
+            guard (try? String(contentsOf: url, encoding: .utf8)) == after else {
+                message = SettingsText.undoChangedOutside(url.lastPathComponent); environment.beep(); return
+            }
+            do {
+                if let before { try Self.write(before, to: url) } else { try FileManager.default.removeItem(at: url) }
+            } catch {
+                message = SettingsText.writeFailed(url.path, "\(error)"); environment.beep(); return
+            }
         }
-        message = SettingsText.undone
         environment.reload()
+        restore.forEach { $0() }
+        message = SettingsText.undone
         refresh()
     }
 
@@ -676,8 +820,8 @@ public final class SettingsModel: ObservableObject {
     /// x: a custom slot empties, one of the nine goes back to its default; a slot config.toml sets loses its table.
     private func clearSlot(_ key: PresetKey) {
         if slotInConfig(key) {
-            writeConfig([.removeTable("presets.\(key.rawValue)")], stop: .field("presets.*"), clearing: nil)
-            message = SettingsText.slotCleared(key)
+            writeConfig([.removeTable("presets.\(key.rawValue)")], stop: .field("presets.*"), entry: nil,
+                        done: SettingsText.slotCleared(key)) { _, c in !c.presetsInConfigFile.contains(key) }
             return
         }
         writeLayouts(SettingsText.slotCleared(key)) { $0.presets[key] = nil }

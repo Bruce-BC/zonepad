@@ -169,6 +169,21 @@ public final class WindowModeService {
         apply()
     }
 
+    /// §24: the settings window saved these `[window_mode]` keys — only they go back to config.toml, the rest of the
+    /// saved modes stay. Returns how to put the saved modes back (the window's undo); nil = nothing was saved over them.
+    public func dropSaved(defaultMode: Bool, monitors: Set<String>) -> (() -> Void)? {
+        guard let saved = modeStore.table else { return nil }
+        let t = saved.returning(defaultMode: defaultMode, monitors: monitors, to: service.configuration.windowModes)
+        guard t != saved else { return nil }
+        save(t)
+        return { [weak self] in
+            guard let self else { return }
+            self.modeStore.set(saved)
+            self.reportStoreProblems()
+            self.apply()
+        }
+    }
+
     /// Saved until changed or reset; the configuration's own modes are not a saved table (config.toml rules again).
     private func save(_ t: WindowModeTable) {
         modeStore.set(t == service.configuration.windowModes ? nil : t)
