@@ -124,4 +124,25 @@ final class ConfigEditorTests: XCTestCase {
         XCTAssertEqual(ConfigEditor.inlineTable(["B": "\"magnet\"", "A": "\"locked\""]), "{ \"A\" = \"locked\", \"B\" = \"magnet\" }")
         XCTAssertEqual(ConfigEditor.inlineTable([:]), "{}")
     }
+    /// Task 11 fix round 1: CRLF files are edited line by line and keep their line ending; a BOM stays in front.
+    func testCRLFKeepsItsLineEndings() throws {
+        let text = "# mine\r\ngap = 1\r\n\r\n[overlay]\r\ndim = 0.3\r\n"
+        let changed = ConfigEditor.set(text, table: "overlay", key: "dim", literal: "0.4")
+        XCTAssertEqual(changed, "# mine\r\ngap = 1\r\n\r\n[overlay]\r\ndim = 0.4\r\n")
+        let added = ConfigEditor.set(text, table: nil, key: "cursor_follows_focus", literal: "true")
+        XCTAssertEqual(added, "# mine\r\ngap = 1\r\ncursor_follows_focus = true\r\n\r\n[overlay]\r\ndim = 0.3\r\n")
+        XCTAssertEqual(ConfigEditor.value(in: text, table: nil, key: "gap"), "1")
+        XCTAssertEqual(ConfigEditor.remove(text, table: nil, key: "gap"), "# mine\r\n\r\n[overlay]\r\ndim = 0.3\r\n")
+        XCTAssertNoThrow(try ConfigurationLoader.parse(changed))
+        // a multi-line array keeps CRLF inside too
+        let multi = "[favorites]\r\nlist = [\r\n  \"1.1.1\",\r\n]\r\n"
+        XCTAssertEqual(ConfigEditor.set(multi, table: "favorites", key: "list", literal: "[\"1.1.2\"]"),
+                       "[favorites]\r\nlist = [\"1.1.2\"]\r\n")
+    }
+    func testBOMStaysInFront() throws {
+        let text = "\u{FEFF}gap = 1\n"
+        XCTAssertEqual(ConfigEditor.value(in: text, table: nil, key: "gap"), "1")
+        XCTAssertEqual(ConfigEditor.set(text, table: nil, key: "gap", literal: "2"), "\u{FEFF}gap = 2\n")
+        XCTAssertEqual(ConfigEditor.set(text, table: "overlay", key: "dim", literal: "0.4"), "\u{FEFF}gap = 1\n\n[overlay]\ndim = 0.4\n")
+    }
 }

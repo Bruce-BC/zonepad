@@ -1,3 +1,5 @@
+import Foundation
+
 /// spec §24.2 ZP-86: the settings window's line-preserving `config.toml` edits — pure text in, text out.
 /// Only the line of the key that changed is touched: comments, blank lines, key order and keys zonepad does not know
 /// stay as they are. A new key goes to the end of its table (the table is appended when missing); a key reset to its
@@ -163,14 +165,26 @@ private struct Document {
 
     var lines: [String]
     var statements: [Statement] = []
+    /// A byte order mark in front of the text (kept in front of the result).
+    private var bom = ""
+    /// The file's line ending: `\r\n` when it has one (the result uses it throughout), else `\n`.
+    private var newline = "\n"
 
     init(_ text: String) {
-        lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var body = text
+        if body.unicodeScalars.first == "\u{FEFF}" { bom = "\u{FEFF}"; body.unicodeScalars.removeFirst() }
+        // "\r\n" is one Character in Swift: split on the normalised text, write the file's own ending back
+        if body.contains("\r\n") { newline = "\r\n"; body = body.replacingOccurrences(of: "\r\n", with: "\n") }
+        lines = body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if lines.last == "" { lines.removeLast() }  // the final newline comes back in `text`
         scan()
     }
 
-    var text: String { lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n" }
+    var text: String {
+        guard !lines.isEmpty else { return bom }
+        let joined = lines.joined(separator: "\n") + "\n"  // a multi-line value holds "\n" inside one element
+        return bom + (newline == "\n" ? joined : joined.replacingOccurrences(of: "\n", with: newline))
+    }
 
     var isBlank: Bool { lines.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }
 
