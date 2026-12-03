@@ -233,7 +233,85 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - 전체 화면을 끝낸 직후 배치가 구역에 정확히 맞지 않는 경우가 있음 (16절 · 20절)
 - 주의 — 설치본: 다른 모니터에 전체 화면 앱이 떠 있을 때 그 모니터로 매핑하면 창이 전체 화면 뒤 (그 모니터의 데스크톱) 로 넘어가 안 보임 · 지금은 그 모니터의 전체 화면을 먼저 끝낸 뒤 매핑 · 다음 버전에서 전체 화면 앱이 튕겨져 나와 이런 일이 생기지 않음 (20절)
 
-## 14. 설정 `~/.config/zonepad/config.toml`
+## 14. 설정
+
+### 14.1 설정 창 — 주 경로 (예정, 설치본에 없음 — 구현 Task 11 · 설치 전)
+
+- 열기: 메뉴 막대 「설정…」 (`cmd+,`) · CLI `zonepad settings`
+- 원칙: 모든 option 을 파일을 열지 않고 키보드만으로 변경 · 파일 (`config.toml` · `layouts.toml`) 은 저장 형식 · 아래 14.3 은 고급 사용자용
+- 탭 8개 (`cmd+1`–`cmd+8`): General · Keys · Layouts · Window modes · Monitors · Appearance · Advanced · Support
+- 키
+  - `tab` · `shift+tab` = 다음 · 이전 칸 (탭 안 모든 칸 순회 · 끝에서 처음으로) · `↑` `↓` = 목록이 아닌 칸에서 같은 이동
+  - 켜기 / 끄기 칸 = `space` · 선택 칸 = `←` `→` (`a` `d`) · 숫자 칸 = `←` `→` 한 단계 · `return` = 직접 입력
+  - 단축키 칸 = `space` 로 녹화 시작 → 다음 chord · `esc` 취소 · `delete` 비우기 (끌 수 있는 키 = 꺼짐 · 나머지 = 기본값) · 녹화 중에는 zonepad prefix 도 창으로 전달
+  - 글자 칸 (창 label · issue 저장소 · reserved) = `return` 입력 · `return` 저장 · `esc` 취소 · `tab` 저장 후 다음
+  - `cmd+delete` = 그 칸 기본값 (파일에서 그 줄 삭제) · `cmd+z` = 마지막 변경 되돌리기 (창이 열려 있는 동안) · `esc` · `cmd+w` = 닫기
+- 저장: 칸을 바꾸는 즉시 · 저장 버튼 없음 · 바꾼 key 의 줄만 고침 (주석 · 순서 · 모르는 key 보존) · 새 key 는 그 table 끝 · 기본값으로 되돌리면 그 줄 삭제
+- 검증: 저장 전에 앱과 같은 parser 로 결과를 읽음 → 오류면 파일 그대로 · 그 칸 아래 빨간 줄 (`ZE402` 값 · `ZE403` 키 충돌)
+- 메뉴 · CLI 로 바꾼 값 (배치 구역 고정 on/off · `pin mode` · 창 모드 `modes.json`) 은 그 칸에 주황 안내 · 설정 창에서 저장하면 메뉴 · CLI 값을 버리고 설정값이 적용
+- Layouts 탭: 12칸 (`1 2 3 / q w e / a s d / z x c`) 그림 · 화살표 (`w a s d`) 로 칸 선택 · `return` = 창 안 분할 편집기 (overlay 편집기와 같은 키 · 같은 `layouts.toml`) · `r` 이름 · `v` 빈 `z x c` 칸으로 복사 · `x` 지우기 (`z x c` = 비움 · 9칸 = 기본값) · `config.toml` 의 `[presets.<칸>]` 이 정한 칸은 자물쇠 표시 · `x` = 그 table 삭제
+- Layouts 탭 즐겨찾기: `↑` `↓` (`w` `s`) 선택 · `alt+↑/↓` 이동 · `delete` (`x`) 삭제 · `return` = 수정 또는 「Add favourite…」 에 주소 입력
+- Window modes 탭: 기본 모드 · 모니터별 모드 (모니터마다 한 줄 · `←` `→` = Default · Normal · Magnet · Locked · 연결 안 된 모니터 UUID 도 표시) · 고정 구역 재할당 (`on_occupied`)
+- Monitors 탭: 모니터 번호 규칙 (Custom · Left to right · Top to bottom) · 실제 배치 그림 + 순서 목록 (`alt+↑/↓` 이동 즉시 저장 · `x` 자동 순서) · 고정 규칙이면 목록 잠김 → Custom 선택으로 풀기 · 「Show」 = 모니터 번호 잠깐 표시
+- Advanced 탭: 배치 구역 고정 · placement trace · log 수준 · issue 저장소 · 보고서 만들기 · 설정 파일 Finder 에서 보기
+- Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
+- `zonepad doctor` 에 `settings: prefix … · animation … · window mode default … · on_occupied …` 한 줄
+- 바뀌는 규칙: `config.toml` 이 있어도 빠진 key = 기본값 (지금 설치본은 `[focus]` table 이 없으면 전역 focus 단축키가 꺼짐) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
+
+### 14.2 설정 표 (설정 등록부에서 생성 — 손으로 고치지 않음)
+
+<!-- settings-table:begin -->
+| key | tab | default | values | help |
+|---|---|---|---|---|
+| `prefix` | general | alt+tab | ctrl/alt/cmd + key | The chord that starts a zonepad session (shows the monitor numbers). |
+| `overlay.show_on_prefix` | general | true | true · false | Off: the first prefix arms silently and a second one shows the numbers. |
+| `wildcard.enabled` | general | true | true · false | First tab on the monitor numbers jumps to an empty monitor; preset tab falls back to its orientation default. |
+| `placement.target_fullscreen` | general | exit | exit · refuse | exit: pop the full-screen app out and place · refuse: leave both as they are. |
+| `gap` | general | 1 | 0–40 | Points between placed windows and the screen edge. |
+| `cursor_follows_focus` | general | false | true · false | The mouse pointer moves to the window zonepad focuses. |
+| `modal_timeout_ms` | general | 3000 | 500–30000 | A session with no key for this long ends by itself. |
+| `look.native` | general | true | true · false | Off: the window picker always uses zonepad's own replica. |
+| `multi.enabled` | general | true | true · false | The multi key on the monitor numbers picks several windows to place one by one. |
+| `multi.allow_same_zone` | general | false | true · false | A zone already filled in this batch may take another window. |
+| `multi.visible_cards` | general | 5 | 1–8 | Cards in the right-edge deck; the rest show as +N. |
+| `focus_control.prefix` | keys | alt+` | ctrl/alt/cmd + key | The chord that opens the window picker (focus-control). |
+| `focus.west` | keys | alt+a | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the west. |
+| `focus.south` | keys | alt+s | ctrl/alt/cmd + key · "" = off | Global chord: focus the window below. |
+| `focus.north` | keys | alt+w | ctrl/alt/cmd + key · "" = off | Global chord: focus the window above. |
+| `focus.east` | keys | alt+d | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the east. |
+| `keys.mode_cycle` | keys | (off) | ctrl/alt/cmd + key · "" = off | Global chord: every monitor goes normal → magnet → locked. |
+| `keys.confirm` | keys | space | one key | Confirms inside a session, like return. |
+| `keys.multi` | keys | g | one key | On the monitor numbers: open the multi picker. |
+| `keys.order` | keys | r | one key | On the monitor numbers: open the monitor order editor. |
+| `keys.split_editor` | keys | t | one key | On the preset screen: open the split editor. |
+| `keys.session_focus` | keys | a, s, w, d | 4 keys | On the monitor numbers: focus west, south, north, east. |
+| `keys.notice` | keys | b | one key · "" = off | On the monitor numbers: select a pending notice. |
+| `keys.unlock` | keys | (off) | one key · "" = off | On the monitor numbers: release the window from the locked mode. |
+| `multi.skip_key` | keys | x | one key | On the zone screen: drop the deck's top window. |
+| `focus_control.labels` | keys | 12345qwertasdfgzxcvb | text | Label keys of the window picker and hints, front to back (1–20 distinct keys). |
+| `reserved` | keys | ctrl+a, ctrl+space, ctrl+alt+space, cmd+space, alt+space | chords | Chords doctor checks zonepad's own chords against. |
+| `multi.key` | — | g | old name of keys.multi | Read for older files; the Keys tab writes keys.multi and removes this line. |
+| `presets.*` | layouts | (none) | name · grid · cols · rows | The 12 slots: edit, rename, copy or clear a split. |
+| `favorites.list` | layouts | (none) | zone addresses | Zone addresses the grave key cycles through (monitor.preset.zones, e.g. 1.3.12). |
+| `window_mode.default` | window_modes | normal | normal · magnet · locked | normal: move freely · magnet: snap to zones · locked: stay where placed. |
+| `window_mode.per_monitor` | window_modes | (none) | display UUID → normal · magnet · locked | A monitor's own mode over the default. |
+| `pinning.on_occupied` | window_modes | swap | swap · overlap · block | swap: trade places · overlap: on top · block: refuse. |
+| `monitors.order` | monitors | custom | custom · left-to-right · top-to-bottom · UUID array | custom: the order list below · left-to-right or top-to-bottom: fixed (the list is locked). |
+| `animation.mode` | appearance | ghost | ghost · live · none | ghost: a plate travels · live: the window moves · none: at once. |
+| `animation.duration_ms` | appearance | 250 | 0–2000 | How long a move takes. |
+| `overlay.dim` | appearance | 0.25 | 0–1 | How much the rest of the screen darkens. |
+| `overlay.label_white` | appearance | 0.92 | 0–1 | How white the numbers are. |
+| `overlay.label_alpha` | appearance | 0.85 | 0.3–1 | Opacity of the numbers and labels. |
+| `overlay.outline_width` | appearance | 0.5 | 0–10 | Outline width as a percentage of the font size; 0 = none. |
+| `overlay_delay_ms` | appearance | 0 | 0–2000 | Wait before the numbers show; a session finished sooner shows nothing. |
+| `pinning.enabled` | advanced | true | true · false | Zones a placed window covers are locked for the next placements. |
+| `merge_release_grace_ms` | advanced | 80 | 0–500 | Keys released within this time count as released together. |
+| `debug.placement_trace` | advanced | false | true · false | Log each placement's frames to ~/Library/Logs/Zonepad/placement.log (no titles). |
+| `debug.log_level` | advanced | info | info · debug | debug: more lines in the app log. |
+| `report.issues_repo` | advanced | (off) | text | owner/name of the GitHub repository bug reports open; empty = the guideline only. |
+<!-- settings-table:end -->
+
+### 14.3 고급: 설정 파일 `~/.config/zonepad/config.toml`
 
 - 저장하면 바로 반영 · 오류가 있으면 직전 설정 유지 + 줄 번호 알림 · 세션 중 바뀐 설정은 세션이 끝난 뒤 적용
 
@@ -306,6 +384,7 @@ grid = ["123",
 | `zonepad pin on\|off\|status\|clear` | 배치 구역 고정 켜기 · 끄기 · 상태 (켜짐 여부 · 값 출처 · 고정 개수) · 기록 지우기 |
 | `zonepad doctor` | 권한 · 설정 · 단축키 충돌 · `prefix → overlay: N ms` · `wildcard: on\|off` |
 | `zonepad reload` · `zonepad quit` | 설정 다시 읽기 · 앱 종료 |
+| `zonepad settings` | 설정 창 열기 (예정, 설치본에 없음 — 14.1) |
 
 - Mission Control 진단 (§20.2 spike): `zonepad debug mc-dump [--overlay] [--out <path>]` → Mission Control 을 잠시 열어 Dock AX tree · overlay 층을 기록하고 닫음 · 결과 `~/Library/Logs/Zonepad/mc-dump-*.json` · 같은 이름 `.txt` 요약 · 창 제목은 `--titles` 때만
 - 배치 진단 기록: `[debug] placement_trace = true` → 배치마다 시작 · 전체 화면 해제 확인 읽기 · 적용 frame · 0.2 · 0.5 · 1.0 초 뒤 frame · Space 전환 시각을 `~/Library/Logs/Zonepad/placement.log` 에 한 줄씩 · 창 제목은 기록 안 함 · 끄면 파일 안 만듦
@@ -314,6 +393,7 @@ grid = ["123",
 
 - 상태 표시: 정상 · 권한 없음 · Secure Input · 설정 오류 (줄 번호)
 - 항목: 설정 다시 읽기 · 설정 열기 · 로그인 시 시작 · 종료
+- 「설정…」 (`cmd+,`) — 설정 창 (예정, 설치본에 없음 — 14.1)
 - 「배치 구역 고정」 항목: check 표시 = 지금 켜짐 여부 · 누르면 켜기 / 끄기
 
 ## 18. 문제 해결

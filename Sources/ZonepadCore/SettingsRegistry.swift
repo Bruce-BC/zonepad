@@ -278,7 +278,7 @@ public enum SettingsRegistry {
 
     /// The MANUAL settings table (markdown), generated from the entries.
     public static func manualTable() -> String {
-        var lines = ["| key | tab | default | values | |", "|---|---|---|---|---|"]
+        var lines = ["| key | tab | default | values | help |", "|---|---|---|---|---|"]
         for e in entries {
             let tab = e.tab?.rawValue ?? "—"
             lines.append("| `\(e.id)` | \(tab) | \(e.defaultText.replacingOccurrences(of: "|", with: "\\|")) | "

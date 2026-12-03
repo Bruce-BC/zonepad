@@ -139,3 +139,21 @@ final class SettingsRegistryTests: XCTestCase {
         for e in SettingsRegistry.entries { XCTAssertTrue(table.contains("| `\(e.id)` |"), e.id) }
     }
 }
+
+/// §24.4: the MANUAL settings table is the registry's (`ZONEPAD_WRITE_MANUAL=1 swift test --filter ManualSettingsTable`
+/// writes it).
+final class ManualSettingsTableTests: XCTestCase {
+    func testManualTableIsGeneratedFromTheRegistry() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("docs/MANUAL.md")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let begin = "<!-- settings-table:begin -->\n", end = "<!-- settings-table:end -->"
+        let b = try XCTUnwrap(text.range(of: begin)), e = try XCTUnwrap(text.range(of: end))
+        let expected = SettingsRegistry.manualTable() + "\n"
+        if ProcessInfo.processInfo.environment["ZONEPAD_WRITE_MANUAL"] == "1" {
+            try (String(text[..<b.upperBound]) + expected + String(text[e.lowerBound...])).write(to: url, atomically: true, encoding: .utf8)
+            return
+        }
+        XCTAssertEqual(String(text[b.upperBound..<e.lowerBound]), expected, "run ZONEPAD_WRITE_MANUAL=1 swift test --filter ManualSettingsTable")
+    }
+}
