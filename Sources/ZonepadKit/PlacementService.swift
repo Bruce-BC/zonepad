@@ -51,6 +51,8 @@ public final class PlacementService {
     /// §16.21 fix 1: apps whose `AXEnhancedUserInterface` zonepad turned off, and how many landings still need it off
     /// (windows of one app placed together, e.g. a §17.8 batch, share one bypass).
     private var enhancedUIBypass: [Int32: (count: Int, window: WindowPort)] = [:]
+    /// §16.23: bypasses of landings a swap stopped, waiting for the same window's next landing (or a release).
+    private var carriedBypass: [WindowPort] = []
 
     public init(accessibility: AccessibilityPort, displays: DisplayPort, feedback: FeedbackPort,
                 mover: WindowMover, configuration: ZonepadConfiguration) {
@@ -177,6 +179,7 @@ public final class PlacementService {
         let landing = Landing(window: window, final: final, resizable: resizable,
                               order: currentIndex == monitorIndex ? .sizeFirst : .positionFirst,
                               traceID: traceID, mover: activeMover)
+        if takeCarried(window) { landing.bypass = true }  // §16.23: a swap stopped this window's landing first
         // An earlier landing of this window stops now, before the mover starts: a `live` move writes in-between
         // frames that its verify reads would take for drift and pull back to its old target. Its enhanced-UI
         // bypass passes to this placement, so enhanced UI never comes back on in between.
@@ -215,32 +218,64 @@ public final class PlacementService {
                          excludingFrame: excludingFrame, isMoving: moving)
     }
 
-    /// `swap`: places `window` at `address` and sends the window pinned at `pin` to the moving window's previous frame.
-    /// - Both windows' in-flight work (animation, full-screen wait, verify / correct) ends first (DIRECTIVES §7 ②).
-    /// - The previous frame is the moving window's frame re-read from the OS now — its own pin frame when it sits in a
-    ///   pinned zone — fitted into a visible frame when it was full screen or off every display (§7 ①).
-    /// - The pinned window moves only when the placement went ahead; it lands at once (the coordinator animates one
-    ///   window at a time, and that one is the moving window). When it cannot be found or reached the moving window
-    ///   stays placed (an overlap, in effect): a `swap-failed` trace line, no beep. A window that ignores the move is
-    ///   left by its landing's verify loop (`gave-up`), its pin kept where it is.
+    /// `swap`: places `window` at `address` and sends the window pinned there to the moving window's previous frame.
+    /// - First every animation settles and the moving window's waits and landings end (DIRECTIVES §7 ②); a landing's
+    ///   enhanced-UI bypass passes to the window's next landing, so enhanced UI never comes back on in between (§16.21).
+    /// - Then the OS state decides (DIRECTIVES §7 ①): the moving window's frame is read again, the pins are evaluated
+    ///   again (an unsettled record adopts its window's real frame) and the swap is planned once more — the partner,
+    ///   and the §16.23 fallbacks (two or more pinned windows, a previous frame overlapping the target: overlap).
+    /// - The previous frame = that re-read frame (its settled pin frame when it sits in its pinned zone), fitted into a
+    ///   visible frame when it was full screen or off every display.
+    /// - The pinned window moves only when the placement went ahead; it lands at once through the verified path (the
+    ///   coordinator animates one window at a time, and that one is the moving window). When it cannot be found or
+    ///   reached the moving window stays placed (an overlap, in effect): a `swap-failed` trace line, no beep. A window
+    ///   that ignores the move is left by its landing's verify loop (`gave-up`), its pin kept where it is.
     /// - Both pin records follow: the moving window's at its zone (`place`), the other's at the frame it lands on.
     @discardableResult
-    public func swap(_ address: ZoneAddress, window: WindowPort?, with pin: PinStore.Pin,
-                     visualFrom: Rect? = nil) -> PlacementOutcome {
+    public func swap(_ address: ZoneAddress, window: WindowPort?, visualFrom: Rect? = nil) -> PlacementOutcome {
         mover.settleAll()
-        guard let window, let current = window.frame else { feedback.beep(); return .noWindow }
-        let displaced = pinnedWindow(pin, other: window)
-        stopInFlight(window)
-        if let displaced { stopInFlight(displaced) }
-        let previous = OccupiedPlacement.displacedFrame(previous: pins.pinnedFrame(pid: window.pid, near: current) ?? current,
-                                                        fullScreen: window.isFullScreen, displays: orderedDisplays())
+        guard let window, window.frame != nil else { feedback.beep(); return .noWindow }
+        endWaits(for: window)
+        stopLandings(window)
+        guard let current = window.frame else { releaseCarried(window); feedback.beep(); return .noWindow }
+        let ordered = orderedDisplays()
+        let currentIndex = MonitorOrdering.index(containing: (current.midX, current.midY), in: ordered)
+        let own = pins.pinnedFrame(pid: window.pid, near: current, settledOnly: true) ?? current
+        let previous = OccupiedPlacement.displacedFrame(previous: own, fullScreen: window.isFullScreen, displays: ordered)
+        let pinsNow = pins(excludingPid: window.pid, excludingFrame: current)
+        var zoneFrames: [Int: Rect] = [:]
+        for zone in address.zones {
+            let single = ZoneAddress(monitor: address.monitor, preset: address.preset, zones: [zone])
+            zoneFrames[zone] = try? PlacementPlanner.target(for: single, displays: ordered, currentIndex: currentIndex,
+                                                            configuration: configuration).frame
+        }
+        let plan = OccupiedPlacement.plan(policy: .swap, zones: address.zones, zoneFrames: zoneFrames,
+                                          pinned: pinsNow.map(\.frame), previous: previous)
+        var partner: (pin: PinStore.Pin, window: WindowPort?)?
+        if case .swap(let frame) = plan.action, let pin = pinsNow.first(where: { $0.frame == frame }) {
+            let found = pinnedWindow(pin, other: window)
+            if let found { endWaits(for: found); stopLandings(found) }
+            partner = (pin, found)
+        }
         let outcome = place(address, window: window, visualFrom: visualFrom)
         switch outcome {
-        case .placed, .movedOnly, .exitingFullScreen, .exitingTargetFullScreen: break
-        case .noWindow, .failed, .refusedTargetFullScreen: return outcome  // nothing moved: the pinned window stays
+        case .placed, .movedOnly: break
+        case .exitingFullScreen, .exitingTargetFullScreen: releaseCarried(window)  // the landing comes after the wait
+        case .noWindow, .failed, .refusedTargetFullScreen:  // nothing moved: the pinned window stays
+            releaseCarried(window)
+            if let w = partner?.window { releaseCarried(w) }
+            return outcome
         }
-        guard let displaced, let from = displaced.frame else {
-            traceSwap(pid: pin.pid, event: "swap-failed", frame: pin.frame, detail: "reason=gone to=\(PlacementTrace.text(previous))")
+        guard let partner else {
+            // planned again on the OS state: no pinned window there any more, or a §16.23 fallback (overlap)
+            let reason = plan.occupants.isEmpty ? "no-pinned-window" : plan.occupants.count >= 2 ? "pins" : "previous-overlaps"
+            traceSwap(pid: window.pid, event: "swap-skipped", frame: current, detail: "reason=\(reason)")
+            return outcome
+        }
+        guard let displaced = partner.window, let from = displaced.frame else {
+            if let w = partner.window { releaseCarried(w) }
+            traceSwap(pid: partner.pin.pid, event: "swap-failed", frame: partner.pin.frame,
+                      detail: "reason=gone to=\(PlacementTrace.text(previous))")
             return outcome
         }
         let traceID = traceSwap(pid: displaced.pid, event: "swap", frame: from, detail: "to=\(PlacementTrace.text(previous))")
@@ -258,10 +293,25 @@ public final class PlacementService {
         return nil
     }
 
-    /// Ends `window`'s full-screen waits and landings (verify / correct) now, before it is moved again.
-    private func stopInFlight(_ window: WindowPort) {
-        endWaits(for: window)
-        for old in landings where old.window.isSameWindow(as: window) { end(old, event: "superseded", frame: nil, updatePin: false) }
+    /// Ends `window`'s landings (verify / correct) now, before it is moved again. A landing's enhanced-UI bypass is
+    /// not released: it is carried to the window's next landing (`takeCarried`), or released by `releaseCarried`.
+    private func stopLandings(_ window: WindowPort) {
+        for old in landings where old.window.isSameWindow(as: window) {
+            if old.bypass { old.bypass = false; carriedBypass.append(old.window) }
+            end(old, event: "superseded", frame: nil, updatePin: false)
+        }
+    }
+
+    /// Takes one bypass `stopLandings` kept for `window`; true = the new landing owns it.
+    private func takeCarried(_ window: WindowPort) -> Bool {
+        guard let i = carriedBypass.firstIndex(where: { $0.isSameWindow(as: window) }) else { return false }
+        carriedBypass.remove(at: i)
+        return true
+    }
+
+    /// No landing took `window`'s carried bypass: release it (enhanced UI back on when it was the last).
+    private func releaseCarried(_ window: WindowPort) {
+        while takeCarried(window) { releaseBypass(pid: window.pid, traceID: nil) }
     }
 
     /// The displaced window's move: lands at once through the verified path (§16.21), its pin recorded like `place`'s.
@@ -273,6 +323,7 @@ public final class PlacementService {
         let final = resizable ? frame : Rect(x: frame.x, y: frame.y, width: from.width, height: from.height)
         let landing = Landing(window: window, final: final, resizable: resizable,
                               order: fromIndex == toIndex ? .sizeFirst : .positionFirst, traceID: traceID, mover: immediate)
+        if takeCarried(window) { landing.bypass = true }
         landings.append(landing)
         immediate.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: frame, from: from, visualFrom: nil)
         if let reached = window.frame, PinStore.near(reached, final) {
@@ -429,13 +480,16 @@ public final class PlacementService {
     private func releaseBypass(_ l: Landing) {
         guard l.bypass else { return }
         l.bypass = false
-        let pid = l.window.pid
+        releaseBypass(pid: l.window.pid, traceID: l.traceID)
+    }
+
+    private func releaseBypass(pid: Int32, traceID: Int?) {
         guard var entry = enhancedUIBypass[pid] else { return }
         entry.count -= 1
         guard entry.count == 0 else { enhancedUIBypass[pid] = entry; return }
         enhancedUIBypass[pid] = nil
         entry.window.setAppEnhancedUserInterface(true)
-        if let id = l.traceID { trace.record(pid: pid, placement: id, event: "enhancedUI", frame: nil, detail: "restored") }
+        if let id = traceID { trace.record(pid: pid, placement: id, event: "enhancedUI", frame: nil, detail: "restored") }
     }
 
     /// Stops every landing now (no more corrections) and turns enhanced UI back on — before quitting. Full-screen

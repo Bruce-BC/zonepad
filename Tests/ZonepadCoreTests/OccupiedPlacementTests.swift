@@ -8,6 +8,7 @@ final class OccupiedPlacementTests: XCTestCase {
                                3: Rect(x: 0, y: 100, width: 100, height: 100), 4: Rect(x: 100, y: 100, width: 100, height: 100)]
     let pinA = Rect(x: 0, y: 0, width: 100, height: 100)      // window A pinned in zone 1
     let pinB = Rect(x: 100, y: 100, width: 100, height: 100)  // window B pinned in zone 4
+    let pinB2 = Rect(x: 100, y: 0, width: 100, height: 100)   // window B pinned in zone 2 (I3 case)
     let movingFrom = Rect(x: 500, y: 500, width: 300, height: 200)
 
     func target(_ zones: Set<Int>) -> Rect {
@@ -88,6 +89,32 @@ final class OccupiedPlacementTests: XCTestCase {
     func testSwapFallbackIsOneFunction() {
         XCTAssertNil(OccupiedPlacement.swapFallback(occupants: 1))
         XCTAssertEqual(OccupiedPlacement.swapFallback(occupants: 3), "고정 창 3개 — 겹쳐 배치")
+    }
+
+    /// §16.23 (review I3): A pinned in 1, B in 2; A merged over 1-2 — B's place (zone 1) is under A: overlap.
+    func testSwapWhosePreviousFrameOverlapsTheTargetOverlaps() {
+        let plan = OccupiedPlacement.plan(policy: .swap, zones: [1, 2], zoneFrames: frames, pinned: [pinB2],
+                                          previous: frames[1]!)
+        XCTAssertEqual(plan.action, .overlap)
+        XCTAssertEqual(plan.occupants, [pinB2])
+        XCTAssertEqual(plan.caption, "자리 겹침 — 겹쳐 배치")
+        XCTAssertEqual(plan.moves(target: target([1, 2]), movingFrom: frames[1]!, previous: frames[1]!),
+                       [OccupiedPlacement.Move(from: frames[1]!, to: target([1, 2]), moving: true)], "B stays")
+        // A elsewhere (zone 4): the swap is defined
+        XCTAssertEqual(OccupiedPlacement.plan(policy: .swap, zones: [1, 2], zoneFrames: frames, pinned: [pinB2],
+                                              previous: frames[4]!).action, .swap(pinB2))
+        // overlap / block do not look at the previous frame
+        XCTAssertEqual(OccupiedPlacement.plan(policy: .overlap, zones: [1, 2], zoneFrames: frames, pinned: [pinB2],
+                                              previous: frames[1]!).caption, nil)
+        XCTAssertEqual(OccupiedPlacement.plan(policy: .block, zones: [1, 2], zoneFrames: frames, pinned: [pinB2],
+                                              previous: frames[1]!).action, .refuse)
+    }
+
+    func testPreviousFrameRuleUsesTheTenPercentZoneRule() {
+        XCTAssertNil(OccupiedPlacement.swapFallback(previous: Rect(x: 90, y: 0, width: 50, height: 100), zones: [1],
+                                                    zoneFrames: frames), "exactly 10 % of zone 1")
+        XCTAssertEqual(OccupiedPlacement.swapFallback(previous: Rect(x: 89, y: 0, width: 50, height: 100), zones: [1],
+                                                      zoneFrames: frames), "자리 겹침 — 겹쳐 배치")
     }
 
     // MARK: - where the displaced window goes

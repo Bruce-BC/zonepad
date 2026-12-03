@@ -138,10 +138,30 @@ enum LockedZoneStyle {
     static func glyphSize(zone r: CGRect) -> Double { (min(r.width, r.height) * 0.12).clamped(to: 14...48) }
 }
 
+/// How one zone of the zone screen is drawn (§16.6 · §16.23 · §17.8). Batch-filled wins, then the lock (`block`);
+/// under `swap` / `overlap` a pinned zone is drawn like a free one plus its mark, with the extra dim only while it is
+/// neither lit nor pending — the target of the lock-on is always the brightest (review I1).
+enum ZoneLook: Equatable {
+    case filled
+    case locked
+    case occupied(PinMark, dimmed: Bool)
+    case free
+
+    static func of(zone: Int, lit: Set<Int>, pending: Set<Int>, locked: Set<Int>, pinMark: PinMark, filled: Set<Int>) -> ZoneLook {
+        if filled.contains(zone) { return .filled }
+        guard locked.contains(zone) else { return .free }
+        if pinMark == .lock { return .locked }
+        return .occupied(pinMark, dimmed: !lit.contains(zone) && !pending.contains(zone))
+    }
+}
+
 /// §16.23 ZP-69: a pinned zone that still takes the window (`swap` / `overlap`): a dim between the overlay's and the
 /// lock's, and the mark centred just under the number (y grows downwards in the painter).
 enum OccupiedZoneStyle {
     static func dim(base: Double) -> Double { min(0.85, base + 0.15) }
+    /// The ⇄ mark uses the numbers' opacity (`LabelPainter` applies `label_alpha` and the outline itself).
+    static let swapMarkAlpha = 1.0
+    static func swapMarkSize(glyph: Double) -> Double { glyph * 1.3 }
     static func markCenter(zone r: CGRect, labelSize: Double) -> CGPoint {
         CGPoint(x: r.midX, y: min(r.maxY - LockedZoneStyle.glyphSize(zone: r), r.midY + labelSize * 0.75))
     }
@@ -242,40 +262,34 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         case .presets(let display, let presets, let recent, let cursor):
             guard display.id == displayID else { return }
             drawPresetCard(presets, recent: recent, cursor: cursor)
-        case .zones(let display, let grid, let frames, _, let pending, let rejected, let locked, let caption, let deck, let pinMark):
+        case .zones(let display, let grid, let frames, let lit, let pending, let rejected, let locked, let caption, let deck, let pinMark):
             guard display.id == displayID else { return }
             for (zone, text) in ZoneLabelStyle.labels(grid) {
                 guard let f = frames[zone] else { continue }
                 let r = local(f)
-                if let deck, deck.filled.contains(zone) {
+                let look = ZoneLook.of(zone: zone, lit: lit, pending: pending, locked: locked, pinMark: pinMark,
+                                       filled: deck?.filled ?? [])
+                switch look {
+                case .filled:
                     // §17.8: filled in this batch (a pinned zone of the batch looks the same) — dimmer, the app icon small
-                    DeckPainter.drawFilled(r, text: text, icon: deck.filledIcons[zone], style: style)
+                    DeckPainter.drawFilled(r, text: text, icon: deck?.filledIcons[zone], style: style)
                     continue
-                }
-                if locked.contains(zone), pinMark != .lock {
-                    // §16.23: a pinned window holds it but the zone takes the window — a lighter dim, the number as
-                    // usual and under it ⇄ (swap) or two overlapping squares (overlap)
-                    NSColor(white: 0, alpha: OccupiedZoneStyle.dim(base: style.dim)).setFill()
-                    NSBezierPath(rect: r).fill()
-                    if rejected.contains(zone) {
-                        stroke(r, color: .systemRed, width: 3 * style.borderScale)
-                    } else {
-                        stroke(r, color: NSColor(white: style.labelWhite, alpha: 0.45), width: style.borderScale)
-                    }
-                    let size = (min(r.width, r.height) * 0.3).clamped(to: 18...160)
-                    label(text, in: r, size: size)
-                    let mark = OccupiedZoneStyle.markCenter(zone: r, labelSize: size)
-                    let glyph = LockedZoneStyle.glyphSize(zone: r)
-                    if pinMark == .swap { drawSwapMark(center: mark, size: glyph) } else { drawOverlapMark(center: mark, size: glyph) }
-                    continue
-                }
-                if locked.contains(zone) {
+                case .locked:
                     // §16.6: a pinned window holds it — dimmer than the rest, a lock instead of the number
                     NSColor(white: 0, alpha: LockedZoneStyle.dim(base: style.dim)).setFill()
                     NSBezierPath(rect: r).fill()
                     stroke(r, color: NSColor(white: style.labelWhite, alpha: 0.3), width: style.borderScale)
                     drawLock(center: CGPoint(x: r.midX, y: r.midY), size: LockedZoneStyle.glyphSize(zone: r))
                     continue
+                case .occupied(_, let dimmed):
+                    // §16.23: a pinned window holds it but the zone takes the window — a lighter dim only while it is
+                    // not the target (lock-on: the lit / pending target stays the brightest, review I1)
+                    if dimmed {
+                        NSColor(white: 0, alpha: OccupiedZoneStyle.dim(base: style.dim)).setFill()
+                        NSBezierPath(rect: r).fill()
+                    }
+                case .free:
+                    break
                 }
                 if rejected.contains(zone) {
                     stroke(r, color: .systemRed, width: 3 * style.borderScale)
@@ -284,7 +298,14 @@ final class OverlayPainter: NSObject, CALayerDelegate {
                 } else {
                     stroke(r, color: NSColor(white: style.labelWhite, alpha: 0.6), width: style.borderScale)
                 }
-                label(text, in: r, size: (min(r.width, r.height) * 0.3).clamped(to: 18...160))
+                let size = (min(r.width, r.height) * 0.3).clamped(to: 18...160)
+                label(text, in: r, size: size)
+                if case .occupied(let mark, _) = look {
+                    // ⇄ (swap) or two overlapping squares (overlap) under the number
+                    let centre = OccupiedZoneStyle.markCenter(zone: r, labelSize: size)
+                    let glyph = LockedZoneStyle.glyphSize(zone: r)
+                    if mark == .swap { drawSwapMark(center: centre, size: glyph) } else { drawOverlapMark(center: centre, size: glyph) }
+                }
             }
             if let caption { drawCaption(caption) }
             if let deck, deck.more > 0, let badge = deck.badge {
@@ -330,10 +351,12 @@ final class OverlayPainter: NSObject, CALayerDelegate {
         LabelPainter.badge(text, center: c, side: side, style: style)
     }
 
-    /// §16.23 swap mark: ⇄ in the label white, the size of the lock glyph.
+    /// §16.23 swap mark: ⇄ drawn like the numbers (label white, `label_alpha`, the soft outline), so it reads on light
+    /// windows too (review minor).
     private func drawSwapMark(center c: CGPoint, size s: Double) {
-        let r = CGRect(x: c.x - s, y: c.y - s / 2, width: 2 * s, height: s)
-        LabelPainter.draw("⇄", in: r, size: s, alpha: 0.8 * style.labelAlpha, style: style)
+        let size = OccupiedZoneStyle.swapMarkSize(glyph: s)
+        let r = CGRect(x: c.x - size, y: c.y - size / 2, width: 2 * size, height: size)
+        LabelPainter.draw("⇄", in: r, size: size, alpha: OccupiedZoneStyle.swapMarkAlpha, style: style)
     }
 
     /// §16.23 overlap mark: two overlapping rounded squares (the back one outlined, the front one filled).

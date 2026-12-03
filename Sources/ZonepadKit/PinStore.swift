@@ -79,9 +79,10 @@ public final class PinStore: @unchecked Sendable {
 
     /// §16.23: the frame zonepad placed the window of `pid` at, when it is still within the tolerance of `frame` (its
     /// frame now); nil = no such record. Changes nothing.
-    public func pinnedFrame(pid: Int32, near frame: Rect) -> Rect? {
+    /// `settledOnly`: only a record holding a frame the window really reached (not a planned one).
+    public func pinnedFrame(pid: Int32, near frame: Rect, settledOnly: Bool = false) -> Rect? {
         lock.lock(); defer { lock.unlock() }
-        return records.first { $0.pid == pid && Self.near($0.frame, frame) }?.frame
+        return records.first { $0.pid == pid && (!settledOnly || $0.settled) && Self.near($0.frame, frame) }?.frame
     }
 
     /// Number of records `pinnedFrames` would keep; changes nothing.

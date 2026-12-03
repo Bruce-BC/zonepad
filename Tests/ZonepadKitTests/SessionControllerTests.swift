@@ -785,6 +785,36 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(r.fb.beeps, 0)
     }
 
+    /// Review I3 / §16.23 [제안]: A pinned in 1 and B in 2 on a quad; A over 1-2 → overlap, the preview says so.
+    func testSwapWhosePreviousFrameOverlapsTheTargetOverlapsAndSaysSo() {
+        let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
+        let b = FakeWindow(frame: Rect(x: 50, y: 50, width: 300, height: 200), pid: 300)
+        pinned(r, b, at: "2.3.2", id: 9)
+        let a = FakeWindow(frame: Rect(x: 10, y: 10, width: 300, height: 200), pid: 200)
+        pinned(r, a, at: "2.3.1", id: 8)
+        r.ax.focused = a
+        prefix(s); tap(s, .digit2); tap(s, .digit3)
+        down(s, .digit1); down(s, .digit2)
+        guard case .zones(_, _, _, _, _, _, _, let caption, _, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(caption, "자리 겹침 — 겹쳐 배치")
+        up(s, .digit2); up(s, .digit1)
+        XCTAssertEqual(a.setFrameCalls.last, r.expected("2.3.12"))
+        XCTAssertEqual(b.setFrameCalls.count, 1, "B stays")
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    /// Review minor: a favourite whose placement falls back to overlap says so on its name plate.
+    func testFavoriteOverTwoPinnedWindowsSaysItOverlaps() {
+        let r = Rig(); let o = FakeOverlay()
+        let s = makeSession(r, o, config: favConfig(["2.3.12"]))
+        pinned(r, FakeWindow(frame: Rect(x: 10, y: 10, width: 300, height: 200), pid: 200), at: "2.3.1", id: 8)
+        pinned(r, FakeWindow(frame: Rect(x: 50, y: 50, width: 300, height: 200), pid: 300), at: "2.3.2", id: 9)
+        let w = win(1000, 600); r.ax.focused = w
+        prefix(s); tap(s, .grave)
+        guard case .zones(_, _, _, _, _, _, _, let caption, _, _) = o.lastScene else { return XCTFail() }
+        XCTAssertEqual(caption, "★1 2.3.12 · 고정 창 2개 — 겹쳐 배치")
+    }
+
     func testPinModeOverrideTakesEffectInTheNextSession() {
         let r = Rig(); let o = FakeOverlay(); let s = makeSession(r, o)
         r.service.pins.occupiedOverride = .block

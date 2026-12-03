@@ -350,7 +350,9 @@ public final class SessionController {
             case .previewFavorite(let index, let address):
                 // the name plate keeps the number `zonepad list favorites` prints, even when locks shortened the cycle
                 let number = (service.favorites().firstIndex(of: address) ?? index) + 1
-                let caption = "★\(number) \(address.text(using: configuration.presets[address.preset]))"  // §16.20 letters
+                var caption = "★\(number) \(address.text(using: configuration.presets[address.preset]))"  // §16.20 letters
+                // §16.23: a swap that falls back to overlap says so here too
+                if let note = occupiedPlan(address, configuration: configuration, fresh: false).plan.caption { caption += " · \(note)" }
                 guard let s = zonesScene(address.monitor, address.preset, lit: address.zones, pending: [],
                                          configuration: configuration, caption: caption) else {
                     hidePlate(configuration); continue
@@ -425,8 +427,8 @@ public final class SessionController {
                 // §16.23: under swap / overlap the pins there are read again for the same reason
                 let occupied = occupiedPlan(address, configuration: configuration, fresh: true)
                 if occupied.plan.action == .refuse { feedback.beep(); continue }
-                if let pin = occupied.swapWith {
-                    service.swap(address, window: target, with: pin, visualFrom: visualFrom)
+                if occupied.swapWith != nil {
+                    service.swap(address, window: target, visualFrom: visualFrom)  // planned again on the OS state
                 } else {
                     _ = service.place(address, window: target, visualFrom: visualFrom)  // free zone, or overlap
                 }
@@ -899,9 +901,9 @@ public final class SessionController {
             DeckLayout.layout(count: batchRemaining.count, visible: configuration.multi.visibleCards, in: $0.visibleFrame).cards.first
         }
         if last { service.plateReservedBySession = false }  // the session ends: the last move may travel (§5.10)
-        let outcome = occupied.swapWith.map {
-            service.swap(address, window: window, with: $0, visualFrom: last ? visualFrom : nil)
-        } ?? service.place(address, window: window, visualFrom: last ? visualFrom : nil)
+        let outcome = occupied.swapWith != nil
+            ? service.swap(address, window: window, visualFrom: last ? visualFrom : nil)
+            : service.place(address, window: window, visualFrom: last ? visualFrom : nil)
         switch outcome {
         case .placed(let r), .movedOnly(let r): batchPlacedFrames.append((r, ref))
         case .exitingFullScreen, .exitingTargetFullScreen: if let planned { batchPlacedFrames.append((planned, ref)) }
@@ -1125,8 +1127,10 @@ public final class SessionController {
               let grid = configuration.presets[address.preset] else { return (none, nil) }
         let frames = zoneFrames(grid, on: display, configuration: configuration)
         let locks = zoneLocks(display: display, preset: address.preset, frames: frames, configuration: configuration, fresh: fresh)
+        // §16.23: the target's frame as read for this session decides the previous-frame fallback (the service plans
+        // the swap again on a fresh read)
         let plan = OccupiedPlacement.plan(policy: service.pins.occupiedPolicy(configuration), zones: address.zones,
-                                          zoneFrames: frames, pinned: locks.pins.map(\.frame))
+                                          zoneFrames: frames, pinned: locks.pins.map(\.frame), previous: geometry()?.frame)
         guard case .swap(let frame) = plan.action else { return (plan, nil) }
         return (plan, locks.pins.first { $0.frame == frame })
     }
