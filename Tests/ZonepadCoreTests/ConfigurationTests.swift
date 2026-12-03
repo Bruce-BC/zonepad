@@ -91,6 +91,37 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(c.focus[.south], ZonepadConfiguration.defaults.focus[.south])
         XCTAssertEqual(c.focus[.east], ZonepadConfiguration.defaults.focus[.east])
     }
+    /// Task 11 fix round 1: a default-filled focus direction steps aside for a chord the user wrote (the Task 9 rule) —
+    /// configs that loaded before the missing-key rule still load; only the clashing direction is off, with a warning.
+    func testDefaultFocusDirectionStepsAsideForAUserChord() throws {
+        let alt = { (k: PhysicalKey) in KeyChord(modifiers: .option, key: k) }
+        var (c, w) = try ConfigurationLoader.parse("[focus_control]\nprefix = \"alt+s\"\n")
+        XCTAssertEqual(c.focusControlPrefix, alt(.s))
+        XCTAssertNil(c.focus[.south])
+        XCTAssertEqual(c.focus[.west], alt(.a)); XCTAssertEqual(c.focus[.north], alt(.w)); XCTAssertEqual(c.focus[.east], alt(.d))
+        XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.south:"), w[0]); XCTAssertTrue(w[0].contains("focus_control.prefix"))
+
+        (c, w) = try ConfigurationLoader.parse("[keys]\nmode_cycle = \"alt+w\"\n")
+        XCTAssertEqual(c.keys.modeCycle, alt(.w)); XCTAssertNil(c.focus[.north]); XCTAssertEqual(c.focus[.south], alt(.s))
+        XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.north:"), w[0])
+
+        (c, w) = try ConfigurationLoader.parse("[focus]\neast = \"alt+a\"\n")
+        XCTAssertEqual(c.focus[.east], alt(.a)); XCTAssertNil(c.focus[.west], "the default west steps aside for the written east")
+        XCTAssertEqual(c.focus[.south], alt(.s)); XCTAssertEqual(c.focus[.north], alt(.w))
+        XCTAssertEqual(w.count, 1); XCTAssertTrue(w[0].hasPrefix("focus.west:"), w[0])
+
+        (c, w) = try ConfigurationLoader.parse("reserved = [\"alt+a\"]\n")
+        XCTAssertNil(c.focus[.west], "a reserved chord is left to the app"); XCTAssertEqual(w.count, 1)
+    }
+    /// Two focus directions the user wrote with one chord: ZE403 on the later line.
+    func testWrittenFocusDirectionsMustDiffer() {
+        XCTAssertThrowsError(try ConfigurationLoader.parse("[focus]\nwest = \"ctrl+h\"\neast = \"ctrl+h\"\n")) { e in
+            let e = e as! ConfigError
+            XCTAssertEqual(e.code, .ze403); XCTAssertEqual(e.line, 3); XCTAssertTrue(e.message.contains("focus.west"), e.message)
+        }
+        // written chords still clash with each other as before
+        XCTAssertThrowsError(try ConfigurationLoader.parse("[focus]\nsouth = \"alt+s\"\n[focus_control]\nprefix = \"alt+s\"\n"))
+    }
     /// §24.3: `""` = off for the optional keys (the settings window's delete).
     func testEmptyStringTurnsOptionalKeysOff() throws {
         let c = try ConfigurationLoader.parse("[keys]\nnotice = \"\"\nunlock = \"\"\nmode_cycle = \"\"\n").0

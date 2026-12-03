@@ -660,17 +660,6 @@ public struct ConfigurationLoader {
         if let s = raw.focusControl?.prefix {
             c.focusControlPrefix = try globalChord(s, "focus_control", "prefix")
         }
-        // §17.3: the picker chord is matched before the prefix and the focus chords; equal chords would hide one
-        var others: [(name: String, table: String?, key: String, chord: KeyChord)] = [("prefix", nil, "prefix", c.prefix)]
-        for d in Direction.allCases {
-            if let chord = c.focus[d] { others.append(("focus.\(d.rawValue)", "focus", d.rawValue, chord)) }
-        }
-        if let clash = others.first(where: { $0.chord == c.focusControlPrefix }) {
-            let line = raw.focusControl?.prefix != nil ? lineOf(key: "prefix", table: "focus_control", in: text)
-                                                       : lineOf(key: clash.key, table: clash.table, in: text)
-            throw ConfigError(line: line, message: "focus_control.prefix '\(c.focusControlPrefix.text)' is the same chord as "
-                              + "\(clash.name); choose another chord for one of them", code: .ze403)
-        }
 
         if let m = raw.multi {
             if let b = m.enabled { c.multi.enabled = b }
@@ -718,6 +707,42 @@ public struct ConfigurationLoader {
                 for s in list { keys.append(try key(s, "session_focus")) }
                 c.keys.sessionFocus = keys
             }
+        }
+        // Task 11 fix round 1: a focus direction the file does not set is its default (§24.2) — like the notice key
+        // below, that default never turns a config that loaded before into an error: it steps aside (off, with a
+        // warning) for a chord the user wrote. Directions the user wrote are checked against each other.
+        let focusKeys: [(Direction, String?)] = [(.west, raw.focus?.west), (.south, raw.focus?.south),
+                                                 (.north, raw.focus?.north), (.east, raw.focus?.east)]
+        var written: [(name: String, chord: KeyChord)] = []
+        if raw.prefix != nil { written.append(("prefix", c.prefix)) }
+        if raw.focusControl?.prefix != nil { written.append(("focus_control.prefix", c.focusControlPrefix)) }
+        if raw.keys?.modeCycle != nil, let m = c.keys.modeCycle { written.append(("keys.mode_cycle", m)) }
+        for (d, s) in focusKeys where s != nil {
+            guard let chord = c.focus[d] else { continue }
+            if let earlier = written.first(where: { $0.name.hasPrefix("focus.") && $0.chord == chord }) {
+                throw ConfigError(line: lineOf(key: d.rawValue, table: "focus", in: text),
+                                  message: "focus.\(d.rawValue) '\(chord.text)' is the same chord as \(earlier.name); "
+                                  + "choose another chord", code: .ze403)
+            }
+            written.append(("focus.\(d.rawValue)", chord))
+        }
+        if raw.reserved != nil { written += c.reserved.map { ("reserved", $0) } }
+        for (d, s) in focusKeys where s == nil {
+            guard let chord = c.focus[d], let taken = written.first(where: { $0.chord == chord }) else { continue }
+            c.focus[d] = nil
+            warnings.append("focus.\(d.rawValue): the default '\(chord.text)' is already \(taken.name); focus \(d.rawValue) is off "
+                            + "(set focus.\(d.rawValue) to a free chord to use it)")
+        }
+        // §17.3: the picker chord is matched before the prefix and the focus chords; equal chords would hide one
+        var others: [(name: String, table: String?, key: String, chord: KeyChord)] = [("prefix", nil, "prefix", c.prefix)]
+        for d in Direction.allCases {
+            if let chord = c.focus[d] { others.append(("focus.\(d.rawValue)", "focus", d.rawValue, chord)) }
+        }
+        if let clash = others.first(where: { $0.chord == c.focusControlPrefix }) {
+            let line = raw.focusControl?.prefix != nil ? lineOf(key: "prefix", table: "focus_control", in: text)
+                                                       : lineOf(key: clash.key, table: clash.table, in: text)
+            throw ConfigError(line: line, message: "focus_control.prefix '\(c.focusControlPrefix.text)' is the same chord as "
+                              + "\(clash.name); choose another chord for one of them", code: .ze403)
         }
         // §23.1: the mode cycle is an idle chord like the prefix, the focus chords and the picker chord
         if let cycle = c.keys.modeCycle {
