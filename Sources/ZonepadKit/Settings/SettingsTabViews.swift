@@ -69,6 +69,10 @@ struct SupportTab: View {
                     Text(SettingsText.supportLine).font(.system(size: 13, weight: .medium))
                     Text(SettingsText.versionLine(version: model.environment.version, build: model.environment.buildCommit))
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {  // §29.2: About — the short line and the address (English in every language)
+                        Text(SettingsText.copyrightLine()).font(.system(size: 11)).foregroundStyle(.secondary)
+                        if let url = SettingsText.copyrightURL { Link(SettingsText.copyrightLink, destination: url).font(.system(size: 11)) }
+                    }
                 }
             }
             .padding(.horizontal, 12)

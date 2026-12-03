@@ -64,9 +64,9 @@ final class SupportLinksTests: XCTestCase {
         let url = Self.root.appendingPathComponent("support.json")
         let r = SupportLinks.load(contentsOf: url)
         XCTAssertEqual(r.problems, [])
-        let dict = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: String])
-        XCTAssertEqual(r.links.githubSponsors?.absoluteString ?? "", dict[SupportLinks.githubSponsorsKey] ?? "")
-        XCTAssertEqual(r.links.koFi?.absoluteString ?? "", dict[SupportLinks.koFiKey] ?? "")
+        let dict = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        XCTAssertEqual(r.links.githubSponsors?.absoluteString ?? "", (dict[SupportLinks.githubSponsorsKey] as? String) ?? "")
+        XCTAssertEqual(r.links.koFi?.absoluteString ?? "", (dict[SupportLinks.koFiKey] as? String) ?? "")
     }
 
     // MARK: - scripts/gen-support.sh: README badges and FUNDING.yml from the same file
@@ -76,7 +76,7 @@ final class SupportLinksTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("zp-support-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try json.write(to: dir.appendingPathComponent("support.json"), atomically: true, encoding: .utf8)
-        try "# zonepad\n\n<!-- support:begin -->\nold\n<!-- support:end -->\n\n- rest\n"
+        try "# zonepad\n\n<!-- support:begin -->\nold\n<!-- support:end -->\n\n- rest\n\n<!-- copyright:begin -->\nstale text\n<!-- copyright:end -->\n"
             .write(to: dir.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
         return dir
     }

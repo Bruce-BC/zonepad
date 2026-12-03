@@ -46,6 +46,7 @@ enum SettingsText {
         case .revealConfig: return L10n.t("settings.button.revealConfig.title")
         case .sponsors: return L10n.t("settings.button.sponsors.title")
         case .koFi: return L10n.t("settings.button.koFi.title")
+        case .acknowledgements: return L10n.t("settings.button.acknowledgements.title")
         case .checkConflicts: return L10n.t("settings.button.checkConflicts.title")
         case .testPrefix: return L10n.t("settings.button.testPrefix.title")
         }
@@ -58,6 +59,7 @@ enum SettingsText {
         case .revealConfig: return L10n.t("settings.button.revealConfig.label")
         case .sponsors: return L10n.t("settings.button.sponsors.label")
         case .koFi: return L10n.t("settings.button.koFi.label")
+        case .acknowledgements: return L10n.t("settings.button.acknowledgements.label")
         case .checkConflicts: return L10n.t("settings.button.checkConflicts.label")
         case .testPrefix: return L10n.t("settings.button.testPrefix.label")
         }
@@ -70,6 +72,7 @@ enum SettingsText {
         case .revealConfig: return L10n.t("settings.button.revealConfig.help")
         case .sponsors: return L10n.t("settings.button.sponsors.help")
         case .koFi: return L10n.t("settings.button.koFi.help")
+        case .acknowledgements: return L10n.t("settings.button.acknowledgements.help")
         case .checkConflicts: return L10n.t("settings.button.checkConflicts.help")
         case .testPrefix: return L10n.t("settings.button.testPrefix.help")
         }
@@ -105,6 +108,10 @@ enum SettingsText {
     }
 
     static var supportLine: String { L10n.t("settings.supportLine") }
+    /// §29.2: the same in every language (the copyright line is not translated, §24.5).
+    static func copyrightLine(buildYear: Int = ZonepadKitVersion.buildYear) -> String { CopyrightNotice.zonepad.shortLine(buildYear: buildYear) }
+    static var copyrightLink: String { CopyrightNotice.zonepad.linkText }
+    static var copyrightURL: URL? { URL(string: CopyrightNotice.zonepad.url) }
     static var supportNoLinks: String { L10n.t("settings.supportNoLinks") }
     static func versionLine(version: String, build: String?) -> String {
         L10n.t("settings.versionLine", version, build ?? L10n.t("settings.unknown"))

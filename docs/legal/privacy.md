@@ -76,3 +76,5 @@ zonepad is not directed at children under 13 (or the age required by local law),
 
 - If this policy changes, we update the date above and post the new version on the website.
 - Contact: TODO(user) — support address or contact page.
+
+© 2026 Bruce Kang

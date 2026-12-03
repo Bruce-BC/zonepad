@@ -24,6 +24,13 @@ expect LSMinimumSystemVersion 14.0
 # build stamp (spec §16.6b) present and non-empty
 if C=$(/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' "$PLIST" 2>/dev/null) && [ -n "$C" ]; then ok "ZonepadBuildCommit = $C"; else bad "ZonepadBuildCommit missing"; fi
 
+# spec §29: Finder's copyright line and the bundled third-party notices
+if C=$(/usr/libexec/PlistBuddy -c 'Print :NSHumanReadableCopyright' "$PLIST" 2>/dev/null) && [[ "$C" == "Copyright © "*" Bruce Kang. All rights reserved." ]] && [[ "$C" != *@* ]]; then
+  ok "NSHumanReadableCopyright = $C"
+else bad "NSHumanReadableCopyright missing or not the Bruce Kang line"; fi
+NT="$APP/Contents/Resources/ThirdPartyNotices.txt"
+if [ -s "$NT" ] && grep -q '^== TOMLDecoder ' "$NT"; then ok "ThirdPartyNotices.txt present"; else bad "Contents/Resources/ThirdPartyNotices.txt missing or without TOMLDecoder"; fi
+
 # spec §26.6: the donation links travel in the bundle's copy of support.json
 SJ="$APP/Contents/Resources/support.json"
 if [ -f "$SJ" ] && plutil -convert json -o /dev/null "$SJ" 2>/dev/null; then ok "support.json present"; else bad "Contents/Resources/support.json missing or not JSON"; fi
@@ -32,10 +39,12 @@ if [ -x "$EXE" ]; then ok "executable bit"; else bad "Contents/MacOS/zonepad is 
 if codesign --verify --strict "$APP" 2>/dev/null; then ok "codesign --verify"; else bad "codesign --verify failed"; fi
 if [ -x "$EXE" ] && "$EXE" --help >/dev/null 2>&1; then ok "zonepad --help exit 0"; else bad "zonepad --help failed"; fi
 # the bundle's version keys must match what the binary reports
-if [ -x "$EXE" ] && VERSION=$("$EXE" --version 2>/dev/null) && [ -n "$VERSION" ]; then
+if [ -x "$EXE" ] && VERSION=$("$EXE" --version 2>/dev/null | head -1) && [ -n "$VERSION" ]; then
   expect CFBundleShortVersionString "$VERSION"
   expect CFBundleVersion "$VERSION"
 else
   bad "zonepad --version failed"
 fi
+# spec §29.2: the second line of --version is the short copyright line
+if [ -x "$EXE" ] && L2=$("$EXE" --version 2>/dev/null | sed -n 2p) && [[ "$L2" == "© "*" Bruce Kang" ]]; then ok "--version line 2 = $L2"; else bad "zonepad --version line 2 is not the short copyright line"; fi
 exit $fail

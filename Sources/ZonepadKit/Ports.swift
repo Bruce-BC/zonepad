@@ -2,7 +2,19 @@ import CoreGraphics
 import Foundation
 @_exported import ZonepadCore
 
-public enum ZonepadKitVersion { public static let value = "0.1.0" }
+public enum ZonepadKitVersion {
+    public static let value = "0.1.0"
+    /// The year the bundle was built (`ZonepadBuildYear`, written by `scripts/build-app.sh`); without the key (tests,
+    /// `swift run`) the first copyright year, never the clock.
+    public static var buildYear: Int {
+        if let s = Bundle.main.object(forInfoDictionaryKey: "ZonepadBuildYear") as? String, let y = Int(s) { return y }
+        return CopyrightNotice.zonepad.since
+    }
+    /// `zonepad --version` (spec §29.2): the version, then the short copyright line.
+    public static func versionOutput(buildYear: Int = ZonepadKitVersion.buildYear) -> String {
+        value + "\n" + CopyrightNotice.zonepad.shortLine(buildYear: buildYear)
+    }
+}
 
 /// A single on-screen window controlled through Accessibility (AX coordinates, y down).
 public protocol WindowPort: AnyObject {

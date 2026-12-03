@@ -1,0 +1,14 @@
+Copyright © 2026 Bruce Kang (https://github.com/Bruce-BC). All rights reserved.
+
+zonepad is not open-source software. This file is a short licence, not a contract of sale.
+
+You may use the zonepad app, as distributed by its author, for your own personal use, free of charge.
+
+Without the author's written permission you may not:
+- copy, modify, or redistribute the source code or the app (binaries, installers, disk images);
+- reverse engineer, decompile, or disassemble the source code or the binaries, except as the law allows regardless of this licence;
+- sell, rent, or sublicense zonepad, or build another product from it.
+
+The third-party components inside zonepad keep their own licences (see Resources/ThirdPartyNotices.txt).
+
+zonepad is provided "AS IS", without warranty of any kind, express or implied. The author is not liable for any claim, damages, or other liability arising from its use.

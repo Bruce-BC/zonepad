@@ -14,6 +14,8 @@ public enum SettingsStop: Hashable {
 
 public enum SettingsButton: String, CaseIterable {
     case previewNumbers, makeReport, revealConfig, sponsors, koFi
+    /// §29.3 ZP-107: opens the bundled `ThirdPartyNotices.txt` in the default text editor.
+    case acknowledgements
     /// §25.5 ZP-94 (Advanced): the conflict check and 「prefix 눌러 보기」.
     case checkConflicts, testPrefix
 }
@@ -46,6 +48,8 @@ public struct SettingsEnvironment {
     public var beep: () -> Void = {}
     public var sponsorsURL: URL? = ZonepadSupportConfig.githubSponsorsURL
     public var koFiURL: URL? = ZonepadSupportConfig.koFiURL
+    /// §29.3: the bundled `ThirdPartyNotices.txt`; nil (tests, `swift run`) hides 「Acknowledgements」.
+    public var acknowledgementsURL: URL?
     public var version: String = ZonepadKitVersion.value
     public var buildCommit: String? = nil
     public init() {}
@@ -176,6 +180,7 @@ public final class SettingsModel: ObservableObject {
         case .support:
             if environment.sponsorsURL != nil { out.append(.button(.sponsors)) }
             if environment.koFiURL != nil { out.append(.button(.koFi)) }
+            if environment.acknowledgementsURL != nil { out.append(.button(.acknowledgements)) }
         default: break
         }
         return out
@@ -714,6 +719,7 @@ public final class SettingsModel: ObservableObject {
         case .revealConfig: environment.revealConfig()
         case .sponsors: if let u = environment.sponsorsURL { environment.openURL(u) }
         case .koFi: if let u = environment.koFiURL { environment.openURL(u) }
+        case .acknowledgements: if let u = environment.acknowledgementsURL { environment.openURL(u) }
         case .checkConflicts:
             guard let check = environment.checkConflicts else {
                 buttonNotes[b] = [SettingsText.conflictsUnavailable]; return

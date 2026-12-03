@@ -287,6 +287,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         env.loginItemEnabled = { LoginItem.isEnabled }
         env.setLoginItem = { LoginItem.setEnabled($0) }
         env.openURL = { NSWorkspace.shared.open($0) }
+        env.acknowledgementsURL = Bundle.main.url(forResource: "ThirdPartyNotices", withExtension: "txt")  // §29.3
         env.revealConfig = { [weak self] in self?.revealConfig() }
         env.makeReport = { [weak self] in self?.bugReport(code: nil) }
         env.previewNumbers = { [weak self] in self?.previewMonitorNumbers() }

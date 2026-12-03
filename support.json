@@ -1,4 +1,9 @@
 {
   "github_sponsors": "https://github.com/sponsors/Bruce-BC",
-  "ko_fi": "https://ko-fi.com/sentim2"
+  "ko_fi": "https://ko-fi.com/sentim2",
+  "copyright": {
+    "holder": "Bruce Kang",
+    "url": "https://github.com/Bruce-BC",
+    "since": 2026
+  }
 }

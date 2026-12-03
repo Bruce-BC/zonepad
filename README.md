@@ -336,3 +336,7 @@ grid = ["1 1 2",
 - 키 timestamp 단위(mach tick 또는 nanosecond) 확인은 첫 실행 때 자동 보정
 - 다른 앱 창으로의 focus 이동: AX `kAXFrontmostAttribute` 설정 + raise, `NSRunningApplication.activate()` 는 보조 — 그래도 앱이 올라오지 않으면 보고
 - 로그인 시 자동 시작 · 실제 menu bar 표시 · 권한 상실 시 해제 동작은 앱 실행 전이라 미검증
+
+<!-- copyright:begin — generated from support.json by scripts/gen-support.sh; edit support.json, not this block -->
+Copyright © 2026 Bruce Kang (https://github.com/Bruce-BC). All rights reserved.
+<!-- copyright:end -->
