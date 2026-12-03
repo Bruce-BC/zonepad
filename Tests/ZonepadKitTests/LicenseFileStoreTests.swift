@@ -62,6 +62,17 @@ final class LicenseFileStoreTests: XCTestCase {
         XCTAssertEqual(leftovers, ["license.json"], "the temp file is removed")
     }
 
+    func testTwoInstancesWritingConcurrentlyKeepBothRecords() throws {
+        let a = makeStore(), b = makeStore()
+        let rounds = 60
+        DispatchQueue.concurrentPerform(iterations: 2) { i in
+            let store = i == 0 ? a : b
+            for n in 0..<rounds { try? store.write(Data("\(n)".utf8), account: i == 0 ? "trial" : "device") }
+        }
+        XCTAssertEqual(try a.read("trial"), Data("\(rounds - 1)".utf8))
+        XCTAssertEqual(try a.read("device"), Data("\(rounds - 1)".utf8))
+    }
+
     func testNoKeychainCallInSources() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources")

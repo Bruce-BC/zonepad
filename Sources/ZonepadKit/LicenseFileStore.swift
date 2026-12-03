@@ -51,7 +51,10 @@ public final class LicenseFileStore: SecretStore, @unchecked Sendable {
 
     public let fileURL: URL
     private let directory: URL
-    private let lock = NSLock()
+    /// Process-wide: `write` is a whole-file read-modify-write, and several instances (the license service, the
+    /// device-id fallback) share the one file, so the lock cannot belong to an instance.
+    private static let lock = NSLock()
+    private var lock: NSLock { Self.lock }
     /// Test hook: runs after the temp file is complete and before it replaces the real file.
     var beforeRename: (() throws -> Void)?
 
