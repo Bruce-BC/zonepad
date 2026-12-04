@@ -452,5 +452,37 @@ final class AnimationCoordinatorTests: XCTestCase {
         apply(zonesScene(lit: [1, 2]), reduceMotion: true)
         XCTAssertNil(v.dim.animation(forKey: "hole.spring"), "Reduce Motion crossfade")
     }
+
+    /// §30.10 수정 3차: the hotswap glow eases in at once (0 → 1, ease-out, `HotswapStyle.rise`) and out again;
+    /// full brightness is the same; Reduce Motion sets it without animation.
+    func testHotswapGlowEasesInAndOut() {
+        let v = OverlayHostView(frame: NSRect(x: 0, y: 0, width: 1920, height: 1080))
+        let style = OverlayStyle(configuration: .defaults)
+        func apply(_ s: OverlayScene, appearing: Bool = false, reduceMotion: Bool = false) {
+            v.apply(scene: s, displayID: display.id, displayFrame: display.frame, style: style, appearing: appearing,
+                    reduceMotion: reduceMotion, settling: 0.25, scale: 2)
+        }
+        apply(.observation(displays: [display]), appearing: true)
+        XCTAssertEqual(v.glow.opacity, 0)
+        XCTAssertNil(v.glow.animation(forKey: "glow"))
+        apply(.observation(displays: [display], swap: [1, 2]))
+        XCTAssertEqual(v.glow.opacity, 1, "full brightness as before")
+        let rise = v.glow.animation(forKey: "glow") as? CABasicAnimation
+        XCTAssertEqual(rise?.fromValue as? Float, 0)
+        XCTAssertEqual(rise?.toValue as? Float, 1)
+        XCTAssertEqual(rise?.duration, HotswapStyle.rise)
+        func points(_ f: CAMediaTimingFunction?) -> [Float] {
+            (1...2).flatMap { i -> [Float] in var v: [Float] = [0, 0]; f?.getControlPoint(at: i, values: &v); return v }
+        }
+        XCTAssertEqual(points(rise?.timingFunction), points(HotswapStyle.riseTiming), "ease-out")
+        apply(.observation(displays: [display], swap: [1, 2]))
+        XCTAssertTrue(v.glow.animation(forKey: "glow") as? CABasicAnimation === rise, "the same chord: the rise goes on")
+        apply(.observation(displays: [display]))
+        XCTAssertEqual(v.glow.opacity, 0)
+        XCTAssertEqual((v.glow.animation(forKey: "glow") as? CABasicAnimation)?.duration, HotswapStyle.fall)
+        apply(.observation(displays: [display], swap: [1, 2]), reduceMotion: true)
+        XCTAssertEqual(v.glow.opacity, 1)
+        XCTAssertNil(v.glow.animation(forKey: "glow"), "Reduce Motion: no fade")
+    }
 }
 

@@ -129,6 +129,9 @@ final class OverlayPanel: NSPanel {
 final class OverlayHostView: NSView {
     private let root = CALayer()
     let dim = CAShapeLayer()  // internal for tests
+    /// §30.10: the hotswap glow (under the labels), faded in and out on its own.
+    let glow = CALayer()  // internal for tests
+    private let glowPainter = HotswapGlowPainter()
     private let content = CALayer()
     private let cards = CALayer()
     /// Picker card layers by window id (internal for the offscreen render).
@@ -143,7 +146,11 @@ final class OverlayHostView: NSView {
         dim.fillRule = .evenOdd
         content.delegate = painter
         content.needsDisplayOnBoundsChange = true
+        glow.delegate = glowPainter
+        glow.needsDisplayOnBoundsChange = true
+        glow.opacity = 0
         root.addSublayer(dim)
+        root.addSublayer(glow)
         root.addSublayer(content)
         root.addSublayer(cards)
     }
@@ -162,6 +169,9 @@ final class OverlayHostView: NSView {
         let fill = NSColor(white: 0, alpha: MonitorCursorStyle.dim(
             base: style.dim, cursor: MonitorCursorStyle.cursorFlag(scene: scene, displayID: displayID))).cgColor
         let fillFrom = dim.presentation()?.fillColor ?? dim.fillColor
+        let lit = HotswapStyle.glows(scene, displayID: displayID)
+        let wasLit = !appearing && glow.opacity > 0
+        let glowFrom = glow.presentation()?.opacity ?? glow.opacity
         state = next
         painter.update(scene: scene, displayID: displayID, displayFrame: displayFrame, style: style)
 
@@ -182,6 +192,13 @@ final class OverlayHostView: NSView {
         if plan.labels == .fade { content.add(Self.crossfade(), forKey: "labels.fade") }
         dim.path = toPath
         content.setNeedsDisplay()
+        if glow.frame != root.bounds || glow.contentsScale != scale || glowPainter.scale != style.borderScale {
+            glow.frame = root.bounds
+            glow.contentsScale = scale
+            glowPainter.scale = style.borderScale
+            glow.setNeedsDisplay()
+        }
+        glow.opacity = lit ? 1 : 0
         cards.frame = root.bounds
         // Task 5 review: a panel that appears again starts without old cards, so they spring from their windows
         if appearing { removeAllCards() }
@@ -193,6 +210,17 @@ final class OverlayHostView: NSView {
             for (layer, from) in changes.faded { Self.fadeCard(layer, from: from, duration: cardSettling) }
         }
 
+        if lit != wasLit || (appearing && lit) {
+            glow.removeAnimation(forKey: "glow")
+            if !reduceMotion {  // §30.10 수정 3차: at once, but easing in (no step to full brightness)
+                let a = CABasicAnimation(keyPath: "opacity")
+                a.fromValue = appearing ? 0 : glowFrom
+                a.toValue = lit ? 1 : 0
+                a.duration = lit ? HotswapStyle.rise : HotswapStyle.fall
+                a.timingFunction = lit ? HotswapStyle.riseTiming : CAMediaTimingFunction(name: .easeIn)
+                glow.add(a, forKey: "glow")
+            }
+        }
         if plan.fadeIn {
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = fadeFrom
@@ -229,6 +257,7 @@ final class OverlayHostView: NSView {
     /// Draws the label layer (and the picker cards) now instead of at the next display pass.
     func displayNow() {
         content.displayIfNeeded()
+        glow.displayIfNeeded()
         for layer in cardLayers.values { layer.displayIfNeeded() }
     }
 

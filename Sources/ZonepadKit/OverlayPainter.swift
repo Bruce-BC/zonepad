@@ -105,6 +105,19 @@ enum HotswapStyle {
     static let glowAlpha = 0.55
     static func glowDepth(scale: Double) -> Double { 44 * scale }
 
+    /// §30.10 수정 3차 (2026-12-04 사용자 지시): the glow rises at once but softly — opacity 0 → 1 over `rise` s on
+    /// an ease-out curve (a quarter of the way in the first frame, no step to full); it goes out over `fall` s.
+    static let rise: TimeInterval = 0.2
+    static let fall: TimeInterval = 0.12
+    static var riseTiming: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.15, 0.6, 0.3, 1) }
+
+    /// Whether the display `displayID` glows in `scene`: one of the two monitors of a held hotswap chord.
+    static func glows(_ scene: OverlayScene, displayID: String) -> Bool {
+        guard case .observation(let displays, _, _, let swap) = scene, !swap.isEmpty,
+              let i = displays.firstIndex(where: { $0.id == displayID }) else { return false }
+        return swap.contains(i + 1)
+    }
+
     static var glowColor: NSColor {
         NSColor(srgbRed: glowRed, green: glowGreen, blue: glowBlue, alpha: glowAlpha)
     }
@@ -307,8 +320,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             label("\(n)", in: bounds, size: size, alpha: dimmed ? MonitorCursorStyle.otherLabelAlpha : 1)
             // §16.12: where the first tab goes; once the cursor shows, tab means "next" and the keycap goes
             if swap.contains(n) {
-                // §30.10 ③: a still warm edge glow on both chord monitors while choosing — no motion, no flashing
-                HotswapStyle.frame(bounds, scale: style.borderScale)
+                // §30.10 ③: the warm edge glow is its own layer (`OverlayHostView.glow`), which eases in
                 // §30.7 ZP-108: the hotswap chord — ⇄ under both numbers (the §16.23 swap mark), no keycap
                 let mark = MonitorCursorStyle.keycapRect(center: centre, fontSize: size)
                 drawSwapMark(center: CGPoint(x: mark.midX, y: mark.midY), size: mark.height)
@@ -780,4 +792,21 @@ final class PickerCardLayer: CALayer {
 
 extension Double {
     func clamped(to r: ClosedRange<Double>) -> Double { Swift.min(Swift.max(self, r.lowerBound), r.upperBound) }
+}
+
+/// §30.10: draws the hotswap glow for the glow layer (display-local, y down like the label layer).
+final class HotswapGlowPainter: NSObject, CALayerDelegate {
+    var scale = 1.0
+    func action(for layer: CALayer, forKey event: String) -> CAAction? { NSNull() }
+    func draw(_ layer: CALayer, in ctx: CGContext) {
+        let bounds = layer.bounds
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: bounds.height)
+        ctx.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        HotswapStyle.frame(bounds, scale: scale)
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.restoreGState()
+    }
 }
