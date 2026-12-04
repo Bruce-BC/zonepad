@@ -2815,7 +2815,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 ### 30.11 버벅임 없어 보이는 맞바꿈 (2026-12-04 사용자 지적)
 
 - 보고 [사용자]: 「화면 스왑이 자꾸 버벅인다는 느낌이 들어. 가능한 한 버벅이는 것 처럼 보이지 않게 보이 수 있도록 정책 추가」
-- 상태: 정책 기록 · 구현 전 · plan Task 15b
+- 상태: R1–R5 구현 (`ghost` · Kit 시험) · `live` 의 한 tick 몰아 쓰기 · R6 의 별도 변경 · R7 미구현 · R1 실측 전후 수치 = 설치 뒤 사용자 hotswap 로그 대기 · plan Task 15b
 - 근거: 설치본 `058370d` 의 `~/Library/Logs/Zonepad/placement.log` · `zonepad.log` (2026-12-04 14:22 재시작 뒤) · 설정 = animation 기본 `ghost` 250 ms
 
 #### 30.11.1 원인 [확인] · [가설]
@@ -2839,6 +2839,15 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - R6 도착 뒤 튐 없음: 보정 (verify correction) 은 드러난 뒤 1회만 · 고정 크기 앱은 크기 요청을 보내지 않음 (`isResizable` false = 위치만, 지금과 같음)
 - R7 panel (C7): R1 의 묶음 지표에서 판 출발 지연 또는 frame drop 이 보일 때만 — 화면마다 panel 1개 · 판은 그 안의 layer 여러 개 · 앱 시작 때 panel 미리 생성
 - `live` · `none` 모드: R1 · R2 · R5 · R6 같음 · `live` 는 R3 대신 모든 창의 frame 단계를 한 tick 에 몰아 씀 · `none` 은 R3 · R4 없음
+
+#### 30.11.4 전체 화면 hotswap 간헐 실패 (2026-12-04 사용자 재보고, 설치본 `a53b670`)
+
+- 보고 [사용자]: 「여전히 전체화면에서 hotswap시 화면이동 제대로 안됨」 → 「간헐적으로 실패」 · 「A 전체 화면 · B 일반 → A 해제 뒤 B 창만 A 로, B 가 빔」 · 「또는 A 해제로 들어오는 다른 창 일부와 스왑」
+- 근거 [확인 — 로그]: 전체 화면 hotswap 마다 `ZE304 landings=3` (15:24–15:25) = 다시 전체 화면이 다른 창 landing 중에 실행 · hotswap trace 없어 창별 경로 미기록
+- 원인 [확인 — 코드 · 시험 재현]: 해제 대기 뒤 창 목록을 다시 읽어 pid + frame (1 px) 로 AX 창을 찾음 → Space 전환 직후 해제된 창이 목록에 없거나 frame 이 안 맞으면 계획에서 조용히 빠짐 (B 가 빔) · 해제로 드러난 A 데스크톱 창이 새로 목록에 들어와 함께 맞바뀜 (다른 창 일부와 스왑)
+- 원인 [가설 — 미측정]: 해제 Space 전환이 끝나기 전 이동 · 첫 확인 (0.15 s) 의 다시 전체 화면
+- 규칙: ① 계획 대상 = 뗀 순간 화면에 있던 창 (목록 id) + 해제를 요청한 창 (쥐고 있는 AX 창, 목록에서 못 찾으면 AX frame 으로 추가) · 드러난 창은 움직이지 않음 ② 해제 대기 = 해제가 만드는 Space 전환 뒤 frame 3회 같음 (전환 알림이 없으면 확인 10회 뒤) ③ 다시 전체 화면 = 확인 3회 (0.8 s) 끝 + 같은 hotswap 의 모든 landing 끝난 뒤 한꺼번에 ④ trace: `hotswap-fullscreen-exit` · `hotswap-space-change` · `hotswap-fullscreen-left` · `hotswap-fullscreen-plan` (`added_from_ax` · `left_out_revealed`) · `reenter-fullscreen`
+- [제안] 드러난 A 데스크톱 창은 그대로 둠 (화면에 보이던 것만 맞바꿈) — 사용자 확인 전
 
 #### 30.11.3 완료 기준 (R1 지표)
 
