@@ -288,6 +288,7 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 - Window modes 탭: 창 모드 하나 (`←` `→` = Normal · Magnet · Locked · 모든 모니터에 적용 — 모니터별 모드 없음) · 고정 구역 재할당 (`on_occupied`)
 - Monitors 탭: 모니터 번호 규칙 (Custom · Left to right · Top to bottom) · 실제 배치 그림 + 순서 목록 (`alt+↑/↓` 이동 즉시 저장 · `x` 자동 순서) · 고정 규칙이면 목록 잠김 → Custom 선택으로 풀기 · 「Show」 = 모니터 번호 잠깐 표시
 - Advanced 탭: 배치 구역 고정 · placement trace · log 수준 · issue 저장소 · 보고서 만들기 · 설정 파일 Finder 에서 보기
+  - 추측 조정값 (spec §32 ZP-110 — 실기 측정 전 [제안] 값 · 기본값 = 지금 동작 · 바꾸면 다음 세션부터): hotswap 함께 누름 간격 (`hotswap.chord_ms` 50 ms) · 함께 뗌 간격 (`release_ms` 100 ms) · 전체 화면 해제 대기 (`fullscreen_timeout_ms` 3250 ms) · 전체 화면 뒤에 있던 창 (`fullscreen_revealed` keep · swap) · 테두리 빛 세기 (`glow_strength` 0.55) · 빛 꺼짐 (`glow_fall_ms` 120 ms) · 판 덮개 (`animation.plate_cover` 0.6) · 판 걷힘 (`animation.reveal_fade_ms` 120 ms)
 - Support 탭: GitHub Sponsors · Ko-fi 버튼 (주소가 정해지기 전에는 숨김) · 앱 판 · build commit
 - `zonepad doctor` 에 `settings: prefix … · animation … · window mode … · on_occupied …` 한 줄
 - 빠진 key = 기본값: `config.toml` 이 있어도 적지 않은 key 는 기본값 · `[focus]` 없는 config 에서 `alt+h/j/k/l` 전역 focus 단축키가 켜짐 (§20.3 ZP-100 · `˙ ∆ ˚ ¬` 입력 불가 · 이전 판 기본 `alt+a/s/w/d` 의 `å ß ∑ ∂` 입력은 돌아옴 · 끄려면 설정 창 Keys → 그 칸 `x`) · 방향 하나를 끄려면 `west = ""` · `[keys] notice` · `unlock` · `mode_cycle` 도 `""` = 꺼짐
@@ -739,4 +740,4 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
   - 아무것도 안 옮김 · 세션 끝: 두 모니터 중 하나라도 화면을 덮는 창을 판정 불가 (13절) · 전체 화면 해제가 상한 안에 안 끝남 · 두 모니터 모두 창 없음
   - `⇄` 대기 중 다른 키 = 경고음 · `esc` = 번호 화면으로 (아무것도 안 옮김)
 - 다중 매핑 묶음 진행 중 (11.2절) = chord 꺼짐 (B 는 분할 키)
-- 설정 (14절): `[hotswap] enabled = true` · `chord_ms = 50` (20–200 ms) — 설정 창 General 「Monitor hotswap」 · 「Hotswap: together within (ms)」 · 50 ms 로 잘 안 잡히면 늘림
+- 설정 (14절): `[hotswap] enabled = true` — 설정 창 General 「Monitor hotswap」 · 조정값은 Advanced (§32 ZP-110): `chord_ms = 50` (20–200 ms, 「Hotswap: together within (ms)」 · 잘 안 잡히면 늘림) · `release_ms = 100` (20–400 ms, 순차 뗌이 hotswap 으로 잡히면 줄임) · `fullscreen_timeout_ms = 3250` · `fullscreen_revealed = keep` (`swap` = 해제로 드러난 창도 맞바꿈) · `glow_strength = 0.55` · `glow_fall_ms = 120` · `[animation] plate_cover = 0.6` · `reveal_fade_ms = 120`

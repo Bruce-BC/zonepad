@@ -272,6 +272,27 @@ final class HotswapLandingTests: XCTestCase {
         XCTAssertEqual(other.frame, r.expected("1.2.1"))
     }
 
+    /// §32 ZP-110 `hotswap.fullscreen_revealed = swap`: the windows leaving full screen brings into view on A go too —
+    /// to B's same zone — alongside the full-screen window and B's.
+    func testRevealedWindowsSwapTooWhenSetToSwap() {
+        let r = Rig()
+        r.ax.liveFrames = true
+        r.service.configuration.hotswap.revealed = .swap
+        let full = window(r, 1, FakeDisplays.left.visibleFrame); full.isFullScreen = true
+        let behind = FakeWindow(frame: r.expected("1.2.1"), pid: 109)
+        full.onExitFullScreen = {
+            full.isFullScreen = false; full.frame = Rect(x: -1800, y: -100, width: 600, height: 400)
+            r.ax.add(id: 9, behind)
+        }
+        let other = window(r, 2, r.expected("2.2.1"))
+        XCTAssertTrue(r.service.hotswap(1, 2))
+        r.service.spaceDidChange()
+        r.sched.runAll()
+        XCTAssertEqual(behind.frame, r.expected("2.2.1"), "swap: the revealed window goes to B's same zone")
+        XCTAssertEqual(full.frame, Rect(x: 120, y: 100, width: 600, height: 400))
+        XCTAssertEqual(other.frame, r.expected("1.2.1"))
+    }
+
     /// §30.10 ① fix: full screen again only after every landing of the hotswap ended (all verify reads), never under
     /// another window's landing.
     func testFullScreenAgainOnlyAfterEveryLandingEnded() {
