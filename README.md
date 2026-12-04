@@ -94,6 +94,15 @@
   <img src="docs/media/swap.gif" width="800" alt="The Browser sits pinned in zone 1; alt+tab, 1, 3 shows zone 1 with a swap mark; 1 puts the Editor there and the Browser takes the Editor's old place.">
 </picture>
 
+### Monitor hotswap
+
+- on the monitor numbers hold `1` and press `2` together (within 50 ms) → `⇄` under both numbers → let both go = the two monitors trade their windows, all at once — a window on a zone keeps its zone, any other keeps its place and size in proportion; the same chord again swaps them back (MANUAL §25)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/hotswap-still.png">
+  <img src="docs/media/hotswap.gif" width="800" alt="The Editor sits on the left half of monitor 1, the Browser and the Terminal on monitor 2; alt+tab, then 1 and 2 pressed together show a swap mark under both numbers; releasing them moves the Editor to the left half of monitor 2 and the Browser and the Terminal to monitor 1, all at the same time.">
+</picture>
+
 ### Step back with esc
 
 - `esc` = one screen back: zones → splits → monitor numbers → closed (MANUAL §7)

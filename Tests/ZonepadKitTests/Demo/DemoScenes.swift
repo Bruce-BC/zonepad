@@ -262,6 +262,26 @@ extension DemoScene {
         duration: 5_600,
         placedBefore: [(browser, "1.3.1")])
 
+    /// §30 ZP-108 `hotswap.gif`: prefix → hold `1`, press `2` within 50 ms (⇄ under both numbers) → let both go: the
+    /// windows of the two monitors trade places — the zoned Editor and Browser keep their zones, the Terminal keeps its
+    /// place in proportion — all at once.
+    static let hotswap = DemoScene(
+        name: "hotswap",
+        displays: [display("A", x: 0), display("B", x: 1440)],
+        windows: [
+            Window(id: terminal, title: "Terminal", frame: Rect(x: 2260, y: 380, width: 520, height: 420)),
+            Window(id: browser, title: "Browser", frame: Rect(x: 1600, y: 120, width: 700, height: 500)),
+            Window(id: editor, title: "Editor", frame: Rect(x: 130, y: 110, width: 760, height: 560)),
+        ],
+        focused: editor,
+        events: sorted([
+            chord(prefix, at: 700),
+            hold(.digit1, at: 1_600), hold(.digit2, at: 1_630),
+            [.keyUp(.digit1, at: 2_900), .keyUp(.digit2, at: 2_920)],
+        ]),
+        duration: 5_000,
+        placedBefore: [(editor, "1.2.1"), (browser, "2.3.2")])
+
     /// §7 `esc.gif`: prefix → `1` → `3` → `esc` (back to the splits) → `esc` (back to the numbers) → `esc` (closed).
     static let esc = DemoScene(
         name: "esc",
@@ -326,6 +346,6 @@ extension DemoScene {
         duration: 6_000)
 
     /// Every session scene of the README, in README order (`settings`, `modes`, `language` are `SettingsDemo`).
-    static let tour: [DemoScene] = [place, merge, focus, multi, picker, hints, favorites, wildcard, swap, esc, splitEditor,
-                                    monitorOrder]
+    static let tour: [DemoScene] = [place, merge, focus, multi, picker, hints, favorites, wildcard, swap, hotswap, esc,
+                                    splitEditor, monitorOrder]
 }

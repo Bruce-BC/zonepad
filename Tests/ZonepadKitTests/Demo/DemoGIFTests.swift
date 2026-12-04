@@ -140,7 +140,7 @@ final class DemoGIFTests: XCTestCase {
         let run = DemoRecorder.run(scene)
         XCTAssertEqual(run.beeps, 0)
         XCTAssertTrue(run.timeline.contains { s in
-            if case .observation(_, let wildcard, let cursor)? = s.overlay { return wildcard == 2 && cursor == 2 }
+            if case .observation(_, let wildcard, let cursor, _)? = s.overlay { return wildcard == 2 && cursor == 2 }
             return false
         }, "the second tab puts the cursor on the empty monitor 2")
         XCTAssertTrue(run.timeline.contains { s in
@@ -162,6 +162,22 @@ final class DemoGIFTests: XCTestCase {
         XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("1.3.1", scene))
         XCTAssertEqual(run.finalFrames[DemoScene.browser], scene.windows.first { $0.id == DemoScene.editor }?.frame,
                        "the Browser takes the Editor's old place")
+    }
+
+    func testHotswapTradesTheTwoMonitorsWindows() throws {
+        let scene = DemoScene.hotswap
+        let run = DemoRecorder.run(scene)
+        XCTAssertEqual(run.beeps, 0)
+        XCTAssertTrue(run.timeline.contains { s in
+            if case .observation(_, _, _, let swap)? = s.overlay { return swap == [1, 2] }
+            return false
+        }, "⇄ under 1 and 2 while both keys are held")
+        XCTAssertEqual(run.finalFrames[DemoScene.editor], try target("2.2.1", scene), "the Editor keeps its zone")
+        XCTAssertEqual(run.finalFrames[DemoScene.browser], try target("1.3.2", scene), "so does the Browser")
+        let terminal = try XCTUnwrap(scene.windows.first { $0.id == DemoScene.terminal }?.frame)
+        XCTAssertEqual(run.finalFrames[DemoScene.terminal],
+                       terminal.projected(from: scene.displays[1].visibleFrame, to: scene.displays[0].visibleFrame),
+                       "the Terminal keeps its place in proportion")
     }
 
     func testEscStepsBackOneScreenAtATime() {
@@ -194,7 +210,7 @@ final class DemoGIFTests: XCTestCase {
         XCTAssertEqual(run.beeps, 0)
         XCTAssertEqual(kinds(run), ["none", "monitors", "order", "monitors", "none"])
         let orders = run.timeline.compactMap { s -> [String]? in
-            if case .observation(let d, _, _)? = s.overlay { return d.map(\.id) }
+            if case .observation(let d, _, _, _)? = s.overlay { return d.map(\.id) }
             return nil
         }
         XCTAssertEqual(orders.first, ["A", "B"])

@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 LIMIT=2000000
-NAMES="place merge focus multi picker hints favorites wildcard swap esc split-editor monitor-order settings modes language"
+NAMES="place merge focus multi picker hints favorites wildcard swap hotswap esc split-editor monitor-order settings modes language"
 
 LOG="$(mktemp -t zonepad-gen-demo)"
 trap 'rm -f "$LOG"' EXIT
