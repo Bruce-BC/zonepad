@@ -101,15 +101,15 @@ int main(int argc, char **argv) {
     return kill(pid, SIGUSR1) == 0 ? 0 : 2;
   }
   if (argc > 1 && strcmp(argv[1], "serve") == 0) {
+    signal(SIGUSR1, normal_quit);  /* before the marker: the test signals as soon as it sees the marker */
     FILE *f = fopen(pidfile, "w"); fprintf(f, "%d\n", getpid()); fclose(f);
     f = fopen(marker, "w"); fputs("{}", f); fclose(f);
-    signal(SIGUSR1, normal_quit);
     for (;;) pause();
   }
   if (argc > 1 && strcmp(argv[1], "hang") == 0) {  /* a hung app: neither quit nor SIGTERM ends it */
+    signal(SIGUSR1, SIG_IGN); signal(SIGTERM, SIG_IGN);  /* before the marker (CI 925b90b: SIGTERM won the race) */
     FILE *f = fopen(pidfile, "w"); fprintf(f, "%d\n", getpid()); fclose(f);
     f = fopen(marker, "w"); fputs("{}", f); fclose(f);
-    signal(SIGUSR1, SIG_IGN); signal(SIGTERM, SIG_IGN);
     for (;;) pause();
   }
   return 0;
