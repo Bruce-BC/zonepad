@@ -2890,3 +2890,42 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - Core: 모든 기본 분할 + 커스텀 1개에서 `1↓ w↓ 1↑` → 넘김 순간 미리보기 변화 없음 · `1↑ + grace + 1` 의 tick → `w` 미리보기 1회 · 그 뒤 w↑ → `w` 배치 · 유예 안 `w↑` → `1-w` 배치 (ZP-105 회귀 없음) · 미리보기 = 결정 (매 이벤트 뒤 「지금 모두 떼면」 결과와 마지막 preview 가 같음 — 속성 시험)
 - Kit: one-shot tick 예약 · 다른 키가 오면 취소 · plate 목표 변경 = 넘김당 최대 1회 · 시작 frame = presentation frame
 - 기존 `MergeAnchorTests` 의 「no preview change at the hand-off」 는 넘김 순간 기준으로 유지 (유예 뒤 변화는 새 시험)
+
+## 32. 추측할 수 없는 조정값은 설정 → Advanced (ZP-110, 2026-12-04 사용자 지시)
+
+- 사용자 지시 [사용자]: 「동시 뗌 판정 간격 `chord_ms` × 2 (기본 100 ms) [제안] — 경계: 추측 불가 값 (실기 미측정) — 이런 것들 다 옵션 → advanced 에서 컨트롤하게끔 정책 작성」
+- 상태: 정책 기록 · 구현 전 · plan Task 16
+
+### 32.1 규칙
+
+- 대상: 사용자 확인 전 · 실기 미측정이라 추측할 수 없는 값 — 시간 (ms) · 간격 · 횟수 · 불투명도 · 크기 비율 · 둘 이상 그럴듯한 동작 중 하나 ([제안] 표시가 붙은 것)
+- 처리: 사용자에게 「결정 필요」 로 묻지 않음 → 설정 창 Advanced 탭 항목 + `config.toml` 키로 둠 · 기본값 = [제안] 값 · 범위 · 단계 · 한국어 이름과 설명 (Strings) · 기본값 되돌리기는 다른 항목과 같음
+- 동작 선택은 `.choice` 항목 (예: `keep` · `swap`) — 기본 = [제안] 동작
+- 다른 값에서 계산하던 값 (예: 뗀 간격 = `chord_ms` × 2) 도 독립 키로 분리 — 기본값은 지금 계산 결과와 같게 (동작 변화 0)
+- 이미 General · Appearance 에 있는 항목 (gap · 세션 timeout · dim · 번호 흰색 · overlay delay · animation 시간) 은 자리 유지 — 일반 사용자가 바꿀 값이라서
+- 예외: 사용자가 직접 정한 값 · 측정으로 정한 값 · OS 규약 값 · 내부 구현 단위 (poll 주기처럼 체감 영향 없는 값) 는 코드 상수로 둠 — spec 에 근거 표시
+- 범위 밖 값 = 다른 설정과 같은 config 오류 (값 무시 · 기본값 · 오류 표시) · 설정 변경은 다음 세션부터 반영 (재시작 불필요)
+- spec 표기: `[제안] 기본 <값> · Advanced <section.key>` · 보고서: 「결정 필요」 대신 결과 절에 「조정값 (Advanced): <key> 기본 <값>」 한 줄 (결정 대기 수에 넣지 않음)
+
+### 32.2 지금 대상 (hotswap · ZP-108 계열, 2026-12-04 코드 조사)
+
+| `config.toml` 키 | 기본 [제안] | 범위 · 단계 | 지금 위치 |
+|---|---|---|---|
+| `hotswap.chord_ms` | 50 ms | 20–200 · 10 | General → Advanced 로 옮김 (키 그대로) |
+| `hotswap.release_ms` (새) | 100 ms | 20–400 · 10 | `InputMachine.hotswapReleaseMs` = `chord_ms` × 2 |
+| `hotswap.fullscreen_timeout_ms` (새) | 3000 ms | 1000–10000 · 250 | `PlacementService` 0.35 s + 0.1 s × 30 |
+| `hotswap.fullscreen_revealed` (새, choice) | `keep` | `keep` · `swap` | 전체 화면 해제로 드러난 창 = 그대로 둠 |
+| `hotswap.glow_strength` (새) | 0.55 | 0.1–1 · 0.05 | `OverlayPainter.glowAlpha` |
+| `hotswap.glow_fall_ms` (새) | 120 ms | 0–500 · 10 | `OverlayPainter.fall` |
+| `animation.plate_cover` (새) | 0.6 | 0–1 · 0.05 | `PlateController.coverAlpha` |
+| `animation.reveal_fade_ms` (새) | 120 ms | 0–500 · 10 | `AnimationCoordinator.revealFade` |
+
+- 코드 상수로 남김: glow 켜짐 0.2 s (사용자 지시 「지금과 같거나 살짝만 느리게」 로 정한 값 — 사용자가 다시 바꾸라고 하면 Advanced 로) · 전체 화면 poll 0.1 s · 안정 판정 3회 (내부 단위)
+- 다른 기능의 [제안] 조정값 (병합 경계 15 % §16 · MissionControlProbe 1500 ms 등) 은 Task 16 Step 1 에서 같은 기준으로 목록을 만든 뒤 대상만 옮김
+
+### 32.3 시험
+
+- Core: 새 키마다 파싱 · 범위 밖 오류 · 기본값 = 지금 상수 (기본 설정에서 동작 변화 0 — 기존 시험 통과)
+- `InputMachine`: `release_ms` 를 바꾸면 순차 뗌 판정 경계가 따라 바뀜 (`chord_ms` 와 독립)
+- Kit: 전체 화면 대기 상한 · `fullscreen_revealed = swap` 이면 드러난 창도 맞바꿈 · plate cover · reveal fade 값 전달
+- 설정 창: Advanced 탭에 새 항목 표시 (SettingsRegistry 목록 시험) · Strings 한국어 누락 0 (기존 문자열 시험)
