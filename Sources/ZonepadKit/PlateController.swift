@@ -19,6 +19,8 @@ public final class PlateController: PlatePort {
     private var target: Rect?
     private var token = 0
     private var completion: (() -> Void)?
+    /// §32 ZP-110 (Advanced): `[animation] plate_cover` — the fill while a plate covers its window's frame writes.
+    public var coverAlpha: CGFloat = PlateLayer.coverAlpha
 
     public init() {}
 
@@ -107,7 +109,7 @@ public final class PlateController: PlatePort {
             panel.setFrame(screen.frame, display: false)
             panel.orderFrontRegardless()
             panel.plate.move(from: fromC.map { local($0, in: screen) }, to: local(toC, in: screen), spring: spring,
-                             cover: cover ? settling : nil)
+                             cover: cover ? settling : nil, coverAlpha: coverAlpha)
         }
         CATransaction.commit()
         if spring == nil { ended(token: current) }
@@ -196,12 +198,13 @@ final class PlateLayer: CALayer {
     /// Sets `bounds` and `position` to `b` (layer coordinates, y up); with a spring and a start `a`, springs
     /// both from `a`. Any running spring or fade is replaced. §30.11 R4: `cover` (the travel's seconds) = the fill
     /// goes from 22 % to 60 % over the last `coverRamp` of the travel and stays there until the next move.
-    func move(from a: CGRect?, to b: CGRect, spring template: CASpringAnimation?, cover: TimeInterval? = nil) {
+    func move(from a: CGRect?, to b: CGRect, spring template: CASpringAnimation?, cover: TimeInterval? = nil,
+              coverAlpha: CGFloat = PlateLayer.coverAlpha) {
         removeAllAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         opacity = 1
-        backgroundColor = Self.fill(cover == nil ? Self.fillAlpha : Self.coverAlpha)
+        backgroundColor = Self.fill(cover == nil ? Self.fillAlpha : coverAlpha)
         bounds = CGRect(origin: .zero, size: b.size)
         position = CGPoint(x: b.midX, y: b.midY)
         CATransaction.commit()
@@ -219,7 +222,7 @@ final class PlateLayer: CALayer {
         if let cover, cover > 0 {
             let ramp = CAKeyframeAnimation(keyPath: "backgroundColor")
             let start = max(0, (cover - Self.coverRamp) / cover)
-            ramp.values = [Self.fill(Self.fillAlpha), Self.fill(Self.fillAlpha), Self.fill(Self.coverAlpha)]
+            ramp.values = [Self.fill(Self.fillAlpha), Self.fill(Self.fillAlpha), Self.fill(coverAlpha)]
             ramp.keyTimes = [0, NSNumber(value: start), 1]
             ramp.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
             ramp.duration = cover

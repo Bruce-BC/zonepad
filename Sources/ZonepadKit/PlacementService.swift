@@ -34,6 +34,11 @@ public final class PlacementService {
     /// ZP-45 full-screen exit: wait before the first check (the Space transition), poll interval, poll limit,
     /// and how many equal frames in a row count as settled.
     static let fullScreenFirstCheck = 0.35, fullScreenPoll = 0.1, fullScreenMaxPolls = 30, fullScreenStableReads = 3
+    /// §32 ZP-110 (Advanced): `[hotswap] fullscreen_timeout_ms` as a poll count — the first check at 0.35 s, then one
+    /// every 0.1 s (default 3250 ms = 30 checks, as before).
+    static func hotswapMaxPolls(timeoutMs: Int) -> Int {
+        max(1, Int(((Double(timeoutMs) / 1000 - fullScreenFirstCheck) / fullScreenPoll).rounded()) + 1)
+    }
     /// §16.15 / §16.22: placements waiting for a full-screen exit (the window's own, the target monitor's, or both).
     var waits: [FullScreenWait] = []
     /// §16.19 ZP-48 step 0: `[debug] placement_trace` sink.
@@ -486,7 +491,8 @@ public final class PlacementService {
             // windows that left full screen are the ports already held — each is matched to its listed window, or
             // added from its AX frame when the list (or the pid + frame match) misses it right after the transition
             let all = accessibility.visibleWindows()
-            var windows = all.filter { w.listed.contains($0.id) }  // what was on screen when the chord was let go
+            // what was on screen when the chord was let go; §32 `fullscreen_revealed = swap`: the revealed windows too
+            var windows = configuration.hotswap.revealed == .swap ? all : all.filter { w.listed.contains($0.id) }
             var held: [Int: WindowPort] = [:]
             var spare = -1
             for port in w.windows {
@@ -502,7 +508,7 @@ public final class PlacementService {
             traceWaitWindows(w, listed: windows.count - (-1 - spare), added: -1 - spare, revealed: all.count - windows.count + (-1 - spare))
             _ = swapMonitors(w.a, w.b, displays: ordered, windows: windows, reenter: w.windows,
                              released: w.released ?? now(), lookup: { [accessibility] in held[$0.id] ?? accessibility.window(for: $0) })
-        } else if w.polls >= Self.fullScreenMaxPolls {
+        } else if w.polls >= Self.hotswapMaxPolls(timeoutMs: configuration.hotswap.fullScreenTimeoutMs) {
             endHotswapWait()
             for window in w.windows {
                 traceWait(window, event: "hotswap-fullscreen-timeout",

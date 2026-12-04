@@ -480,10 +480,10 @@ final class AnimationCoordinatorTests: XCTestCase {
         XCTAssertEqual(v.glow.opacity, 0)
         XCTAssertNil(v.glow.animation(forKey: "glow"))
         apply(.observation(displays: [display], swap: [1, 2]))
-        XCTAssertEqual(v.glow.opacity, 1, "full brightness as before")
+        XCTAssertEqual(v.glow.opacity, Float(style.glowStrength), "full brightness as before (§32: the layer carries the strength)")
         let rise = v.glow.animation(forKey: "glow") as? CABasicAnimation
         XCTAssertEqual(rise?.fromValue as? Float, 0)
-        XCTAssertEqual(rise?.toValue as? Float, 1)
+        XCTAssertEqual(rise?.toValue as? Float, Float(style.glowStrength))
         XCTAssertEqual(rise?.duration, HotswapStyle.rise)
         func points(_ f: CAMediaTimingFunction?) -> [Float] {
             (1...2).flatMap { i -> [Float] in var v: [Float] = [0, 0]; f?.getControlPoint(at: i, values: &v); return v }
@@ -493,10 +493,11 @@ final class AnimationCoordinatorTests: XCTestCase {
         XCTAssertTrue(v.glow.animation(forKey: "glow") as? CABasicAnimation === rise, "the same chord: the rise goes on")
         apply(.observation(displays: [display]))
         XCTAssertEqual(v.glow.opacity, 0)
-        XCTAssertEqual((v.glow.animation(forKey: "glow") as? CABasicAnimation)?.duration, HotswapStyle.fall)
+        XCTAssertEqual((v.glow.animation(forKey: "glow") as? CABasicAnimation)?.duration, style.glowFall)
         apply(.observation(displays: [display], swap: [1, 2]), reduceMotion: true)
-        XCTAssertEqual(v.glow.opacity, 1)
+        XCTAssertEqual(v.glow.opacity, Float(style.glowStrength))
         XCTAssertNil(v.glow.animation(forKey: "glow"), "Reduce Motion: no fade")
+        XCTAssertEqual(PlacementService.hotswapMaxPolls(timeoutMs: 3250), 30, "§32 default = 30 checks as before")
     }
 }
 

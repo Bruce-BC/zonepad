@@ -37,8 +37,28 @@ public struct HotswapSettings: Equatable, Sendable {
     /// (which is still held); later it is a preset key.
     public var chordMs: Int
     public static let chordMsRange = 20...200
+    /// §32 ZP-110 (Advanced): `[hotswap] release_ms` — both keys let go within this many ms run the hotswap; a
+    /// later second release goes on to the preset screen of the monitor let go last (was `chord_ms` × 2).
+    public var releaseMs: Int = 100
+    public static let releaseMsRange = 20...400
+    /// §32 (Advanced): `[hotswap] fullscreen_timeout_ms` — how long a full-screen window may take to leave full
+    /// screen before the hotswap gives up (beep, nothing moves). 3250 = the first check at 0.35 s + 29 more at 0.1 s.
+    public var fullScreenTimeoutMs: Int = 3250
+    public static let fullScreenTimeoutMsRange = 1000...10_000
+    /// §32 (Advanced): `[hotswap] fullscreen_revealed` — windows that a full-screen window covered and that show
+    /// once it leaves full screen: `keep` stay where they are, `swap` go with the rest.
+    public var revealed: HotswapRevealed = .keep
+    /// §32 (Advanced): `[hotswap] glow_strength` — the chord glow's peak opacity.
+    public var glowStrength: Double = 0.55
+    public static let glowStrengthRange = 0.1...1.0
+    /// §32 (Advanced): `[hotswap] glow_fall_ms` — how long the chord glow takes to go out.
+    public var glowFallMs: Int = 120
+    public static let glowFallMsRange = 0...500
     public init(enabled: Bool = true, chordMs: Int = 50) { self.enabled = enabled; self.chordMs = chordMs }
 }
+
+/// §32: `[hotswap] fullscreen_revealed`.
+public enum HotswapRevealed: String, CaseIterable, Equatable, Sendable { case keep, swap }
 
 /// §20.1 ZP-56 `[keys]`: the left-hand keys of the session screens. Every action has a left-hand key; the right-hand
 /// keys (return, arrows, delete, `o`, `=`) stay as fixed aliases of the same actions. §20.3 ZP-100 (the user's
@@ -132,6 +152,10 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var outlineWidthPercent: Double = 0.5
     /// §16.6a: opacity of the overlay numbers and labels (`[overlay] label_alpha`, 0.3...1) so they blend in.
     public var labelAlpha: Double = 0.85
+    /// §32 ZP-110 (Advanced): `[animation] plate_cover` — the plate's opacity while it hides a hotswap's windows landing.
+    public var plateCover: Double = 0.6
+    /// §32 (Advanced): `[animation] reveal_fade_ms` — how long the held plates of a hotswap take to fade once every window is set.
+    public var revealFadeMs: Int = 120
     /// §16.3: `[favorites] list`, in file order; the effect side filters them (automatic favourites were dropped).
     public var favorites: [ZoneAddress]
     /// §16.24 (Task 3j review I1): each favourite as config.toml writes it, same order (nil = none written). The settings
@@ -376,9 +400,19 @@ private struct RawMulti: Decodable {
 private struct RawHotswap: Decodable {
     var enabled: Bool?
     var chordMs: Int?
+    var releaseMs: Int?
+    var fullScreenTimeoutMs: Int?
+    var fullScreenRevealed: String?
+    var glowStrength: Double?
+    var glowFallMs: Int?
     enum CodingKeys: String, CodingKey, CaseIterable {
         case enabled
         case chordMs = "chord_ms"
+        case releaseMs = "release_ms"
+        case fullScreenTimeoutMs = "fullscreen_timeout_ms"
+        case fullScreenRevealed = "fullscreen_revealed"
+        case glowStrength = "glow_strength"
+        case glowFallMs = "glow_fall_ms"
     }
 }
 
@@ -409,7 +443,11 @@ private struct RawFocusControl: Decodable {
 private struct RawAnimation: Decodable {
     var mode: String?
     var durationMs: Int?
-    enum CodingKeys: String, CodingKey, CaseIterable { case mode; case durationMs = "duration_ms" }
+    var plateCover: Double?
+    var revealFadeMs: Int?
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case mode; case durationMs = "duration_ms"; case plateCover = "plate_cover"; case revealFadeMs = "reveal_fade_ms"
+    }
 }
 
 private struct RawPresetResult: Decodable {
@@ -780,6 +818,36 @@ public struct ConfigurationLoader {
                 }
                 c.hotswap.chordMs = n
             }
+            if let n = h.releaseMs {
+                guard HotswapSettings.releaseMsRange.contains(n) else {
+                    throw err("hotswap.release_ms must be within 20...400", "hotswap", "release_ms")
+                }
+                c.hotswap.releaseMs = n
+            }
+            if let n = h.fullScreenTimeoutMs {
+                guard HotswapSettings.fullScreenTimeoutMsRange.contains(n) else {
+                    throw err("hotswap.fullscreen_timeout_ms must be within 1000...10000", "hotswap", "fullscreen_timeout_ms")
+                }
+                c.hotswap.fullScreenTimeoutMs = n
+            }
+            if let r = h.fullScreenRevealed {
+                guard let v = HotswapRevealed(rawValue: r) else {
+                    throw err("hotswap.fullscreen_revealed must be keep or swap, got '\(r)'", "hotswap", "fullscreen_revealed")
+                }
+                c.hotswap.revealed = v
+            }
+            if let d = h.glowStrength {
+                guard HotswapSettings.glowStrengthRange.contains(d) else {
+                    throw err("hotswap.glow_strength must be within 0.1...1", "hotswap", "glow_strength")
+                }
+                c.hotswap.glowStrength = d
+            }
+            if let n = h.glowFallMs {
+                guard HotswapSettings.glowFallMsRange.contains(n) else {
+                    throw err("hotswap.glow_fall_ms must be within 0...500", "hotswap", "glow_fall_ms")
+                }
+                c.hotswap.glowFallMs = n
+            }
         }
 
         if let k = raw.keys {
@@ -923,6 +991,16 @@ public struct ConfigurationLoader {
                 c.animationMode = mode
             }
             try nonNegative(a.durationMs, "animation", "duration_ms", &c.animationDurationMs)
+            if let d = a.plateCover {
+                guard (0...1).contains(d) else { throw err("animation.plate_cover must be within 0...1", "animation", "plate_cover") }
+                c.plateCover = d
+            }
+            if let n = a.revealFadeMs {
+                guard (0...500).contains(n) else {
+                    throw err("animation.reveal_fade_ms must be within 0...500", "animation", "reveal_fade_ms")
+                }
+                c.revealFadeMs = n
+            }
         }
 
         if let presets = raw.presets {

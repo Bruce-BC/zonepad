@@ -2913,7 +2913,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 |---|---|---|---|
 | `hotswap.chord_ms` | 50 ms | 20–200 · 10 | General → Advanced 로 옮김 (키 그대로) |
 | `hotswap.release_ms` (새) | 100 ms | 20–400 · 10 | `InputMachine.hotswapReleaseMs` = `chord_ms` × 2 |
-| `hotswap.fullscreen_timeout_ms` (새) | 3000 ms | 1000–10000 · 250 | `PlacementService` 0.35 s + 0.1 s × 30 |
+| `hotswap.fullscreen_timeout_ms` (새) | 3250 ms (= 0.35 s + 0.1 s × 29, 지금과 같음) | 1000–10000 · 250 | `PlacementService` 0.35 s + 0.1 s × 30 |
 | `hotswap.fullscreen_revealed` (새, choice) | `keep` | `keep` · `swap` | 전체 화면 해제로 드러난 창 = 그대로 둠 |
 | `hotswap.glow_strength` (새) | 0.55 | 0.1–1 · 0.05 | `OverlayPainter.glowAlpha` |
 | `hotswap.glow_fall_ms` (새) | 120 ms | 0–500 · 10 | `OverlayPainter.fall` |

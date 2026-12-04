@@ -313,7 +313,6 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `multi.allow_same_zone` | general | false | true · false | A zone already filled in this batch may take another window. |
 | `multi.visible_cards` | general | 5 | 1–8 | Cards in the right-edge deck; the rest show as +N. |
 | `hotswap.enabled` | general | true | true · false | Two monitor keys pressed together on the monitor numbers swap the two monitors' windows. |
-| `hotswap.chord_ms` | general | 50 | 20–200 | The second monitor key counts as pressed together when it goes down this soon after the first. |
 | `general.language` | general | en | en · ko | Language of menus, overlay notes, notices and this window (CLI, doctor and logs stay English). |
 | `focus_control.prefix` | keys | alt+` | ctrl/alt/cmd + key | The chord that opens the window picker (focus-control). |
 | `focus.west` | keys | alt+h | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the west. |
@@ -347,6 +346,14 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `overlay_delay_ms` | appearance | 0 | 0–2000 | Wait before the numbers show; a session finished sooner shows nothing. |
 | `pinning.enabled` | advanced | true | true · false | Zones a placed window covers are locked for the next placements. |
 | `merge_release_grace_ms` | advanced | 80 | 0–500 | Keys released within this time count as released together. |
+| `hotswap.chord_ms` | advanced | 50 | 20–200 | The second monitor key counts as pressed together when it goes down this soon after the first. |
+| `hotswap.release_ms` | advanced | 100 | 20–400 | Both monitor keys let go within this time swap; a later release goes to the preset screen. |
+| `hotswap.fullscreen_timeout_ms` | advanced | 3250 | 1000–10000 | How long a window may take to leave full screen before the hotswap gives up. |
+| `hotswap.fullscreen_revealed` | advanced | keep | keep · swap | keep: windows that show once full screen ends stay · swap: they go too. |
+| `hotswap.glow_strength` | advanced | 0.55 | 0.1–1 | Peak opacity of the warm edge glow while two monitors are chosen. |
+| `hotswap.glow_fall_ms` | advanced | 120 | 0–500 | How long the edge glow takes to go out. |
+| `animation.plate_cover` | advanced | 0.6 | 0–1 | Plate opacity while it hides a hotswap's windows landing. |
+| `animation.reveal_fade_ms` | advanced | 120 | 0–500 | How long the plates fade once a hotswap's windows are all set. |
 | `debug.placement_trace` | advanced | false | true · false | Log each placement's frames to ~/Library/Logs/Zonepad/placement.log (no titles). |
 | `debug.log_level` | advanced | info | info · debug | debug: more lines in the app log. |
 | `report.issues_repo` | advanced | (off) | text | owner/name of the GitHub repository bug reports open; empty = the guideline only. |

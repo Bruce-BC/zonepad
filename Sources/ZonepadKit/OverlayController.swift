@@ -198,7 +198,7 @@ final class OverlayHostView: NSView {
             glowPainter.scale = style.borderScale
             glow.setNeedsDisplay()
         }
-        glow.opacity = lit ? 1 : 0
+        glow.opacity = lit ? Float(style.glowStrength) : 0
         cards.frame = root.bounds
         // Task 5 review: a panel that appears again starts without old cards, so they spring from their windows
         if appearing { removeAllCards() }
@@ -215,8 +215,8 @@ final class OverlayHostView: NSView {
             if !reduceMotion {  // §30.10 수정 3차: at once, but easing in (no step to full brightness)
                 let a = CABasicAnimation(keyPath: "opacity")
                 a.fromValue = appearing ? 0 : glowFrom
-                a.toValue = lit ? 1 : 0
-                a.duration = lit ? HotswapStyle.rise : HotswapStyle.fall
+                a.toValue = lit ? Float(style.glowStrength) : 0
+                a.duration = lit ? HotswapStyle.rise : style.glowFall
                 a.timingFunction = lit ? HotswapStyle.riseTiming : CAMediaTimingFunction(name: .easeIn)
                 glow.add(a, forKey: "glow")
             }

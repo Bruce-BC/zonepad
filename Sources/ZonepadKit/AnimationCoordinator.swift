@@ -60,6 +60,8 @@ public final class AnimationCoordinator: WindowMover {
     private var bouncing: Bounce?
     /// §30.11 R3: how long the held plates of a group landing together take to fade once every window is set.
     public static let revealFade: TimeInterval = 0.12
+    /// §32 ZP-110 (Advanced): `[animation] reveal_fade_ms`; the coordinator is rebuilt when the configuration changes.
+    public var revealFade: TimeInterval = AnimationCoordinator.revealFade
 
     private struct Pending {
         let window: WindowPort
@@ -185,7 +187,7 @@ public final class AnimationCoordinator: WindowMover {
         let members = group.runs
         group.runs = []
         for r in members { r.group = nil; complete(r) }
-        for r in members { r.animator.reveal(fade: Self.revealFade) }
+        for r in members { r.animator.reveal(fade: revealFade) }
     }
 
     public var isMoving: Bool { !runs.isEmpty || !(pending ?? []).isEmpty || bouncing != nil }

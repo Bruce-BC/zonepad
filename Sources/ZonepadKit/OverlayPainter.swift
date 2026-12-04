@@ -9,6 +9,9 @@ struct OverlayStyle {
     var cardAlpha: Double
     var outlinePercent: Double
     var labelAlpha: Double
+    /// §32 ZP-110 (Advanced): the hotswap glow's peak opacity (`[hotswap] glow_strength`) and fade-out (`glow_fall_ms`).
+    var glowStrength: Double = HotswapSettings().glowStrength
+    var glowFall: TimeInterval = HotswapStyle.fall
 
     init(configuration c: ZonepadConfiguration) {
         let ws = NSWorkspace.shared
@@ -19,6 +22,8 @@ struct OverlayStyle {
         cardAlpha = strong ? 0.85 : 0.55
         outlinePercent = c.outlineWidthPercent
         labelAlpha = c.labelAlpha
+        glowStrength = c.hotswap.glowStrength
+        glowFall = Double(c.hotswap.glowFallMs) / 1000
     }
 }
 
@@ -102,7 +107,8 @@ enum CaptionPainter {
 enum HotswapStyle {
     /// Warm amber (sRGB), the glow's opacity at its strongest, and how far inward it fades (pt × scale).
     static let glowRed = 1.0, glowGreen = 0.72, glowBlue = 0.38
-    static let glowAlpha = 0.55
+    /// §32: the glow colour is opaque; its peak opacity is the layer's (`OverlayStyle.glowStrength`, default 0.55).
+    static let glowAlpha = 1.0
     static func glowDepth(scale: Double) -> Double { 44 * scale }
 
     /// §30.10 수정 3차 (2026-12-04 사용자 지시): the glow rises at once but softly — opacity 0 → 1 over `rise` s on

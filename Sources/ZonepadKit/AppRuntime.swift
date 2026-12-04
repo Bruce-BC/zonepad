@@ -563,6 +563,11 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Main thread, idle only: rebuilds the window mover when `animation.mode` / `duration_ms` change (§5.10).
     private func applyAnimation(_ c: ZonepadConfiguration) {
+        defer {  // §32 ZP-110 (Advanced): plate cover and reveal fade follow every configuration, rebuilt mover or not
+            plate.coverAlpha = c.plateCover
+            for p in extraPlates { p.coverAlpha = c.plateCover }
+            (service.mover as? AnimationCoordinator)?.revealFade = Double(c.revealFadeMs) / 1000
+        }
         if let s = animationSetting, s.mode == c.animationMode, s.durationMs == c.animationDurationMs { return }
         service.mover.settleAll()
         animationSetting = (c.animationMode, c.animationDurationMs)
@@ -576,6 +581,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard mode == .ghost, let self else { return LiveWindowAnimator(durationMs: c.animationDurationMs) }
             if self.extraPlates.count > 16 { self.extraPlates.removeFirst() }
             let plate = PlateController()
+            plate.coverAlpha = self.plate.coverAlpha
             self.extraPlates.append(plate)
             return GhostWindowAnimator(durationMs: c.animationDurationMs, plate: plate)
         })

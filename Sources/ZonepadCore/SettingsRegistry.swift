@@ -164,10 +164,6 @@ public enum SettingsRegistry {
                      "Two monitor keys pressed together on the monitor numbers swap the two monitors' windows.") {
             .bool($0.hotswap.enabled)
         },
-        SettingEntry("hotswap", "chord_ms", .int(HotswapSettings.chordMsRange, step: 10), .general, "Hotswap: together within (ms)",
-                     "The second monitor key counts as pressed together when it goes down this soon after the first.") {
-            .int($0.hotswap.chordMs)
-        },
         SettingEntry("general", "language", .choice(Language.allCases.map(\.rawValue)), .general, "Language",
                      "Language of menus, overlay notes, notices and this window (CLI, doctor and logs stay English).") { .text($0.language.rawValue) },
 
@@ -273,6 +269,36 @@ public enum SettingsRegistry {
                      "Zones a placed window covers are locked for the next placements.") { .bool($0.pinningEnabled) },
         SettingEntry(nil, "merge_release_grace_ms", .int(0...500, step: 10), .advanced, "Merge release grace (ms)",
                      "Keys released within this time count as released together.") { .int($0.mergeReleaseGraceMs) },
+        // §32 ZP-110: guessed tuning values (defaults = the [제안] values) sit here instead of waiting for a decision
+        SettingEntry("hotswap", "chord_ms", .int(HotswapSettings.chordMsRange, step: 10), .advanced, "Hotswap: together within (ms)",
+                     "The second monitor key counts as pressed together when it goes down this soon after the first.") {
+            .int($0.hotswap.chordMs)
+        },
+        SettingEntry("hotswap", "release_ms", .int(HotswapSettings.releaseMsRange, step: 10), .advanced,
+                     "Hotswap: let go together within (ms)",
+                     "Both monitor keys let go within this time swap; a later release goes to the preset screen.") {
+            .int($0.hotswap.releaseMs)
+        },
+        SettingEntry("hotswap", "fullscreen_timeout_ms", .int(HotswapSettings.fullScreenTimeoutMsRange, step: 250), .advanced,
+                     "Hotswap: full-screen wait (ms)",
+                     "How long a window may take to leave full screen before the hotswap gives up.") {
+            .int($0.hotswap.fullScreenTimeoutMs)
+        },
+        SettingEntry("hotswap", "fullscreen_revealed", .choice(HotswapRevealed.allCases.map(\.rawValue)), .advanced,
+                     "Hotswap: windows behind full screen",
+                     "keep: windows that show once full screen ends stay · swap: they go too.") {
+            .text($0.hotswap.revealed.rawValue)
+        },
+        SettingEntry("hotswap", "glow_strength", .double(HotswapSettings.glowStrengthRange, step: 0.05), .advanced,
+                     "Hotswap: glow strength", "Peak opacity of the warm edge glow while two monitors are chosen.") {
+            .double($0.hotswap.glowStrength)
+        },
+        SettingEntry("hotswap", "glow_fall_ms", .int(HotswapSettings.glowFallMsRange, step: 10), .advanced,
+                     "Hotswap: glow fade-out (ms)", "How long the edge glow takes to go out.") { .int($0.hotswap.glowFallMs) },
+        SettingEntry("animation", "plate_cover", .double(0...1, step: 0.05), .advanced, "Plate cover",
+                     "Plate opacity while it hides a hotswap's windows landing.") { .double($0.plateCover) },
+        SettingEntry("animation", "reveal_fade_ms", .int(0...500, step: 10), .advanced, "Reveal fade (ms)",
+                     "How long the plates fade once a hotswap's windows are all set.") { .int($0.revealFadeMs) },
         SettingEntry("debug", "placement_trace", .bool, .advanced, "Placement trace",
                      "Log each placement's frames to ~/Library/Logs/Zonepad/placement.log (no titles).") { .bool($0.placementTrace) },
         SettingEntry("debug", "log_level", .choice(["info", "debug"]), .advanced, "Log level",

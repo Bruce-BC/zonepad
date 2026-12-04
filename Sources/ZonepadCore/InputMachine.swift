@@ -315,7 +315,7 @@ public struct InputMachine: Sendable {
     /// §30.10 ④: one chord key went up at `at` while the other (`held`, naming `monitor`) is still down.
     private var hotswapRelease: (at: Millis, held: PhysicalKey, monitor: Int)?
     /// §30.10 ④ [제안]: both chord keys going up within this many ms of each other run the swap; later = cancel.
-    private var hotswapReleaseMs: Millis { Millis(configuration.hotswap.chordMs) * 2 }
+    private var hotswapReleaseMs: Millis { Millis(configuration.hotswap.releaseMs) }  // §32 `release_ms`
 
     /// §16.17 / §16.18: an editor stage waits this long for the next key (the 3 s modal timeout is too short to draw).
     public static let editorTimeoutMs = 60_000
