@@ -3,7 +3,7 @@ import XCTest
 
 final class InputMachineTests: XCTestCase {
     // XCTest makes a fresh instance per test method, so each test starts idle.
-    var m = InputMachine(configuration: .defaults)
+    var m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
     var ctx = InputContext(monitorCount: 3)
 
     func down(_ k: PhysicalKey, _ t: Millis, _ mods: Modifiers = []) -> InputEvent {
@@ -376,7 +376,7 @@ final class InputMachineTests: XCTestCase {
     func testUnavailablePresetRejected() {
         var c = ZonepadConfiguration.defaults
         c.presets[.q] = nil
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         send(down(.tab, 0, .option))
         send(down(.digit1, 10))
         let r = send(down(.q, 20))
@@ -408,11 +408,11 @@ final class InputMachineTests: XCTestCase {
     func testConfigurationUpdateMidGestureIsDeferredUntilSessionEnds() {
         enterZones(preset: .q)
         XCTAssertEqual(fx(down(.digit1, 10)), pv([1], preset: .q))
-        var c = ZonepadConfiguration.defaults
+        var c = ZonepadConfiguration.defaults.keysHeld
         c.presets[.q] = nil
         c.modalTimeoutMs = 5000
         m.updateConfiguration(c)
-        XCTAssertEqual(m.configuration, .defaults)
+        XCTAssertEqual(m.configuration, ZonepadConfiguration.defaults.keysHeld)
         // the gesture completes with the old preset
         XCTAssertEqual(fx(down(.digit2, 20)), pv([1, 2], preset: .q))
         XCTAssertEqual(fx(up(.digit1, 30)), [])
@@ -427,10 +427,10 @@ final class InputMachineTests: XCTestCase {
 
     func testDeferredConfigurationAppliesOnCancel() {
         send(down(.tab, 0, .option))
-        var c = ZonepadConfiguration.defaults
+        var c = ZonepadConfiguration.defaults.keysHeld
         c.modalTimeoutMs = 7000
         m.updateConfiguration(c)
-        XCTAssertEqual(m.configuration, .defaults)
+        XCTAssertEqual(m.configuration, ZonepadConfiguration.defaults.keysHeld)
         XCTAssertEqual(fx(down(.escape, 10)), [.endSession(.cancelled)])
         XCTAssertEqual(m.configuration, c)
     }
@@ -462,7 +462,7 @@ final class InputMachineTests: XCTestCase {
     func legacy() {
         var c = ZonepadConfiguration.defaults
         c.showOnPrefix = false
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
     }
 
     func testPrefixShowsObservationAtOnce() {
@@ -635,7 +635,7 @@ final class InputMachineTests: XCTestCase {
     func testHintStageUsesConfiguredLabels() {
         var c = ZonepadConfiguration.defaults
         c.focusControlLabels = [.j, .k]
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         send(down(.tab, 0, .option))
         send(down(.f, 10))
         XCTAssertEqual(fx(down(.digit1, 20)), [.reject(.unexpectedKey)], "not in the configured list")
@@ -704,7 +704,7 @@ final class InputMachineTests: XCTestCase {
         // a configured chord replaces alt+grave
         var c = ZonepadConfiguration.defaults
         c.focusControlPrefix = KeyChord(modifiers: [.control, .option], key: .w)
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         XCTAssertFalse(send(down(.grave, 50, .option)).swallow)
         XCTAssertEqual(fx(down(.w, 60, [.control, .option])), [.beginSession, .showWindowPicker])
     }
@@ -718,7 +718,7 @@ final class InputMachineTests: XCTestCase {
         // configured labels
         var c = ZonepadConfiguration.defaults
         c.focusControlLabels = [.j, .k]
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         ctx.pickerWindowCount = nil  // list not known yet: the effect side checks
         send(down(.grave, 100, .option))
         XCTAssertEqual(fx(down(.digit1, 110)), [.reject(.unexpectedKey)], "not in the configured list")
@@ -790,7 +790,7 @@ final class InputMachineTests: XCTestCase {
     func testPresetTabIgnoresPresetMissingFromConfig() {
         var c = ZonepadConfiguration.defaults
         c.presets[.q] = nil
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         ctx.recentPresets = [2: .w]
         ctx.lastPreset = .q
         send(down(.tab, 0, .option))
@@ -1057,7 +1057,7 @@ final class InputMachineTests: XCTestCase {
     func testNonTabPrefixKeyOnObservationDoesNothing() {
         var c = ZonepadConfiguration.defaults
         c.prefix = KeyChord(modifiers: .control, key: .semicolon)
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         XCTAssertEqual(fx(down(.semicolon, 0, .control)), [.beginSession, .showObservation])
         let again = send(down(.semicolon, 10, .control))
         XCTAssertTrue(again.swallow)
@@ -1136,7 +1136,7 @@ final class InputMachineTests: XCTestCase {
     }
 
     func testWildcardOffFirstTabGoesNext() {
-        m = InputMachine(configuration: wildcardOff())
+        m = InputMachine(configuration: wildcardOff().keysHeld)
         ctx.currentMonitor = 1
         ctx.wildcardMonitor = 3
         send(down(.tab, 0, .option))
@@ -1146,7 +1146,7 @@ final class InputMachineTests: XCTestCase {
 
     func testGraveStartsFavorites() {
         for config in [ZonepadConfiguration.defaults, wildcardOff()] {
-            m = InputMachine(configuration: config)
+            m = InputMachine(configuration: config.keysHeld)
             ctx.favorites = [fav1, fav2]
             send(down(.tab, 0, .option))
             XCTAssertEqual(fx(down(.tab, 10, [.option, .shift])), [.monitorCursor(3)], "shift+tab is the cursor, not favourites")
@@ -1278,7 +1278,7 @@ final class InputMachineTests: XCTestCase {
         c.presets[.two] = nil
         c.presets[.w] = nil
         c.presets[.s] = nil
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         send(down(.tab, 0, .option))
         send(down(.digit1, 10))
         XCTAssertEqual(fx(down(.left, 20)), [.presetCursor(.index(1), .one)])
@@ -1440,7 +1440,7 @@ final class InputMachineTests: XCTestCase {
     func testUserDigitQuartersKeepTheOldKeys() throws {
         var c = ZonepadConfiguration.defaults
         c.presets[.three] = try PresetGrid(name: "quarters", rows: ["12", "34"])
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         enterZones()
         send(up(.digit3, 5))
         XCTAssertEqual(fx(down(.digit4, 10)), pv([4]), "4 = bottom right in the user's grid")
@@ -1457,7 +1457,7 @@ final class InputMachineTests: XCTestCase {
     func testZoneCursorReadingOrder() throws {
         var c = ZonepadConfiguration.defaults
         c.presets[.q] = try PresetGrid(name: "sixths", rows: ["1 2 5", "3 4 6"])  // a user-written digit grid
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         enterZones(preset: .q)
         var order: [Int] = []
         for i in 0..<7 {

@@ -43,7 +43,7 @@ extension InputMachineTests {
     func testUserGlobalFocusChordsKeptAsWritten() {  // 사용자 설정: a user's own [focus] table keeps its chords
         var c = ZonepadConfiguration.defaults
         c.focus = [.west: KeyChord(modifiers: .option, key: .a), .east: KeyChord(modifiers: .option, key: .d)]
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         XCTAssertEqual(fx(down(.a, 0, .option)), [.focus(.west)])
         XCTAssertEqual(fx(down(.d, 10, .option)), [.focus(.east)])
         XCTAssertFalse(send(down(.h, 20, .option)).swallow, "alt+h is not bound by that table")
@@ -56,11 +56,11 @@ extension InputMachineTests {
         openNumbers()
         XCTAssertEqual(fx(down(.digit2, 10)), [.showPresets(.index(2))])
         // alt release after a tab moved the cursor with alt held
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         send(down(.tab, 0, .option)); send(down(.tab, 10, .option))
         XCTAssertEqual(fx(.modifiers([], at: 20)), [.showPresets(.index(1))])
         // space confirms the cursor
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         openNumbers()
         XCTAssertEqual(fx(down(.tab, 10)), [.monitorCursor(1)])
         XCTAssertEqual(fx(down(.tab, 20)), [.monitorCursor(2)])
@@ -69,7 +69,7 @@ extension InputMachineTests {
         XCTAssertEqual(r.effects, [.showPresets(.index(2))])
         XCTAssertTrue(send(up(.space, 35)).swallow)
         // space without a cursor means nothing (like return)
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         openNumbers()
         XCTAssertEqual(fx(down(.space, 10)), [.reject(.unexpectedKey)])
         XCTAssertEqual(m.stage, .observing)
@@ -115,7 +115,7 @@ extension InputMachineTests {
     /// never focus west; `h` still focuses west.
     func testPrefixLetterOnAnAliasStaysThePrefix() throws {
         let c = try ConfigurationLoader.parse("prefix = \"alt+a\"\n").0
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         send(down(.a, 0, .option)); send(up(.a, 1)); send(.modifiers([], at: 2))
         XCTAssertEqual(m.stage, .observing)
         XCTAssertEqual(fx(down(.a, 10)), [], "the prefix key again: no focus")
@@ -176,7 +176,7 @@ extension InputMachineTests {
     func testLeftHandPresetKeys() {
         // a s w d are presets here (session focus lives on the monitor numbers only)
         for (key, preset) in [(PhysicalKey.w, PresetKey.w), (.a, .a), (.s, .s), (.d, .d), (.digit1, .one), (.q, .q)] {
-            m = InputMachine(configuration: .defaults)
+            m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
             openNumbers()
             send(down(.digit2, 10))
             XCTAssertEqual(fx(down(key, 20)), [.showZones(.index(2), preset)], key.name)
@@ -198,7 +198,7 @@ extension InputMachineTests {
         XCTAssertEqual(fx(down(.down, 20)), [.presetCursor(.index(2), .q)])
         XCTAssertEqual(fx(down(.space, 30)), [.showZones(.index(2), .q)])
         // no cursor: space is return, which is tab here (§16.25 ZP-104) — the recent split
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         openNumbers()
         send(down(.digit2, 10))
         XCTAssertEqual(fx(down(.space, 20)), [.showZones(.index(2), .q)])
@@ -262,7 +262,7 @@ extension InputMachineTests {
         XCTAssertEqual(r.effects, placed([2]))
         XCTAssertTrue(send(up(.space, 55)).swallow, "the space keyUp after the session ended is swallowed too")
         // space is no zone key: without a cursor, or with a zone key held, it beeps and joins no gesture
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         openNumbers()
         send(down(.digit2, 10)); send(down(.digit3, 20)); send(up(.digit3, 21))
         XCTAssertEqual(fx(down(.space, 30)), [.reject(.unexpectedKey)])
@@ -304,7 +304,7 @@ extension InputMachineTests {
         XCTAssertTrue(r.swallow)
         XCTAssertEqual(r.effects, [.beginBatch([0, 6]), .showObservation])
         // one window = the single flow; none = beep
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         openNumbers()
         send(down(.g, 10))
         XCTAssertEqual(fx(down(.space, 20)), [.reject(.nothingSelected)])
@@ -361,7 +361,7 @@ extension InputMachineTests {
         c.keys.order = .n
         c.keys.splitEditor = .b
         c.keys.sessionFocus = [.y, .u, .i, .p]  // west, south, north, east
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         openNumbers()
         XCTAssertEqual(fx(down(.y, 10)), [.focus(.west)])
         XCTAssertEqual(fx(down(.p, 11)), [.focus(.east)])

@@ -233,6 +233,8 @@ public enum L10n {
         "multi.enabled": ("다중 매핑", "모니터 번호 화면의 다중 키로 여러 창을 골라 하나씩 배치"),
         "multi.allow_same_zone": ("다중: 같은 구역 두 번", "이번 묶음에서 채운 구역에 다른 창 배치 허용"),
         "multi.visible_cards": ("다중: 보이는 카드", "오른쪽 덱에 보이는 카드 수 · 나머지는 +N"),
+        "hotswap.enabled": ("모니터 hotswap", "모니터 번호 화면에서 모니터 키 두 개를 함께 누르면 두 모니터의 창을 맞바꿈"),
+        "hotswap.chord_ms": ("hotswap: 함께 누름 간격 (ms)", "첫 모니터 키 뒤 이 시간 안에 두 번째 모니터 키를 누르면 함께 누른 것"),
         "general.language": ("언어", "메뉴 · overlay 안내 · 알림 · 이 창의 언어 (CLI · doctor · log 는 영어 고정)"),
         "focus_control.prefix": ("창 선택 화면", "창 선택 화면 (focus-control) 을 여는 chord"),
         "focus.west": ("왼쪽 focus", "전역 chord: 왼쪽 창으로 focus"),

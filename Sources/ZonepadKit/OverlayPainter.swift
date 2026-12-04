@@ -119,7 +119,7 @@ enum MonitorCursorStyle {
     }
     /// Whether `displayID` is the cursor monitor of an observation scene with a cursor; nil otherwise.
     static func cursorFlag(scene: OverlayScene, displayID: String) -> Bool? {
-        guard case .observation(let displays, _, let cursor?) = scene,
+        guard case .observation(let displays, _, let cursor?, _) = scene,
               let i = displays.firstIndex(where: { $0.id == displayID }) else { return nil }
         return i + 1 == cursor
     }
@@ -262,7 +262,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
     private func drawScene() {
         guard let scene else { return }
         switch scene {
-        case .observation(let displays, let wildcard, let cursor):
+        case .observation(let displays, let wildcard, let cursor, let swap):
             guard let i = displays.firstIndex(where: { $0.id == displayID }) else { return }
             let n = i + 1, size = min(bounds.width, bounds.height) * 0.25
             let centre = CGPoint(x: bounds.midX, y: bounds.midY)
@@ -270,7 +270,13 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             let dimmed = cursor != nil && cursor != n
             label("\(n)", in: bounds, size: size, alpha: dimmed ? MonitorCursorStyle.otherLabelAlpha : 1)
             // §16.12: where the first tab goes; once the cursor shows, tab means "next" and the keycap goes
-            if cursor == nil, wildcard == n { drawKeycap(MonitorCursorStyle.keycapRect(center: centre, fontSize: size)) }
+            if swap.contains(n) {
+                // §30.7 ZP-108: the hotswap chord — ⇄ under both numbers (the §16.23 swap mark), no keycap
+                let mark = MonitorCursorStyle.keycapRect(center: centre, fontSize: size)
+                drawSwapMark(center: CGPoint(x: mark.midX, y: mark.midY), size: mark.height)
+            } else if cursor == nil, wildcard == n {
+                drawKeycap(MonitorCursorStyle.keycapRect(center: centre, fontSize: size))
+            }
         case .presets(let display, let presets, let recent, let cursor):
             guard display.id == displayID else { return }
             drawPresetCard(presets, recent: recent, cursor: cursor)

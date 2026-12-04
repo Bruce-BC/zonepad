@@ -143,6 +143,8 @@ public enum InputStage: Equatable, Sendable {
     /// §21.3 (Task 9 fix rounds 3–4): `[keys] notice` selected the pending notice; return / confirm = its primary
     /// choice, `x` = close, esc / delete = back to the monitor numbers (the notice stays pending).
     case answeringNotice
+    /// §30 ZP-108: two monitor keys pressed together — the swap of monitors (a, b) waits for both keys to go up.
+    case hotswapping(Int, Int)
 
     /// The editor stages wait `InputMachine.editorTimeoutMs`, not the modal timeout.
     var isEditor: Bool {
@@ -183,7 +185,11 @@ public enum RejectReason: Equatable, Sendable {
 }
 
 /// `edited`: an editor opened from the menu or the CLI saved (§16.17 / §16.18).
-public enum EndReason: Equatable, Sendable { case placed, cancelled, timedOut, focusedWindow, edited, answeredNotice, unlocked }
+public enum EndReason: Equatable, Sendable {
+    case placed, cancelled, timedOut, focusedWindow, edited, answeredNotice, unlocked
+    /// §30 ZP-108: two monitors swapped their windows.
+    case hotswapped
+}
 
 public enum InputEffect: Equatable, Sendable {
     case beginSession
@@ -246,6 +252,10 @@ public enum InputEffect: Equatable, Sendable {
     case cycleWindowMode
     /// §23.3 ZP-82: `[keys] unlock` on the monitor numbers: the session's window leaves the locked mode.
     case unlockTarget
+    /// §30 ZP-108: the monitor numbers with ⇄ on monitors a and b (1-based) while the chord is held.
+    case showHotswap(Int, Int)
+    /// §30 ZP-108: swap the windows of monitors a and b (1-based).
+    case hotswap(Int, Int)
 }
 
 public struct InputResult: Equatable, Sendable {
@@ -287,6 +297,11 @@ public struct InputMachine: Sendable {
     private var orderEditor: MonitorOrderEditor?
     /// The open editor came from the menu or the CLI (no session screen behind it): leaving it ends the session.
     private var editorFromIdle = false
+    /// §30: the monitor key that just chose a monitor (its keyDown time, the monitor it names; nil = `0` with no
+    /// current monitor) — a second monitor key within `[hotswap] chord_ms` while it is held makes the hotswap chord.
+    private var monitorChord: (key: PhysicalKey, monitor: Int?, at: Millis)?
+    /// §30: the two physical keys of the hotswap chord; the swap runs when neither is down any more.
+    private var hotswapKeys: Set<PhysicalKey> = []
 
     /// §16.17 / §16.18: an editor stage waits this long for the next key (the 3 s modal timeout is too short to draw).
     public static let editorTimeoutMs = 60_000
@@ -316,6 +331,8 @@ public struct InputMachine: Sendable {
     public mutating func reset(configuration new: ZonepadConfiguration) {
         stage = .idle
         gesture = ZoneGesture()
+        monitorChord = nil
+        hotswapKeys = []
         clearBatch()
         clearEditors()
         commitOnRelease = false
@@ -353,6 +370,10 @@ public struct InputMachine: Sendable {
             return InputResult(swallow: false, effects: [])
         case .keyUp(let key, let t):
             let swallow = swallowedDown.remove(key) != nil
+            if case .hotswapping(let a, let b) = stage, swallow {
+                guard hotswapKeys.isDisjoint(with: swallowedDown) else { return InputResult(swallow: true, effects: []) }
+                return InputResult(swallow: true, effects: [.hotswap(a, b)] + end(.hotswapped))
+            }
             guard case .choosingZones(let monitor, let preset) = stage, swallow else {
                 return InputResult(swallow: swallow, effects: [])
             }
@@ -486,6 +507,8 @@ public struct InputMachine: Sendable {
                 return [.unlockTarget] + end(.unlocked)
             }
             return monitorKey(key, at: t, context: context)
+        case .hotswapping:
+            return [.reject(.unexpectedKey)]  // §30.6: another key while the chord is held beeps
         case .answeringNotice:
             if confirm { return [.answerNotice(true)] + end(.answeredNotice) }
             if key == KeyMap.noticeCloseKey { return [.answerNotice(false)] + end(.answeredNotice) }  // 「닫기」
@@ -502,6 +525,7 @@ public struct InputMachine: Sendable {
             if confirm { return commitFavorite(index, at: t, context: context) }
             return monitorKey(key, at: t, context: context)  // a digit drops the cycle for the 4-step flow
         case .choosingPreset(let monitor):
+            if let chord = hotswapChord(key, at: t, context: context) { return chord }
             // §16.25 ZP-104: tab, return, `[keys] confirm` and keypad Enter are one branch (never the end of the session)
             if key == .tab || confirm {
                 return presetAdvance(monitor, backwards: key == .tab && backwards, at: t, context: context)
@@ -571,12 +595,39 @@ public struct InputMachine: Sendable {
         } else {
             return [.reject(.monitorOutOfRange(n))]
         }
-        return chooseMonitor(choice, at: t)
+        let effects = chooseMonitor(choice, at: t)
+        monitorChord = (key, monitorIndex(n, context: context), t)  // §30: the first key of a possible hotswap chord
+        return effects
     }
 
     private mutating func chooseMonitor(_ choice: MonitorChoice, at t: Millis) -> [InputEffect] {
         enter(.choosingPreset(choice), at: t)
         return [.showPresets(choice)]
+    }
+
+    /// The monitor a monitor-number key names (`0` = the target's monitor); nil = `0` without a current monitor.
+    private func monitorIndex(_ n: Int, context: InputContext) -> Int? {
+        n == 0 ? context.currentMonitor : n
+    }
+
+    /// §30 ZP-108: on the preset screen a monitor key chose, a second monitor key within `chord_ms` while the first is
+    /// still held is the hotswap chord (nil = not a chord: the key is a preset key, as before). A chord that names no
+    /// pair of two existing monitors beeps and goes back to the monitor numbers.
+    private mutating func hotswapChord(_ key: PhysicalKey, at t: Millis, context: InputContext) -> [InputEffect]? {
+        guard let first = monitorChord, configuration.hotswap.enabled, batch.isEmpty, key != first.key,
+              swallowedDown.contains(first.key), t - first.at <= configuration.hotswap.chordMs,
+              let n = monitorNumber(for: key) else { return nil }
+        monitorChord = nil
+        let count = context.monitorCount
+        if n > count { enter(.observing, at: t); return [.reject(.monitorOutOfRange(n)), .showObservation] }
+        guard let a = first.monitor, let b = monitorIndex(n, context: context), a != b,
+              (1...max(1, count)).contains(a), (1...max(1, count)).contains(b) else {
+            enter(.observing, at: t)
+            return [.reject(.unexpectedKey), .showObservation]
+        }
+        enter(.hotswapping(a, b), at: t)
+        hotswapKeys = [first.key, key]
+        return [.showHotswap(a, b)]
     }
 
     /// §20.3: in-session direction focus is `[keys] session_focus` (`h j k l`) with the `a s w d` aliases; the arrows
@@ -765,7 +816,7 @@ public struct InputMachine: Sendable {
             return leaveSplitEditor(monitor, at: t)
         case .orderingMonitors:
             return leaveOrderEditor(.cancelled, at: t)
-        case .answeringNotice:  // DIRECTIVES §4 (fix round 4): back to the numbers, the notice stays pending
+        case .answeringNotice, .hotswapping:  // DIRECTIVES §4 (fix round 4): back to the numbers, the notice stays pending
             enter(.observing, at: t)
             return [.showObservation]
         }
@@ -774,6 +825,8 @@ public struct InputMachine: Sendable {
     private mutating func enter(_ next: InputStage, at t: Millis) {
         stage = next
         gesture = ZoneGesture()
+        monitorChord = nil
+        hotswapKeys = []
         clearCursors()  // §16.13: every stage change (esc back included) starts without a cursor
         // §16.10: no timeout while a cycle waits for the prefix modifiers' release (they are held: releasing commits)
         if case .cyclingFavorites = next, commitOnRelease {
@@ -788,6 +841,8 @@ public struct InputMachine: Sendable {
     private mutating func end(_ reason: EndReason) -> [InputEffect] {
         stage = .idle
         gesture = ZoneGesture()
+        monitorChord = nil
+        hotswapKeys = []
         clearBatch()
         clearEditors()
         commitOnRelease = false

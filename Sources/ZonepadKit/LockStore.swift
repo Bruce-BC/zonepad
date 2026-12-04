@@ -109,13 +109,7 @@ public final class LockStore {
     /// `frame` relative to `from` (a display's old visible frame) placed the same way in `to`: moved along when only the
     /// origin changed, scaled when the size changed (whole points).
     public static func project(_ frame: Rect, from: Rect, to: Rect) -> Rect {
-        if from.width == to.width, from.height == to.height {
-            return Rect(x: frame.x - from.x + to.x, y: frame.y - from.y + to.y, width: frame.width, height: frame.height)
-        }
-        let sx = from.width > 0 ? to.width / from.width : 1, sy = from.height > 0 ? to.height / from.height : 1
-        let minX = ((frame.minX - from.x) * sx + to.x).rounded(), maxX = ((frame.maxX - from.x) * sx + to.x).rounded()
-        let minY = ((frame.minY - from.y) * sy + to.y).rounded(), maxY = ((frame.maxY - from.y) * sy + to.y).rounded()
-        return Rect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        frame.projected(from: from, to: to)
     }
 
     private func save() {

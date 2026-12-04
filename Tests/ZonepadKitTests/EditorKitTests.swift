@@ -110,7 +110,7 @@ final class EditorKitTests: XCTestCase {
         XCTAssertEqual(e2.newNumber(of: 3), 1)
         tap(s, .digit1); tap(s, .digit2)
         XCTAssertEqual(try LayoutsFile.load(url: layouts).order, .uuids(["B", "L", "M"]))
-        guard case .observation(let shown, _, _)? = o.lastScene else { return XCTFail("the monitor numbers again") }
+        guard case .observation(let shown, _, _, _)? = o.lastScene else { return XCTFail("the monitor numbers again") }
         XCTAssertEqual(shown.map(\.id), ["B", "L", "M"], "numbered in the new order at once")
         XCTAssertEqual(s.context.value.currentMonitor, 3, "the target's monitor (M) is number 3 now")
         tap(s, .digit1)  // monitor 1 = B now
@@ -119,7 +119,7 @@ final class EditorKitTests: XCTestCase {
         // reset with c
         tap(s, .escape); tap(s, .r); tap(s, .c)
         XCTAssertNil(try LayoutsFile.load(url: layouts).order)
-        guard case .observation(let back, _, _)? = o.lastScene else { return XCTFail() }
+        guard case .observation(let back, _, _, _)? = o.lastScene else { return XCTFail() }
         XCTAssertEqual(back.map(\.id), ["L", "M", "B"])
     }
 

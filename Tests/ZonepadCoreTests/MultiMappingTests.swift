@@ -34,7 +34,7 @@ extension InputMachineTests {
         // the effect side lists the windows; the session's capture is already done (the numbers were the first frame)
         send(down(.tab, 100, .option))
         XCTAssertEqual(m.stage, .choosingWindows(selected: []), "the prefix key is no label: the picker stays")
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         send(down(.tab, 200, .option))
         let r = send(down(.g, 210))
         XCTAssertTrue(r.swallow)
@@ -43,16 +43,16 @@ extension InputMachineTests {
         // configured key; `[multi] enabled = false` → no multi picker (the key is just an unexpected key)
         var c = ZonepadConfiguration.defaults
         c.keys.multi = .n
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         send(down(.tab, 300, .option))
         XCTAssertEqual(fx(down(.g, 310)), [.reject(.unexpectedKey)])
         XCTAssertEqual(fx(down(.n, 320)), [.showMultiPicker])
         c.multi.enabled = false
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         send(down(.tab, 400, .option))
         XCTAssertEqual(fx(down(.n, 410)), [.reject(.unexpectedKey)])
         // only on the monitor numbers: idle g passes through, g on the preset screen is no preset key
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         XCTAssertFalse(send(down(.g, 500)).swallow)
         send(down(.tab, 510, .option)); send(down(.digit2, 520))
         XCTAssertEqual(fx(down(.g, 530)), [.reject(.unexpectedKey)])
@@ -165,7 +165,7 @@ extension InputMachineTests {
     func testAllowSameZone() {
         var c = ZonepadConfiguration.defaults
         c.multi.allowSameZone = true
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         pickBatch([.digit1, .digit2, .digit3])
         send(down(.digit2, 50)); send(down(.digit2, 60))  // 2 = left / right halves
         XCTAssertEqual(zoneTap(.digit1, 70), [batchPlaced([1], preset: .two), .batchState(remaining: [1, 2], filled: [1]),
@@ -195,7 +195,7 @@ extension InputMachineTests {
         // configured skip key; never while a zone key is held
         var c = ZonepadConfiguration.defaults
         c.multi.skipKey = .z
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         pickBatch([.digit1, .digit2])
         send(down(.digit2, 250)); send(down(.digit3, 260))
         XCTAssertEqual(fx(down(.x, 270)), [.reject(.unexpectedKey)])
@@ -219,7 +219,7 @@ extension InputMachineTests {
         // earlier now cover arrive from the effect side as `batchCovered` (testBatchCoveredZonesCountAsFilled)
         XCTAssertEqual(fx(down(.digit3, 100)), [.batchState(remaining: [5], filled: []), .showZones(.index(2), .three)])
         // locked zones (pinned windows, §16.6) count too
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         pickBatch([.digit1, .digit2, .digit3])
         send(down(.digit2, 150)); send(down(.digit3, 160))
         ctx.locked = [2, 4, 5]
@@ -302,7 +302,7 @@ extension InputMachineTests {
         XCTAssertEqual(fx(up(.digit2, 93)), [batchPlaced([2, 5]), .batchState(remaining: [1, 2], filled: [2, 5]),
                                              .reject(.noFreeZone), .showPresets(.index(2))])
         // a merge of two free keys whose rectangle takes a covered zone is refused at the release
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         pickBatch([.digit1, .digit2, .digit3])
         send(down(.digit2, 150)); send(down(.digit3, 160))
         ctx.batchCovered = [1]
@@ -313,7 +313,7 @@ extension InputMachineTests {
         // allow_same_zone lifts it
         var c = ZonepadConfiguration.defaults
         c.multi.allowSameZone = true
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         pickBatch([.digit1, .digit2])
         send(down(.digit2, 250)); send(down(.digit3, 260))
         XCTAssertEqual(ctx.batchCovered, [1])
@@ -327,7 +327,7 @@ extension InputMachineTests {
     func testRefusedFullScreenMonitorKeepsHeadInDeck() {
         var c = ZonepadConfiguration.defaults
         c.targetFullScreen = .refuse
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         ctx.fullScreenMonitors = [2]
         pickBatch([.digit1, .digit2])
         send(down(.digit2, 50)); send(down(.digit3, 60))
@@ -344,7 +344,7 @@ extension InputMachineTests {
         XCTAssertEqual(zoneTap(.digit1, 130), [batchPlaced([1], monitor: .index(3)), .batchState(remaining: [1], filled: [1]),
                                                .showZones(.index(3), .three)])
         // exit (default): the same context places
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         pickBatch([.digit1, .digit2])
         send(down(.digit2, 250)); send(down(.digit3, 260))
         XCTAssertEqual(zoneTap(.digit1, 270), [batchPlaced([1]), .batchState(remaining: [1], filled: [1]),
@@ -393,7 +393,7 @@ extension InputMachineTests {
         // configured
         var c = ZonepadConfiguration.defaults
         c.multi.finishKey = .v
-        m = InputMachine(configuration: c)
+        m = InputMachine(configuration: c.keysHeld)
         pickBatch([.digit1, .digit2])
         send(down(.digit2, 250)); send(down(.digit3, 260))
         _ = zoneTap(.digit1, 270)

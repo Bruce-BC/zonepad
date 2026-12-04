@@ -5,7 +5,7 @@ import XCTest
 /// earliest of them (the released one leaves the selection); the decision comes only when the anchor goes up alone —
 /// the anchor plus the keys released within `merge_release_grace_ms` (earlier anchors included).
 final class MergeAnchorTests: XCTestCase {
-    var m = InputMachine(configuration: .defaults)
+    var m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
     let ctx = InputContext(monitorCount: 3)
     var grace: Millis { ZonepadConfiguration.defaults.mergeReleaseGraceMs }
 
@@ -55,7 +55,7 @@ final class MergeAnchorTests: XCTestCase {
         dn(.digit1, 10); dn(.digit2, 20)
         up(.digit1, 30)
         XCTAssertEqual(up(.digit2, 30 + grace), placed([.digit1, .digit2]), "within the grace (edge included)")
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         open()
         dn(.digit1, 10); dn(.digit2, 20)
         up(.digit2, 30)  // anchor 1 still down: 2 is a plain non-anchor release
@@ -94,7 +94,7 @@ final class MergeAnchorTests: XCTestCase {
         open()
         XCTAssertEqual(dn(.digit1, 10), pv([.digit1]))
         XCTAssertEqual(up(.digit1, 20), placed([.digit1]))
-        m = InputMachine(configuration: .defaults)
+        m = InputMachine(configuration: ZonepadConfiguration.defaults.keysHeld)
         open()
         dn(.digit1, 10); dn(.w, 20)
         XCTAssertEqual(up(.w, 30), pv([.digit1]))

@@ -160,6 +160,14 @@ public enum SettingsRegistry {
                      "A zone already filled in this batch may take another window.") { .bool($0.multi.allowSameZone) },
         SettingEntry("multi", "visible_cards", .int(MultiSettings.visibleCardsRange, step: 1), .general, "Multi: cards shown",
                      "Cards in the right-edge deck; the rest show as +N.") { .int($0.multi.visibleCards) },
+        SettingEntry("hotswap", "enabled", .bool, .general, "Monitor hotswap",
+                     "Two monitor keys pressed together on the monitor numbers swap the two monitors' windows.") {
+            .bool($0.hotswap.enabled)
+        },
+        SettingEntry("hotswap", "chord_ms", .int(HotswapSettings.chordMsRange, step: 10), .general, "Hotswap: together within (ms)",
+                     "The second monitor key counts as pressed together when it goes down this soon after the first.") {
+            .int($0.hotswap.chordMs)
+        },
         SettingEntry("general", "language", .choice(Language.allCases.map(\.rawValue)), .general, "Language",
                      "Language of menus, overlay notes, notices and this window (CLI, doctor and logs stay English).") { .text($0.language.rawValue) },
 

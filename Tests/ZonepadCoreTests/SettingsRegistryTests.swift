@@ -17,6 +17,8 @@ final class SettingsRegistryTests: XCTestCase {
         "multi.enabled": [.bool(false)],
         "multi.allow_same_zone": [.bool(true)],
         "multi.visible_cards": [.int(3)],
+        "hotswap.enabled": [.bool(false)],
+        "hotswap.chord_ms": [.int(80)],
         "focus_control.prefix": [.text("ctrl+alt+p")],
         "focus.west": [.text("ctrl+alt+h"), .text("")],
         "focus.south": [.text("ctrl+alt+j"), .text("")],

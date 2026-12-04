@@ -1004,14 +1004,14 @@ final class SessionControllerTests: XCTestCase {
             r.ax.add(id: 1, source); r.ax.add(id: 2, west)
             prefix(s)
             tap(s, .tab)
-            if case .observation(_, _, let cursor) = o.lastScene { XCTAssertNotNil(cursor) } else { XCTFail("numbers") }
+            if case .observation(_, _, let cursor, _) = o.lastScene { XCTAssertNotNil(cursor) } else { XCTFail("numbers") }
             tap(s, .h)  // moves the focus west
             XCTAssertEqual(west.focusCalls, 1)
-            guard case .observation(_, _, let afterMove) = o.lastScene else { return XCTFail("numbers") }
+            guard case .observation(_, _, let afterMove, _) = o.lastScene else { return XCTFail("numbers") }
             XCTAssertNil(afterMove, "focus moved: no ring")
             tap(s, .tab)
             tap(s, .k)  // nothing above: the focus does not move, the ring still goes
-            guard case .observation(_, _, let afterFail) = o.lastScene else { return XCTFail("numbers") }
+            guard case .observation(_, _, let afterFail, _) = o.lastScene else { return XCTFail("numbers") }
             XCTAssertNil(afterFail, "focus did not move: no ring either")
             tap(s, .escape)
         }
@@ -1239,7 +1239,7 @@ final class WindowPickerSessionTests: XCTestCase {
         tap(s, .digit3)  // label 3 = b (left first, then mid top → bottom)
         XCTAssertEqual(b.focusCalls, 1, "raised + focused")
         XCTAssertEqual(a.focusCalls, 0)
-        guard case .observation(let displays, let wildcard, nil) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        guard case .observation(let displays, let wildcard, nil, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
         XCTAssertEqual(displays, ordered)
         XCTAssertEqual(wildcard, 3, "wildcard from the picked window: builtin is the empty monitor")
         tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
@@ -1685,7 +1685,7 @@ final class MissionControlSessionTests: XCTestCase {
         XCTAssertEqual(mc.pressed, [ta], "AXPress on the thumbnail: macOS raises the window and closes Mission Control")
         XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "press"], "nothing left to close")
         XCTAssertEqual(a.focusCalls, 0, "the press did the raise")
-        guard case .observation(let displays, _, nil) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
+        guard case .observation(let displays, _, nil, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
         XCTAssertEqual(displays, ordered)
         tap(s, .digit2); tap(s, .digit3); tap(s, .digit1)
         XCTAssertEqual(a.setFrameCalls, [r.expected("2.3.1")], "the picked window is the target")
@@ -1796,7 +1796,7 @@ final class MissionControlSessionTests: XCTestCase {
         XCTAssertFalse(mc.events.contains("press"), "selecting presses nothing")
         tap(s, .space)
         XCTAssertEqual(mc.events, ["open", "thumbnails 0.6", "close"], "space: Mission Control closes")
-        guard case .observation(ordered, _, nil) = o.lastScene else { return XCTFail("then the monitor numbers") }
+        guard case .observation(ordered, _, nil, _) = o.lastScene else { return XCTFail("then the monitor numbers") }
         tap(s, .digit2); tap(s, .digit3)
         guard case .zones(_, _, _, _, _, _, _, _, let deck?, _) = o.lastScene else { return XCTFail("\(String(describing: o.lastScene))") }
         XCTAssertEqual(deck.cards.map(\.id), [2, 3], "selection order, head first")

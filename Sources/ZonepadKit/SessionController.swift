@@ -159,6 +159,8 @@ public final class SessionController {
     private var wildcardMonitor: Int?
     /// §16.13 / §16.14: the cursors the machine reported last; reset when their stage is shown afresh.
     private var monitorCursor: Int?
+    /// §30.7: the two monitors of the held hotswap chord (⇄ under their numbers); [] otherwise.
+    private var hotswapPair: [Int] = []
     private var presetCursor: PresetKey?
     /// §17.3: the shown picker's cards in label order and what is drawn for them; [] when no picker is shown.
     private var pickerCards: [PickerCard] = []
@@ -322,10 +324,23 @@ public final class SessionController {
                 pendingCapture = true  // §16.2: the target is read right after the first frame is on screen
             case .showObservation:
                 monitorCursor = nil
+                hotswapPair = []
                 departing = nil
                 let displays = service.orderedDisplays()
                 refreshDisplayContext(displays)
                 show(observationScene(displays))
+            case .showHotswap(let a, let b):  // §30.7: back on the numbers, ⇄ under a and b until both keys are up
+                hidePlate(configuration)
+                departing = nil
+                monitorCursor = nil
+                hotswapPair = [a, b]
+                show(observationScene(service.orderedDisplays()))
+            case .hotswap(let a, let b):  // §30: the session's own move — the windows may animate (§5.10)
+                hidePlate(configuration)
+                hotswapPair = []
+                service.plateReservedBySession = false
+                if !service.hotswap(a, b) { feedback.beep() }
+                refreshFavorites(configuration)
             case .monitorCursor(let n):
                 monitorCursor = n
                 show(observationScene(service.orderedDisplays()))
@@ -563,7 +578,7 @@ public final class SessionController {
 
     /// The monitor numbers with the wildcard keycap and the monitor cursor (§16.12, §16.14).
     private func observationScene(_ displays: [DisplayInfo]) -> OverlayScene {
-        .observation(displays: displays, wildcard: wildcardMonitor, cursor: monitorCursor)
+        .observation(displays: displays, wildcard: wildcardMonitor, cursor: monitorCursor, swap: hotswapPair)
     }
 
     /// Redraws the monitor numbers when they are on screen and the keycap or the cursor changed.
@@ -610,6 +625,7 @@ public final class SessionController {
         context.update { $0.currentMonitor = nil; $0.locked = []; $0.occupied = []; $0.wildcardMonitor = nil }
         wildcardMonitor = nil
         monitorCursor = nil
+        hotswapPair = []
         presetCursor = nil
         hidePlate(configuration)
         service.plateReservedBySession = false

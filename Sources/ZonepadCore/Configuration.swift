@@ -29,6 +29,17 @@ public struct MultiSettings: Equatable, Sendable {
     }
 }
 
+/// §30 ZP-108 `[hotswap]`: two monitor keys pressed together on the monitor numbers swap the two monitors' windows.
+public struct HotswapSettings: Equatable, Sendable {
+    /// `[hotswap] enabled`: the overlap chord is read; off = the second key is a preset key, as before.
+    public var enabled: Bool
+    /// `[hotswap] chord_ms`: the second monitor key counts as the chord when it goes down this soon after the first
+    /// (which is still held); later it is a preset key.
+    public var chordMs: Int
+    public static let chordMsRange = 20...200
+    public init(enabled: Bool = true, chordMs: Int = 50) { self.enabled = enabled; self.chordMs = chordMs }
+}
+
 /// §20.1 ZP-56 `[keys]`: the left-hand keys of the session screens. Every action has a left-hand key; the right-hand
 /// keys (return, arrows, delete, `o`, `=`) stay as fixed aliases of the same actions. §20.3 ZP-100 (the user's
 /// directive over §20.1): direction focus is `h j k l` by default, with the left-hand `a s w d` as its aliases.
@@ -153,6 +164,8 @@ public struct ZonepadConfiguration: Equatable, Sendable {
     public var multi = MultiSettings()
     /// §20.1 ZP-56: `[keys]` left-hand keys of the session screens.
     public var keys = KeyMap()
+    /// §30 ZP-108: `[hotswap]` monitor hotswap settings.
+    public var hotswap = HotswapSettings()
     /// §20.2 ZP-57: `[look] native` — the window picker labels the real Mission Control (stage A); false = always the
     /// zonepad replica (stage C). The replica is also the fallback when Mission Control does not open or settle.
     public var lookNative: Bool = true
@@ -226,6 +239,7 @@ private struct RawConfig: Decodable {
     var general: RawGeneral?
     var debug: RawDebug?
     var multi: RawMulti?
+    var hotswap: RawHotswap?
     var keys: RawKeys?
     var look: RawLook?
     var placement: RawPlacement?
@@ -234,6 +248,7 @@ private struct RawConfig: Decodable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case prefix, reserved, focus, monitors, overlay, animation, presets, gap, favorites, pinning, wildcard, debug, multi, keys, look
+        case hotswap
         case placement, report, general
         case windowMode = "window_mode"
         case focusControl = "focus_control"
@@ -354,6 +369,16 @@ private struct RawMulti: Decodable {
         case finishKey = "finish_key"
         case allowSameZone = "allow_same_zone"
         case visibleCards = "visible_cards"
+    }
+}
+
+/// §30: `[hotswap]`.
+private struct RawHotswap: Decodable {
+    var enabled: Bool?
+    var chordMs: Int?
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case enabled
+        case chordMs = "chord_ms"
     }
 }
 
@@ -524,6 +549,7 @@ public struct ConfigurationLoader {
             "general": keys(RawGeneral.CodingKeys.self, "general"),
             "debug": keys(RawDebug.CodingKeys.self, "debug"),
             "multi": keys(RawMulti.CodingKeys.self, "multi"),
+            "hotswap": keys(RawHotswap.CodingKeys.self, "hotswap"),
             "keys": keys(RawKeys.CodingKeys.self, "keys"),
             "look": keys(RawLook.CodingKeys.self, "look"),
             "placement": keys(RawPlacement.CodingKeys.self, "placement"),
@@ -743,6 +769,16 @@ public struct ConfigurationLoader {
                     throw err("multi.visible_cards must be within 1...8", "multi", "visible_cards")
                 }
                 c.multi.visibleCards = n
+            }
+        }
+
+        if let h = raw.hotswap {
+            if let b = h.enabled { c.hotswap.enabled = b }
+            if let n = h.chordMs {
+                guard HotswapSettings.chordMsRange.contains(n) else {
+                    throw err("hotswap.chord_ms must be within 20...200", "hotswap", "chord_ms")
+                }
+                c.hotswap.chordMs = n
             }
         }
 

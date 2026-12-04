@@ -52,7 +52,7 @@ open ~/Applications/Zonepad.app
 - 설치본의 build commit 확인: `/usr/libexec/PlistBuddy -c 'Print :ZonepadBuildCommit' ~/Applications/Zonepad.app/Contents/Info.plist` · 또는 `zonepad doctor` 첫 줄 `build: <commit>`
 - push 전 검사: `scripts/check-type-time.sh` (식 하나의 type-check 가 300 ms 를 넘으면 실패 · CI 도 `swift test` 앞에서 실행, spec §25.9) → `swift test` → `swift build -c release`
 - README 시연 GIF 다시 만들기: `scripts/gen-demo.sh` → `docs/media/<이름>.gif` + 첫 프레임 `<이름>-still.png` (가로 800 px · 12 fps · 반복 · 파일당 2 MB 이하 검사) · 실제 overlay · 설정 창을 화면 밖에서 그림 — 화면 녹화 · 권한 · 사용자 조작 없음 · 로그인한 세션에서 실행 · 결과 파일을 commit · 장면의 키 · overlay 모양 · 설정 창이 바뀐 commit 에서 같이 실행 · CI 는 GIF 를 만들지 않음 (일반 `swift test` 의 `DemoGIFTests` 가 장면 키가 지금 키 표 · 기본 분할로 그 구역에 닿는지 확인, 어긋나면 실패, spec §28)
-  - 장면 15개 (README 「How it works」 기능 순서): `place` 배치 · `merge` 병합 · `focus` 방향 focus · `multi` 다중 매핑 (11.2절) · `picker` 창 선택 화면 (11.1절) · `hints` 창 hint (11절) · `favorites` 즐겨찾기 순환 (10절) · `wildcard` 빈 모니터 + 최근 분할 (5 · 9절) · `swap` 고정 구역 맞바꿈 (12 · 20절) · `esc` 한 단계 뒤로 (7절) · `split-editor` 분할 편집기 · `monitor-order` 모니터 순서 편집기 (20절) · `settings` 설정 창 · `modes` 창 모드 + menu bar 아이콘 (23절) · `language` 언어 (14.1절)
+  - 장면 16개 (README 「How it works」 기능 순서): `place` 배치 · `merge` 병합 · `focus` 방향 focus · `multi` 다중 매핑 (11.2절) · `picker` 창 선택 화면 (11.1절) · `hints` 창 hint (11절) · `favorites` 즐겨찾기 순환 (10절) · `wildcard` 빈 모니터 + 최근 분할 (5 · 9절) · `swap` 고정 구역 맞바꿈 (12 · 20절) · `hotswap` 모니터 hotswap (25절) · `esc` 한 단계 뒤로 (7절) · `split-editor` 분할 편집기 · `monitor-order` 모니터 순서 편집기 (20절) · `settings` 설정 창 · `modes` 창 모드 + menu bar 아이콘 (23절) · `language` 언어 (14.1절)
   - 장면 정본: `Tests/ZonepadKitTests/Demo/DemoScenes.swift` (`DemoScene.tour`) · `SettingsDemo.swift` (`SettingsDemo.scripts`) · 이름 목록은 `scripts/gen-demo.sh` 의 `NAMES` 와 같게 유지
   - 창 선택 장면 (`multi` · `picker`) = zonepad 자체 카드 격자 (`[look] native = false`) · 실제 Mission Control 은 화면 밖에서 그릴 수 없음 · 카드 아이콘 = 글자 타일 · 미리보기 = 창 상자 그림 (실제 앱 아이콘 · 화면 내용 없음)
   - 일부만 다시 만들기: `ZONEPAD_WRITE_DEMO=1 ZONEPAD_DEMO_ONLY=multi,picker swift test --filter DemoGIFTests/testWriteDemoGIFs` (크기 검사는 `scripts/gen-demo.sh` 전체 실행에서)
@@ -312,6 +312,8 @@ alt+tab ──▶ 모니터 번호 ──번호──▶ 프리셋 화면 ──
 | `multi.enabled` | general | true | true · false | The multi key on the monitor numbers picks several windows to place one by one. |
 | `multi.allow_same_zone` | general | false | true · false | A zone already filled in this batch may take another window. |
 | `multi.visible_cards` | general | 5 | 1–8 | Cards in the right-edge deck; the rest show as +N. |
+| `hotswap.enabled` | general | true | true · false | Two monitor keys pressed together on the monitor numbers swap the two monitors' windows. |
+| `hotswap.chord_ms` | general | 50 | 20–200 | The second monitor key counts as pressed together when it goes down this soon after the first. |
 | `general.language` | general | en | en · ko | Language of menus, overlay notes, notices and this window (CLI, doctor and logs stay English). |
 | `focus_control.prefix` | keys | alt+` | ctrl/alt/cmd + key | The chord that opens the window picker (focus-control). |
 | `focus.west` | keys | alt+h | ctrl/alt/cmd + key · "" = off | Global chord: focus the window to the west. |
@@ -707,3 +709,25 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
 - `min` (최소 크기 = 화면의 0.6 배) · `cells` (칸 단위) 시험 창은 원래 구역에 딱 맞지 않음 → 판정이 그만큼 봐줌 · `zonepad.log` 에 ZE301 · ZE302 가 남는 것은 정상
 - `FAIL … not exercised (AX bypassed the override)` = `min` · `cells` · `async` 시험 창이 흉내 내는 동작을 그 배치에서 한 번도 거치지 않음 (macOS 가 다른 경로로 창을 옮김) → 그 줄은 판정 없음 · issue 에 그 줄 그대로
 - 시험 창의 배치는 최근 분할 (`tab`) · 마그넷 기준 분할에 기록되지 않음 (시험 중 직접 한 배치는 기록됨) · 시험 창의 구역 고정 · 고정 모드 기억은 시험 창과 함께 사라짐
+
+## 25. 모니터 hotswap (§30 ZP-108 · v1.1 Task 15 — 설치본 `zonepad doctor` 의 `build:` 가 이 기능 commit 이후일 때)
+
+- 두 모니터의 창 묶음을 한 번에 맞바꿈 — 창마다 prefix → 모니터 → 분할 → 구역을 반복하지 않음
+- 입력: prefix → 모니터 번호 화면에서 모니터 키 A 를 누른 채 50 ms 안에 다른 모니터 키 B → 두 번호 아래 `⇄` → 두 키를 모두 떼면 실행 · 세션 끝
+  - 순서 무관 (A ⇄ B = B ⇄ A) · `0` = 지금 창의 모니터
+  - A 를 누르면 지금처럼 바로 A 의 분할 화면 (단일 선택 지연 없음) · 50 ms 뒤의 B · A 를 뗀 뒤의 B = 분할 키 (전과 같음)
+  - `show_on_prefix = false` 의 대기 단계 · 즐겨찾기 순환 중 숫자에서도 같음
+- 맞바꾸는 창: 두 모니터에 보이는 창 전부 (창 가운데가 그 모니터 안) · 최소화 · 다른 Space 창 제외 · 다른 모니터 창 그대로
+- 자리
+  - 구역에 맞는 창 (어느 분할의 어느 구역 · 병합 구역과 각 변 4 pt 안) = 상대 모니터의 같은 구역 (방향 · 해상도가 달라도)
+  - 그 밖의 창 = 화면 (menu bar · Dock 뺀 영역) 안 비율 위치 · 크기 그대로
+  - 크기를 못 바꾸는 창 = 위치만 · 최소 크기 제약 = 앱이 정한 크기
+- 모든 창이 함께 움직임 (다중 매핑 동시 배치와 같은 animation) · focus 그대로
+- 고정 모드 (23절) 창의 기억 · 구역 고정 기록 (12절) = 새 자리로 갱신 → 고정 모드가 원래 모니터로 되돌리지 않음 · 최근 분할 (5절) 기록 없음
+- 되돌리기: 같은 chord 다시 = 원래대로 (구역 창 정확히 · 그 밖의 창 1 pt 안)
+- 경고음
+  - 번호 화면으로 돌아감: 같은 모니터 둘 (A+A · `0` 과 지금 모니터 번호) · 없는 번호 · 모니터 1개뿐 · `0` 을 풀 수 없음
+  - 아무것도 안 옮김 · 세션 끝: 두 모니터 중 하나라도 전체 화면 앱 (또는 판정 불가, 13절) · 두 모니터 모두 창 없음
+  - `⇄` 대기 중 다른 키 = 경고음 · `esc` = 번호 화면으로 (아무것도 안 옮김)
+- 다중 매핑 묶음 진행 중 (11.2절) = chord 꺼짐 (B 는 분할 키)
+- 설정 (14절): `[hotswap] enabled = true` · `chord_ms = 50` (20–200 ms) — 설정 창 General 「Monitor hotswap」 · 「Hotswap: together within (ms)」 · 50 ms 로 잘 안 잡히면 늘림

@@ -193,12 +193,23 @@ public final class PlacementService {
             if let traceID { traceEnd(traceID, window: window, event: "failed", frame: current) }
             return .failed(Self.message(for: error))
         }
+        let (final, resizable) = send(window, to: target, current: current, sameMonitor: currentIndex == monitorIndex,
+                                      visualFrom: visualFrom, traceID: traceID)
+        if !unrecordedPIDs.contains(window.pid) { recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id) }
+        return resizable ? .placed(target) : .movedOnly(final)
+    }
+
+    /// The move of one window to a planned `target` frame, shared by a placement and a hotswap (§30): the landing
+    /// (ZP-58 verify, §23.3 lock moving with the window), the mover, and the pin record. A window that cannot be
+    /// resized keeps its size (position only). Returns the final frame asked for.
+    private func send(_ window: WindowPort, to target: Rect, current: Rect, sameMonitor: Bool, visualFrom: Rect?,
+                      traceID: Int?) -> (final: Rect, resizable: Bool) {
         let resizable = window.isResizable
         let activeMover: WindowMover = plateReservedBySession ? immediate : mover
         let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
         // §16.21 fix 2 (C3): to another monitor (or from none) the position goes first
         let landing = Landing(window: window, final: final, resizable: resizable,
-                              order: currentIndex == monitorIndex ? .sizeFirst : .positionFirst,
+                              order: sameMonitor ? .sizeFirst : .positionFirst,
                               traceID: traceID, mover: activeMover)
         if takeCarried(window) { landing.bypass = true }  // §16.23: a swap stopped this window's landing first
         landing.lockedFrom = modes.lockFrame(of: window, near: current)  // §23.3: its lock moves with it
@@ -215,7 +226,6 @@ public final class PlacementService {
         // every mover ends with `applyFinal` (ghost / live at the animation's end): it lands through `land`
         activeMover.move(LandingWindow(window) { [weak self] in self?.land(landing) }, to: target, from: current,
                          visualFrom: visualFrom)
-        if !unrecordedPIDs.contains(window.pid) { recent.record(preset: address.preset, displayID: ordered[monitorIndex - 1].id) }
         // Pin the frame the window actually reached only when it is final: the mover is idle and the window is
         // where it was sent (within the pin tolerance). Otherwise (an animation in flight, or an app still
         // resizing / clamping to its minimum size) store the planned frame unsettled and let `PinStore` adopt
@@ -228,7 +238,37 @@ public final class PlacementService {
             pins.record(pid: window.pid, frame: final, settled: false)
             landing.pinned = final
         }
-        return resizable ? .placed(target) : .movedOnly(final)
+        return (final, resizable)
+    }
+
+    // MARK: - monitor hotswap (§30 ZP-108)
+
+    /// §30: the windows of monitors `a` and `b` (1-based, the monitor order) swap monitors, all at once (one mover
+    /// group, §30.4). A window on a zone goes to the same zone of the other monitor, any other keeps its place and size
+    /// in proportion (§30.3). Beeps and moves nothing (false) when a monitor is missing or the same, when either shows
+    /// a full-screen app or cannot be judged (§30.2), or when neither has a window. Focus stays (no raise).
+    @discardableResult
+    public func hotswap(_ a: Int, _ b: Int) -> Bool {
+        mover.settleAll()  // every frame is read after the animations ended (§7 ②)
+        let ordered = orderedDisplays()
+        guard a != b, ordered.indices.contains(a - 1), ordered.indices.contains(b - 1) else { feedback.beep(); return false }
+        let windows = accessibility.visibleWindows()
+        let unclear = unclearMonitors(displays: ordered, windows: windows, excludingPid: nil, excludingFrame: nil)
+        guard unclear[a] == nil, unclear[b] == nil else { feedback.beep(); return false }
+        let moves = MonitorHotswap.plan(windows: windows, displays: ordered, a, b, presets: configuration.presets,
+                                        gap: configuration.gap, tolerance: PinStore.tolerance)
+        let ports = moves.compactMap { move in accessibility.window(for: move.window).map { (move, $0) } }
+        guard !ports.isEmpty else { feedback.beep(); return false }
+        grouping = true
+        mover.beginGroup()
+        for (move, window) in ports {
+            endWaits(for: window)  // an older full-screen wait never moves it later
+            send(window, to: move.frame, current: window.frame ?? move.window.frame, sameMonitor: false,
+                 visualFrom: nil, traceID: nil)
+        }
+        grouping = false
+        mover.endGroup()
+        return true
     }
 
     // MARK: - swap with a pinned window (§16.23 ZP-69)

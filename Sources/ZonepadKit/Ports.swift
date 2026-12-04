@@ -318,9 +318,10 @@ public enum PinMark: Equatable, Sendable {
 /// `caption` = the favourite name plate at the top of the display (§16.3, e.g. `★1 1.3.12`).
 /// Observation: `wildcard` = the monitor the first tab jumps to (§16.12, `⇥ tab` keycap under its number while no
 /// cursor is shown); `cursor` = the monitor cursor (§16.14, ring + lock-on). Presets: `cursor` = the arrow cursor
-/// (§16.13). The zone cursor is the lit zone of a `.zones` preview. `deck` = the batch deck (§17.8), nil outside a batch.
+/// (§16.13); `swap` = the monitors of a held hotswap chord (§30.7, ⇄ under their numbers). The zone cursor is the lit
+/// zone of a `.zones` preview. `deck` = the batch deck (§17.8), nil outside a batch.
 public enum OverlayScene: Equatable {
-    case observation(displays: [DisplayInfo], wildcard: Int? = nil, cursor: Int? = nil)
+    case observation(displays: [DisplayInfo], wildcard: Int? = nil, cursor: Int? = nil, swap: [Int] = [])
     case presets(display: DisplayInfo, presets: [PresetKey: PresetGrid], recent: PresetKey?, cursor: PresetKey? = nil)
     case zones(display: DisplayInfo, grid: PresetGrid, frames: [Int: Rect], lit: Set<Int>, pending: Set<Int>, rejected: Set<Int>,
                locked: Set<Int> = [], caption: String? = nil, deck: ZoneDeck? = nil, pinMark: PinMark = .lock)
