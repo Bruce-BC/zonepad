@@ -151,6 +151,7 @@ extension InputMachineTests {
         send(down(.digit2, 10))
         XCTAssertEqual(fx(down(.z, 20)), [.reject(.presetUnavailable)], "an empty slot")
         var c = ZonepadConfiguration.defaults
+        c.hotswap.enabled = false  // keyUp-less sends, like the rest of this suite (keysHeld, spec §30)
         c.presets[.x] = try! PresetGrid(name: "custom-x", rows: ["1 2 2"])
         m = InputMachine(configuration: c)
         openNumbers()

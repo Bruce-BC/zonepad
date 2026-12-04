@@ -96,6 +96,27 @@ enum CaptionPainter {
 /// Monitor cursor look on the monitor numbers (§16.14 커서 표시, lock-on §5.5): a rounded ring around the cursor
 /// monitor's number, that monitor brighter and the others darker; the wildcard `⇥ tab` keycap (§16.12) straddles
 /// the bottom of the same box while no cursor is shown.
+/// §30.10 ③ (2026-12-04 사용자 지시): the two monitors of a hotswap chord are marked softly — an accent border inset
+/// from the display edge and a faint accent tint — drawn once (still: no pulse, no flash).
+enum HotswapStyle {
+    static let tintAlpha = 0.08
+    static let borderAlpha = 0.7
+    static func borderWidth(scale: Double) -> Double { 4 * scale }
+    static func inset(scale: Double) -> Double { 6 * scale }
+    static let cornerRadius = 14.0
+
+    static func frame(_ bounds: CGRect, scale: Double) {
+        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue
+        accent.withAlphaComponent(tintAlpha).setFill()
+        NSBezierPath(rect: bounds).fill()
+        let r = bounds.insetBy(dx: inset(scale: scale), dy: inset(scale: scale))
+        let path = NSBezierPath(roundedRect: r, xRadius: cornerRadius, yRadius: cornerRadius)
+        path.lineWidth = borderWidth(scale: scale)
+        accent.withAlphaComponent(borderAlpha).setStroke()
+        path.stroke()
+    }
+}
+
 enum MonitorCursorStyle {
     /// Label opacity of the monitors the cursor is not on.
     static let otherLabelAlpha = 0.5
@@ -118,9 +139,12 @@ enum MonitorCursorStyle {
         }
     }
     /// Whether `displayID` is the cursor monitor of an observation scene with a cursor; nil otherwise.
+    /// §30.10 ③: during a hotswap chord both chord monitors are locked on like the cursor monitor (the rest darker).
     static func cursorFlag(scene: OverlayScene, displayID: String) -> Bool? {
-        guard case .observation(let displays, _, let cursor?, _) = scene,
+        guard case .observation(let displays, _, let cursor, let swap) = scene,
               let i = displays.firstIndex(where: { $0.id == displayID }) else { return nil }
+        if !swap.isEmpty { return swap.contains(i + 1) }
+        guard let cursor else { return nil }
         return i + 1 == cursor
     }
 }
@@ -267,10 +291,12 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             let n = i + 1, size = min(bounds.width, bounds.height) * 0.25
             let centre = CGPoint(x: bounds.midX, y: bounds.midY)
             if cursor == n { drawCursorRing(MonitorCursorStyle.ringRect(center: centre, fontSize: size)) }
-            let dimmed = cursor != nil && cursor != n
+            let dimmed = (cursor != nil && cursor != n) || (!swap.isEmpty && !swap.contains(n))  // §30.10 ③ lock-on
             label("\(n)", in: bounds, size: size, alpha: dimmed ? MonitorCursorStyle.otherLabelAlpha : 1)
             // §16.12: where the first tab goes; once the cursor shows, tab means "next" and the keycap goes
             if swap.contains(n) {
+                // §30.10 ③: a still accent frame round both chord monitors — no motion, no flashing
+                HotswapStyle.frame(bounds, scale: style.borderScale)
                 // §30.7 ZP-108: the hotswap chord — ⇄ under both numbers (the §16.23 swap mark), no keycap
                 let mark = MonitorCursorStyle.keycapRect(center: centre, fontSize: size)
                 drawSwapMark(center: CGPoint(x: mark.midX, y: mark.midY), size: mark.height)

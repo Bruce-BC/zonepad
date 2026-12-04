@@ -51,6 +51,7 @@ final class PresetConfirmTests: XCTestCase {
                 ctx.lastPreset = c.recent
                 send(down(.tab, 0, .option))
                 send(down(.digit2, 10))
+                send(.keyUp(.digit2, at: 15))  // §30.10 ③: the held-back preset screen shows on the key's release
                 for (i, a) in c.arrows.enumerated() { send(down(a, 20 + i)) }
                 let r = send(.keyDown(stroke, at: 100))
                 XCTAssertTrue(r.swallow, "\(c.name) · \(name)")

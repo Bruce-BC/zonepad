@@ -56,7 +56,7 @@ final class HotswapServiceTests: XCTestCase {
         XCTAssertEqual(z.frame, r.expected("2.q.12"))
         XCTAssertEqual(free.frame, free.setFrameCalls.last)
         XCTAssertEqual(free.frame, Rect(x: 192, y: 25 + 211, width: 960, height: 422)
-            .projected(from: FakeDisplays.mid.visibleFrame, to: FakeDisplays.builtin.visibleFrame))
+            .carried(from: FakeDisplays.mid.visibleFrame, to: FakeDisplays.builtin.visibleFrame), "§30.10 ②: size kept")
     }
 
     func testTwiceIsTheOriginal() {

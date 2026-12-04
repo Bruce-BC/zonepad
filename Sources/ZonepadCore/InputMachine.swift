@@ -268,7 +268,13 @@ public struct InputMachine: Sendable {
     public private(set) var configuration: ZonepadConfiguration
     public private(set) var stage: InputStage = .idle
     /// Time at which a modal stage times out; nil when idle or while a zone key is held.
-    public private(set) var deadline: Millis?
+    private var modalDeadline: Millis?
+    /// When the next `.tick` is due: the modal timeout, or sooner a §30.10 wake (a held-back preset screen, a
+    /// hotswap chord whose keys are let go one after the other); nil = no tick needed.
+    public var deadline: Millis? {
+        let wakes = [modalDeadline, pendingReveal?.at, hotswapRelease.map { $0.at + hotswapReleaseMs }].compactMap { $0 }
+        return wakes.min()
+    }
 
     /// Configuration received during a session, applied right after it ends.
     private var pendingConfiguration: ZonepadConfiguration?
@@ -300,8 +306,16 @@ public struct InputMachine: Sendable {
     /// §30: the monitor key that just chose a monitor (its keyDown time, the monitor it names; nil = `0` with no
     /// current monitor) — a second monitor key within `[hotswap] chord_ms` while it is held makes the hotswap chord.
     private var monitorChord: (key: PhysicalKey, monitor: Int?, at: Millis)?
-    /// §30: the two physical keys of the hotswap chord; the swap runs when neither is down any more.
-    private var hotswapKeys: Set<PhysicalKey> = []
+    /// §30: the two physical keys of the hotswap chord and the monitor each names; the swap runs when neither is down.
+    private var hotswapKeys: [PhysicalKey: Int] = [:]
+    /// §30.10 ③: the preset screen a monitor key chose, held back while that key is down within `chord_ms` (no flash
+    /// of presets before a chord); shown at `at`, when `key` goes up, or with the next key. `id` tells a new one apart.
+    private var pendingReveal: (choice: MonitorChoice, key: PhysicalKey, at: Millis, id: Int)?
+    private var revealSerial = 0
+    /// §30.10 ④: one chord key went up at `at` while the other (`held`, naming `monitor`) is still down.
+    private var hotswapRelease: (at: Millis, held: PhysicalKey, monitor: Int)?
+    /// §30.10 ④ [제안]: both chord keys going up within this many ms of each other run the swap; later = cancel.
+    private var hotswapReleaseMs: Millis { Millis(configuration.hotswap.chordMs) * 2 }
 
     /// §16.17 / §16.18: an editor stage waits this long for the next key (the 3 s modal timeout is too short to draw).
     public static let editorTimeoutMs = 60_000
@@ -332,12 +346,14 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         monitorChord = nil
-        hotswapKeys = []
+        hotswapKeys = [:]
+        pendingReveal = nil
+        hotswapRelease = nil
         clearBatch()
         clearEditors()
         commitOnRelease = false
         clearCursors()
-        deadline = nil
+        modalDeadline = nil
         pendingConfiguration = nil
         configuration = new
     }
@@ -364,15 +380,19 @@ public struct InputMachine: Sendable {
             }
             return InputResult(swallow: false, effects: [])
         case .tick(let t):
-            if stage != .idle, let d = deadline, t >= d {
+            if let wake = hotswapWake(at: t) { return InputResult(swallow: false, effects: wake) }
+            if stage != .idle, let d = modalDeadline, t >= d {
                 return InputResult(swallow: false, effects: end(.timedOut))
             }
             return InputResult(swallow: false, effects: [])
         case .keyUp(let key, let t):
             let swallow = swallowedDown.remove(key) != nil
-            if case .hotswapping(let a, let b) = stage, swallow {
-                guard hotswapKeys.isDisjoint(with: swallowedDown) else { return InputResult(swallow: true, effects: []) }
-                return InputResult(swallow: true, effects: [.hotswap(a, b)] + end(.hotswapped))
+            if case .hotswapping(let a, let b) = stage, swallow, let monitor = hotswapKeys[key] {
+                return InputResult(swallow: true, effects: hotswapKeyUp(key, monitor: monitor, a, b, at: t))
+            }
+            if let r = pendingReveal, r.key == key {  // §30.10 ③: the monitor key went up — its preset screen shows now
+                pendingReveal = nil
+                return InputResult(swallow: swallow, effects: [.showPresets(r.choice)])
             }
             guard case .choosingZones(let monitor, let preset) = stage, swallow else {
                 return InputResult(swallow: swallow, effects: [])
@@ -382,9 +402,15 @@ public struct InputMachine: Sendable {
             if stage == .idle { return idleKeyDown(stroke, at: t) }
             swallowedDown.insert(stroke.key)
             if stroke.isRepeat { return InputResult(swallow: true, effects: []) }
-            let effects = modalKeyDown(stroke, at: t, context: context)
+            let held = pendingReveal?.id
+            var effects = modalKeyDown(stroke, at: t, context: context)
+            // §30.10 ③: any other key shows the held-back preset screen first (a chord or a stage change dropped it)
+            if let r = pendingReveal, r.id == held {
+                pendingReveal = nil
+                effects.insert(.showPresets(r.choice), at: 0)
+            }
             // §17.8: while a batch runs every key restarts the timeout (a held zone key keeps it off)
-            if !batch.isEmpty, stage != .idle, deadline != nil { deadline = t + configuration.modalTimeoutMs }
+            if !batch.isEmpty, stage != .idle, modalDeadline != nil { modalDeadline = t + configuration.modalTimeoutMs }
             return InputResult(swallow: true, effects: effects)
         }
     }
@@ -597,7 +623,13 @@ public struct InputMachine: Sendable {
         }
         let effects = chooseMonitor(choice, at: t)
         monitorChord = (key, monitorIndex(n, context: context), t)  // §30: the first key of a possible hotswap chord
-        return effects
+        // §30.10 ③: while a chord can still come, the preset screen waits (no flash of presets before `⇄`)
+        // (`0` with no current monitor names none: no chord, the screen decides at once)
+        guard configuration.hotswap.enabled, batch.isEmpty, context.monitorCount > 1,
+              monitorIndex(n, context: context) != nil else { return effects }
+        revealSerial += 1
+        pendingReveal = (choice, key, t + configuration.hotswap.chordMs, revealSerial)
+        return []
     }
 
     private mutating func chooseMonitor(_ choice: MonitorChoice, at t: Millis) -> [InputEffect] {
@@ -626,8 +658,34 @@ public struct InputMachine: Sendable {
             return [.reject(.unexpectedKey), .showObservation]
         }
         enter(.hotswapping(a, b), at: t)
-        hotswapKeys = [first.key, key]
+        hotswapKeys = [first.key: a, key: b]
         return [.showHotswap(a, b)]
+    }
+
+    /// §30.10 ④: a chord key went up. The other still down → remember when; both up within `hotswapReleaseMs` of each
+    /// other → the swap; the first one up longer before → no swap, the monitor of the key let go last chooses presets.
+    private mutating func hotswapKeyUp(_ key: PhysicalKey, monitor: Int, _ a: Int, _ b: Int, at t: Millis) -> [InputEffect] {
+        if hotswapKeys.keys.contains(where: { swallowedDown.contains($0) }) {
+            if hotswapRelease == nil, let held = hotswapKeys.first(where: { $0.key != key }) {
+                hotswapRelease = (t, held.key, held.value)
+            }
+            return []
+        }
+        if let r = hotswapRelease, t - r.at > hotswapReleaseMs { return chooseMonitor(.index(monitor), at: t) }
+        return [.hotswap(a, b)] + end(.hotswapped)
+    }
+
+    /// §30.10 ③ ④: what a tick at `t` brings before the timeout — the held-back preset screen, or the hotswap chord
+    /// turning into the still-held key's preset screen once its partner went up too long ago. nil = nothing due.
+    private mutating func hotswapWake(at t: Millis) -> [InputEffect]? {
+        if let r = hotswapRelease, case .hotswapping = stage, t >= r.at + hotswapReleaseMs {
+            return chooseMonitor(.index(r.monitor), at: t)
+        }
+        if let r = pendingReveal, t >= r.at {
+            pendingReveal = nil
+            return [.showPresets(r.choice)]
+        }
+        return nil
     }
 
     /// §20.3: in-session direction focus is `[keys] session_focus` (`h j k l`) with the `a s w d` aliases; the arrows
@@ -678,7 +736,7 @@ public struct InputMachine: Sendable {
         monitorCursor = n
         let prefixMods = configuration.prefix.modifiers
         cursorCommitOnRelease = !prefixMods.isEmpty && stroke.modifiers.isSuperset(of: prefixMods)
-        deadline = t + configuration.modalTimeoutMs
+        modalDeadline = t + configuration.modalTimeoutMs
         return [.monitorCursor(n)]
     }
 
@@ -703,7 +761,7 @@ public struct InputMachine: Sendable {
             return [.reject(.presetUnavailable)]
         }
         presetCursor = next
-        deadline = t + configuration.modalTimeoutMs
+        modalDeadline = t + configuration.modalTimeoutMs
         return [.presetCursor(monitor, next)]
     }
 
@@ -732,7 +790,7 @@ public struct InputMachine: Sendable {
             next = first
         }
         zoneCursor = next
-        deadline = t + configuration.modalTimeoutMs
+        modalDeadline = t + configuration.modalTimeoutMs
         return [.preview(monitor, preset, zones: [next], pending: [])]
     }
 
@@ -796,7 +854,7 @@ public struct InputMachine: Sendable {
             next = backwards ? last : first
         }
         zoneCursor = next
-        deadline = t + configuration.modalTimeoutMs
+        modalDeadline = t + configuration.modalTimeoutMs
         return [.preview(monitor, preset, zones: [next], pending: [])]
     }
 
@@ -826,15 +884,17 @@ public struct InputMachine: Sendable {
         stage = next
         gesture = ZoneGesture()
         monitorChord = nil
-        hotswapKeys = []
+        hotswapKeys = [:]
+        pendingReveal = nil
+        hotswapRelease = nil
         clearCursors()  // §16.13: every stage change (esc back included) starts without a cursor
         // §16.10: no timeout while a cycle waits for the prefix modifiers' release (they are held: releasing commits)
         if case .cyclingFavorites = next, commitOnRelease {
-            deadline = nil
+            modalDeadline = nil
         } else if next.isEditor {
-            deadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
+            modalDeadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
         } else {
-            deadline = t + configuration.modalTimeoutMs
+            modalDeadline = t + configuration.modalTimeoutMs
         }
     }
 
@@ -842,12 +902,14 @@ public struct InputMachine: Sendable {
         stage = .idle
         gesture = ZoneGesture()
         monitorChord = nil
-        hotswapKeys = []
+        hotswapKeys = [:]
+        pendingReveal = nil
+        hotswapRelease = nil
         clearBatch()
         clearEditors()
         commitOnRelease = false
         clearCursors()
-        deadline = nil
+        modalDeadline = nil
         if let next = pendingConfiguration {
             configuration = next
             pendingConfiguration = nil
@@ -915,7 +977,7 @@ public struct InputMachine: Sendable {
     private mutating func splitEditorKey(_ stroke: KeyStroke, monitor: MonitorChoice, preset: PresetKey,
                                          at t: Millis) -> [InputEffect] {
         guard var editor = splitEditor else { return end(.cancelled) }
-        deadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
+        modalDeadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
         let effect = editor.handle(stroke.key, modifiers: stroke.modifiers)
         splitEditor = editor
         switch effect {
@@ -961,7 +1023,7 @@ public struct InputMachine: Sendable {
     /// esc leaves without saving.
     private mutating func orderEditorKey(_ key: PhysicalKey, at t: Millis) -> [InputEffect] {
         guard var editor = orderEditor else { return end(.cancelled) }
-        deadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
+        modalDeadline = t + max(configuration.modalTimeoutMs, Self.editorTimeoutMs)
         if key == .escape { return leaveOrderEditor(.cancelled, at: t) }
         if configuration.keys.isConfirm(key) {
             guard !editor.pressed.isEmpty else { return [.reject(.nothingSelected)] }
@@ -1016,7 +1078,7 @@ public struct InputMachine: Sendable {
         var next = selected
         if let j = next.firstIndex(of: i) { next.remove(at: j) } else { next.append(i) }
         stage = .choosingWindows(selected: next)
-        deadline = t + configuration.modalTimeoutMs
+        modalDeadline = t + configuration.modalTimeoutMs
         return [.multiSelection(next)]
     }
 
@@ -1048,7 +1110,7 @@ public struct InputMachine: Sendable {
             if let n, context.fullScreenMonitors.contains(n) {
                 gesture = ZoneGesture()
                 zoneCursor = nil
-                deadline = t + configuration.modalTimeoutMs
+                modalDeadline = t + configuration.modalTimeoutMs
                 return [.reject(.targetFullScreen(n)), .showZones(address.monitor, address.preset)]
             }
         }
@@ -1058,7 +1120,7 @@ public struct InputMachine: Sendable {
         if !configuration.multi.allowSameZone, let hit = address.zones.intersection(done.union(context.batchCovered)).min() {
             gesture = ZoneGesture()
             zoneCursor = nil
-            deadline = t + configuration.modalTimeoutMs
+            modalDeadline = t + configuration.modalTimeoutMs
             return [.reject(.zoneFilled(hit)), .showZones(address.monitor, address.preset)]
         }
         batch.removeFirst()
@@ -1128,7 +1190,7 @@ public struct InputMachine: Sendable {
         guard !gesture.held.contains(zone) else { return [] }
         gesture.held.insert(zone)
         gesture.pressOrder.append(zone)
-        deadline = nil
+        modalDeadline = nil
         guard gesture.decision == nil else { return [] }  // anchor already released: extra keys are ignored
         if gesture.anchor == nil {
             gesture.anchor = zone
@@ -1166,7 +1228,7 @@ public struct InputMachine: Sendable {
             return place(ZoneAddress(monitor: monitor, preset: preset, zones: placed), at: t, context: context)
         }
         gesture = ZoneGesture()
-        deadline = t + configuration.modalTimeoutMs
+        modalDeadline = t + configuration.modalTimeoutMs
         return [.reject(.notRectangle(decision)), .showZones(monitor, preset)]
     }
 

@@ -28,13 +28,14 @@ public enum MonitorHotswap {
     }
 
     /// §30.3: a frame on a zone of `from` (every edge within `tolerance` of a cell rectangle of a preset, merged cells
-    /// included) goes to the same cell rectangle of `to`; any other frame keeps its place and size in proportion.
+    /// included) goes to the same cell rectangle of `to`; any other frame keeps its size and its centre's place in
+    /// proportion (§30.10 ②: a size change between monitors of other sizes is what fixed-size apps refuse).
     public static func target(for frame: Rect, from: Rect, to: Rect, presets: [PresetKey: PresetGrid], gap: Double,
                               tolerance: Double) -> Rect {
         if let match = zone(of: frame, in: from, presets: presets, gap: gap, tolerance: tolerance) {
             return LayoutEngine.frame(for: match.cells, in: match.grid, usable: to, gap: gap)
         }
-        return frame.projected(from: from, to: to)
+        return frame.carried(from: from, to: to)
     }
 
     /// The first preset (key order `1 2 3 q w e a s d`, then the custom `z x c`) and cell rectangle (fewest cells
@@ -74,6 +75,20 @@ public enum MonitorHotswap {
 }
 
 extension Rect {
+    /// §30.10 ②: this frame carried from `from` (a display's visible frame) to `to` with its own size — only an edge
+    /// longer than `to` is cut to `to` — its centre at the same proportion of `to`, then pushed inside `to`. Whole
+    /// points. Equal sizes = moved along (as `projected`).
+    public func carried(from: Rect, to: Rect) -> Rect {
+        if from.width == to.width, from.height == to.height { return projected(from: from, to: to) }
+        let w = Swift.min(width, to.width), h = Swift.min(height, to.height)
+        let px = from.width > 0 ? (midX - from.x) / from.width : 0.5
+        let py = from.height > 0 ? (midY - from.y) / from.height : 0.5
+        var nx = (to.x + px * to.width - w / 2).rounded(), ny = (to.y + py * to.height - h / 2).rounded()
+        nx = Swift.max(to.x, Swift.min(nx, to.maxX - w))
+        ny = Swift.max(to.y, Swift.min(ny, to.maxY - h))
+        return Rect(x: nx, y: ny, width: w, height: h)
+    }
+
     /// This frame relative to `from` (a display's visible frame) placed the same way in `to`: moved along when only the
     /// origin changed, scaled when the size changed (whole points). §23.3 locks and §30 hotswap share it.
     public func projected(from: Rect, to: Rect) -> Rect {

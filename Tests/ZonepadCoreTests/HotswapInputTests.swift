@@ -27,8 +27,77 @@ final class HotswapInputTests: XCTestCase {
 
     func testSingleMonitorKeyStillDecidesOnKeyDown() {
         prefix()
-        XCTAssertEqual(dn(.digit2, 100), [.showPresets(.index(2))], "no added wait: the presets on the first keyDown")
+        XCTAssertEqual(dn(.digit2, 100), [], "§30.10 ③: the preset screen waits while a chord can come")
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)), "the decision is still the first keyDown")
+        XCTAssertEqual(dn(.digit3, 100 + chord + 1), [.showZones(.index(2), .three)],
+                       "a preset key (no tick came yet) goes straight to the zones")
+    }
+
+    // §30.10 ③: no flash of presets before the chord — the preset screen shows when the window ends or the key goes up
+
+    func testHeldBackPresetScreenShowsOnTheTickAfterTheChordWindow() {
+        prefix()
+        dn(.digit2, 100)
+        XCTAssertEqual(m.deadline, 100 + chord, "a tick is asked for when the window ends")
+        XCTAssertEqual(m.handle(.tick(at: 100 + chord - 1), context: ctx).effects, [])
+        XCTAssertEqual(m.handle(.tick(at: 100 + chord), context: ctx).effects, [.showPresets(.index(2))])
+        XCTAssertEqual(m.handle(.tick(at: 100 + chord + 5), context: ctx).effects, [], "once")
         XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+    }
+
+    func testHeldBackPresetScreenShowsWhenTheKeyGoesUp() {
+        prefix()
+        dn(.digit2, 100)
+        XCTAssertEqual(up(.digit2, 120), [.showPresets(.index(2))])
+        XCTAssertEqual(m.handle(.tick(at: 100 + chord), context: ctx).effects, [], "nothing left to show")
+    }
+
+    func testChordNeverShowsThePresetScreen() {
+        prefix()
+        dn(.digit1, 100)
+        XCTAssertEqual(dn(.digit2, 120), [.showHotswap(1, 2)], "straight from the numbers to the swap marks")
+        XCTAssertEqual(m.handle(.tick(at: 100 + chord + 1), context: ctx).effects, [])
+    }
+
+    func testOneMonitorOrDisabledShowsThePresetsAtOnce() {
+        ctx = InputContext(monitorCount: 1, currentMonitor: 1)
+        prefix()
+        XCTAssertEqual(dn(.digit1, 100), [.showPresets(.index(1))], "no chord possible with one monitor")
+        var c = ZonepadConfiguration.defaults
+        c.hotswap.enabled = false
+        m = InputMachine(configuration: c)
+        ctx = InputContext(monitorCount: 3, currentMonitor: 1)
+        prefix()
+        XCTAssertEqual(dn(.digit1, 100), [.showPresets(.index(1))])
+    }
+
+    // §30.10 ④: both keys up together = swap; one up first and the other held on = the held one's presets
+
+    func testKeysLetGoOneAfterTheOtherGoToTheLastMonitorsPresets() {
+        prefix()
+        dn(.digit1, 100); dn(.digit2, 110)
+        XCTAssertEqual(up(.digit1, 200), [])
+        XCTAssertEqual(up(.digit2, 200 + 2 * chord + 1), [.showPresets(.index(2))], "no swap: monitor 2 chooses")
+        XCTAssertEqual(m.stage, .choosingPreset(.index(2)))
+    }
+
+    func testHoldingOnAfterThePartnerWentUpTurnsIntoPresetsLive() {
+        prefix()
+        dn(.digit3, 100); dn(.digit1, 110)
+        up(.digit3, 200)
+        XCTAssertEqual(m.deadline, 200 + 2 * chord)
+        XCTAssertEqual(m.handle(.tick(at: 200 + 2 * chord - 1), context: ctx).effects, [])
+        XCTAssertEqual(m.handle(.tick(at: 200 + 2 * chord), context: ctx).effects, [.showPresets(.index(1))],
+                       "the ⇄ goes away while the key is still down")
+        XCTAssertEqual(up(.digit1, 400), [], "letting go later changes nothing")
+        XCTAssertEqual(m.stage, .choosingPreset(.index(1)))
+    }
+
+    func testKeysLetGoWithinTheReleaseWindowSwap() {
+        prefix()
+        dn(.digit1, 100); dn(.digit2, 110)
+        up(.digit2, 200)
+        XCTAssertEqual(up(.digit1, 200 + 2 * chord), [.hotswap(1, 2), .endSession(.hotswapped)], "edge included")
     }
 
     func testTwoMonitorKeysTogetherShowTheSwapThenSwapOnRelease() {

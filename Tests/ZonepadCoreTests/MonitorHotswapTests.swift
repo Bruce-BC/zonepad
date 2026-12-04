@@ -44,13 +44,20 @@ final class MonitorHotswapTests: XCTestCase {
         XCTAssertEqual(plan([snap(1, f)]).map(\.frame), [zone(.three, [1], on: tall)])
     }
 
-    func testOtherWindowKeepsItsPlaceAndSizeInProportion() {
-        let free = snap(1, Rect(x: 192, y: 25 + 211, width: 960, height: 422))  // 10 % in, 20 % down, half × 40 %
-        let moved = plan([free])[0].frame
-        XCTAssertEqual(moved, Rect(x: 1920 + 108, y: 25 + 379, width: 540, height: 758))
+    func testOtherWindowKeepsItsSizeAndItsCentreInProportion() {
+        // §30.10 ②: 960 × 422, centre 35 % across and 40 % down — the size stays, the centre goes to 35 % · 40 % of
+        // the tall monitor, pushed inside it (the left edge would be at 1818)
+        let free = snap(1, Rect(x: 192, y: 25 + 211, width: 960, height: 422))
+        XCTAssertEqual(plan([free])[0].frame, Rect(x: 1920, y: 25 + 547, width: 960, height: 422))
         var off = zone(.three, [1], on: wide)
-        off.x += 6                                               // past the tolerance: no zone, proportion
-        XCTAssertEqual(plan([snap(2, off)])[0].frame, off.projected(from: wide.visibleFrame, to: tall.visibleFrame))
+        off.x += 6                                               // past the tolerance: no zone, carried
+        XCTAssertEqual(plan([snap(2, off)])[0].frame, off.carried(from: wide.visibleFrame, to: tall.visibleFrame))
+    }
+
+    func testOnlyAnEdgeLongerThanTheOtherMonitorIsCut() {
+        let big = snap(1, Rect(x: 100, y: 125, width: 1500, height: 800))
+        XCTAssertEqual(plan([big])[0].frame, Rect(x: 1920, y: 523, width: 1080, height: 800),
+                       "1500 wide on a 1080 wide monitor: the width is cut, the height stays")
     }
 
     func testSwappingTwiceGivesTheOriginalFrames() {
