@@ -96,24 +96,36 @@ enum CaptionPainter {
 /// Monitor cursor look on the monitor numbers (§16.14 커서 표시, lock-on §5.5): a rounded ring around the cursor
 /// monitor's number, that monitor brighter and the others darker; the wildcard `⇥ tab` keycap (§16.12) straddles
 /// the bottom of the same box while no cursor is shown.
-/// §30.10 ③ (2026-12-04 사용자 지시): the two monitors of a hotswap chord are marked softly — an accent border inset
-/// from the display edge and a faint accent tint — drawn once (still: no pulse, no flash).
+/// §30.10 ③ (2026-12-04 사용자 지시): the two monitors of a hotswap chord are marked softly while the chord is held
+/// (the choosing only — not the swap's move): a warm amber glow along the display edges, fading inward like indirect
+/// (cove) lighting — no hard line, drawn once (still: no pulse, no flash).
 enum HotswapStyle {
-    static let tintAlpha = 0.08
-    static let borderAlpha = 0.7
-    static func borderWidth(scale: Double) -> Double { 4 * scale }
-    static func inset(scale: Double) -> Double { 6 * scale }
-    static let cornerRadius = 14.0
+    /// Warm amber (sRGB), the glow's opacity at its strongest, and how far inward it fades (pt × scale).
+    static let glowRed = 1.0, glowGreen = 0.72, glowBlue = 0.38
+    static let glowAlpha = 0.55
+    static func glowDepth(scale: Double) -> Double { 44 * scale }
 
+    static var glowColor: NSColor {
+        NSColor(srgbRed: glowRed, green: glowGreen, blue: glowBlue, alpha: glowAlpha)
+    }
+
+    /// The glow is the blurred shadow of a band just outside `bounds`, clipped to `bounds`: brightest at the edge,
+    /// fading inward evenly, corners included.
     static func frame(_ bounds: CGRect, scale: Double) {
-        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue
-        accent.withAlphaComponent(tintAlpha).setFill()
-        NSBezierPath(rect: bounds).fill()
-        let r = bounds.insetBy(dx: inset(scale: scale), dy: inset(scale: scale))
-        let path = NSBezierPath(roundedRect: r, xRadius: cornerRadius, yRadius: cornerRadius)
-        path.lineWidth = borderWidth(scale: scale)
-        accent.withAlphaComponent(borderAlpha).setStroke()
-        path.stroke()
+        let depth = glowDepth(scale: scale)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: bounds).addClip()
+        let shadow = NSShadow()
+        shadow.shadowColor = glowColor
+        shadow.shadowBlurRadius = depth
+        shadow.shadowOffset = .zero
+        shadow.set()
+        let band = NSBezierPath(rect: bounds.insetBy(dx: -depth * 2, dy: -depth * 2))
+        band.append(NSBezierPath(rect: bounds).reversed)
+        band.windingRule = .evenOdd
+        NSColor(srgbRed: glowRed, green: glowGreen, blue: glowBlue, alpha: 1).setFill()
+        band.fill()
     }
 }
 
@@ -295,7 +307,7 @@ final class OverlayPainter: NSObject, CALayerDelegate {
             label("\(n)", in: bounds, size: size, alpha: dimmed ? MonitorCursorStyle.otherLabelAlpha : 1)
             // §16.12: where the first tab goes; once the cursor shows, tab means "next" and the keycap goes
             if swap.contains(n) {
-                // §30.10 ③: a still accent frame round both chord monitors — no motion, no flashing
+                // §30.10 ③: a still warm edge glow on both chord monitors while choosing — no motion, no flashing
                 HotswapStyle.frame(bounds, scale: style.borderScale)
                 // §30.7 ZP-108: the hotswap chord — ⇄ under both numbers (the §16.23 swap mark), no keycap
                 let mark = MonitorCursorStyle.keycapRect(center: centre, fontSize: size)
