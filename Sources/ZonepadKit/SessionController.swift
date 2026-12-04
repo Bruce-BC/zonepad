@@ -339,7 +339,7 @@ public final class SessionController {
                 hidePlate(configuration)
                 hotswapPair = []
                 service.plateReservedBySession = false
-                if !service.hotswap(a, b) { feedback.beep() }
+                service.hotswap(a, b)  // it beeps itself when it moves nothing
                 refreshFavorites(configuration)
             case .monitorCursor(let n):
                 monitorCursor = n

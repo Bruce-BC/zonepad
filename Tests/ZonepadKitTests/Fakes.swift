@@ -63,6 +63,10 @@ final class FakeWindow: WindowPort {
     }
     func focus() { focusCalls += 1 }
     func exitFullScreen() { exitFullScreenCalls += 1; onExitFullScreen?() }
+    var enterFullScreenCalls = 0
+    /// The frame each `enterFullScreen` was asked at (where the window goes full screen).
+    var enterFullScreenFrames: [Rect?] = []
+    func enterFullScreen() { enterFullScreenCalls += 1; enterFullScreenFrames.append(frame); isFullScreen = true }
     var appEnhancedUserInterface: Bool? { app.enhancedUI }
     func setAppEnhancedUserInterface(_ on: Bool) { app.enhancedUISets.append(on); app.enhancedUI = on }
     func isSameWindow(as other: WindowPort) -> Bool { other === self }

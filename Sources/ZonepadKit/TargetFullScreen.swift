@@ -55,6 +55,22 @@ final class FullScreenWait {
     }
 }
 
+/// §30.10 ①: a hotswap of monitors `a` ⇄ `b` waiting for `windows` to leave full screen (each windowed with the same
+/// frame `fullScreenStableReads` reads in a row). Main thread only.
+final class HotswapWait {
+    let a: Int, b: Int
+    let windows: [WindowPort]
+    var lastFrames: [Rect?]
+    var stable: [Int]
+    var polls = 0
+    var active = true
+    init(a: Int, b: Int, windows: [WindowPort]) {
+        self.a = a; self.b = b; self.windows = windows
+        lastFrames = Array(repeating: nil, count: windows.count)
+        stable = Array(repeating: 0, count: windows.count)
+    }
+}
+
 /// What one monitor shows now (§16.22 동작 1) — the one judgement behind single placements, batch heads under
 /// `refuse` (§17.8) and the wildcard's empty monitor (§16.12).
 enum MonitorScreen {

@@ -29,6 +29,9 @@ public protocol WindowPort: AnyObject {
     func focus()
     /// Asks the window to leave native full screen (AXFullScreen = false); takes effect asynchronously.
     func exitFullScreen()
+    /// §30.10 ①: asks the window to enter native full screen (AXFullScreen = true) on the monitor it is on now;
+    /// takes effect asynchronously.
+    func enterFullScreen()
     /// §16.21 ZP-58 fix 2: one frame application as separate AX size / position requests in `order`;
     /// `afterStep` (nil = nothing) runs right after each request (the trace reads the frame there).
     func setFrame(_: Rect, order: FrameOrder, afterStep: ((FrameStep) -> Void)?)

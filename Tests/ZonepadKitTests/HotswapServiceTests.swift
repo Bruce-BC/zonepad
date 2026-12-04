@@ -73,15 +73,67 @@ final class HotswapServiceTests: XCTestCase {
         }
     }
 
-    func testFullScreenMonitorBeepsAndMovesNothing() {
+    /// §30.10 ①: a full-screen window (here one that leaves the menu bar visible, so it does not cover the display)
+    /// leaves full screen, the windows are read again and swapped, and it goes full screen again on the other monitor.
+    func testFullScreenWindowLeavesSwapsAndGoesFullScreenAgain() {
+        let r = Rig()
+        r.ax.liveFrames = true
+        let full = window(r, 1, FakeDisplays.left.visibleFrame); full.isFullScreen = true
+        let windowed = Rect(x: -1800, y: -100, width: 600, height: 400)
+        full.onExitFullScreen = { full.isFullScreen = false; full.frame = windowed }
+        let w = window(r, 2, r.expected("2.2.1"))
+        XCTAssertTrue(r.service.hotswap(1, 2), "the hotswap waits for the exit")
+        XCTAssertEqual(full.exitFullScreenCalls, 1)
+        XCTAssertFalse(w.touched, "nothing moves before the exit settled")
+        r.sched.runAll()
+        XCTAssertEqual(w.frame, r.expected("1.2.1"))
+        XCTAssertEqual(full.frame, Rect(x: 120, y: 100, width: 600, height: 400), "its windowed frame, carried along")
+        XCTAssertEqual(full.enterFullScreenCalls, 1)
+        XCTAssertEqual(full.enterFullScreenFrames, [Rect(x: 120, y: 100, width: 600, height: 400)],
+                       "full screen again once it is on the other monitor")
+        XCTAssertEqual(w.enterFullScreenCalls, 0)
+        XCTAssertEqual(r.fb.beeps, 0)
+    }
+
+    /// §30.10 ①: a full-screen window that never leaves within the limit → beep, nothing moves.
+    func testFullScreenThatNeverLeavesBeepsAndMovesNothing() {
         let r = Rig()
         let full = window(r, 1, FakeDisplays.left.frame); full.isFullScreen = true
+        let w = window(r, 2, r.expected("2.2.1"))
+        XCTAssertTrue(r.service.hotswap(1, 2))
+        r.sched.runAll()
+        XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertEqual(full.exitFullScreenCalls, 1)
+        XCTAssertFalse(w.touched)
+        XCTAssertTrue(full.setFrameCalls.isEmpty && full.setOriginCalls.isEmpty)
+    }
+
+    /// §30.2: a full-bounds window AX cannot reach (unsure) → beep, nothing moves, no exit asked.
+    func testUnsureMonitorBeepsAndMovesNothing() {
+        let r = Rig()
+        let cover = window(r, 1, FakeDisplays.left.frame); cover.isFullScreen = true
+        r.ax.unreachable = [1]
         let w = window(r, 2, r.expected("2.2.1"))
         XCTAssertFalse(r.service.hotswap(1, 2))
         r.sched.runAll()
         XCTAssertEqual(r.fb.beeps, 1)
+        XCTAssertEqual(cover.exitFullScreenCalls, 0)
         XCTAssertFalse(w.touched)
-        XCTAssertFalse(full.touched)
+    }
+
+    /// A newer hotswap replaces one still waiting for full screen to end: the older never moves anything later.
+    func testNewerHotswapReplacesTheWait() {
+        let r = Rig()
+        r.ax.liveFrames = true
+        let full = window(r, 1, FakeDisplays.left.frame); full.isFullScreen = true
+        let w = window(r, 2, r.expected("2.2.1"))
+        let other = window(r, 3, Rect(x: 2000, y: 100, width: 400, height: 300))
+        XCTAssertTrue(r.service.hotswap(1, 2))
+        XCTAssertTrue(r.service.hotswap(2, 3))
+        r.sched.runAll()
+        XCTAssertEqual(w.frame, r.expected("3.2.1"), "only 2 ⇄ 3 ran")
+        XCTAssertTrue(other.touched)
+        XCTAssertTrue(full.setFrameCalls.isEmpty)
     }
 
     func testNoWindowSameOrMissingMonitorBeep() {
