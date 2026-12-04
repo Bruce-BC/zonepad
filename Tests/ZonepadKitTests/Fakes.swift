@@ -110,7 +110,10 @@ final class FakeAccessibility: AccessibilityPort {
     func frontWindow(ofApp name: String) -> WindowPort? { apps[name] }
     /// §16.22: listed windows AX cannot reach (`window(for:)` finds nothing), by id.
     var unreachable: Set<Int> = []
+    /// §30.11 R2: every `window(for:)` asked, by window id.
+    var lookups: [Int] = []
     func window(for snapshot: WindowSnapshot) -> WindowPort? {
+        lookups.append(snapshot.id)
         guard !unreachable.contains(snapshot.id) else { return nil }
         return windows.first { $0.snapshot.id == snapshot.id }?.window
     }
@@ -200,6 +203,12 @@ final class FakePlate: PlatePort {
         case show(Rect, appearFrom: Rect?, settling: TimeInterval)
         case travel(from: Rect, to: Rect)
         case hide(fade: TimeInterval)
+    }
+    /// §30.11 R4: `cover` of each travel.
+    var covers: [Bool] = []
+    func travel(from: Rect, to: Rect, settling: TimeInterval, cover: Bool, completion: @escaping () -> Void) {
+        covers.append(cover)
+        travel(from: from, to: to, settling: settling, completion: completion)
     }
     var events: [Event] = []
     var presented: Rect?

@@ -64,8 +64,16 @@ public enum FrameOrder: String, Sendable {
     /// position → size → position (another monitor): the window reaches the target monitor before it is resized,
     /// so neither request is clamped to the monitor it leaves.
     case positionFirst = "position-size-position"
+    /// §30.11 R5: a window whose size stays (a hotswap's size-kept window) — one position request, no in-between frame.
+    case positionOnly = "position"
 
-    public var steps: [FrameStep] { self == .sizeFirst ? [.size, .position, .size] : [.position, .size, .position] }
+    public var steps: [FrameStep] {
+        switch self {
+        case .sizeFirst: [.size, .position, .size]
+        case .positionFirst: [.position, .size, .position]
+        case .positionOnly: [.position]
+        }
+    }
 }
 
 /// §16.21 ZP-58 fix 4 (C4): how the session's target window was found, or why none was.
@@ -201,11 +209,15 @@ public protocol WindowMover: AnyObject {
     /// §17.8 (2026-12-03): moves between `beginGroup` and `endGroup` start together (a multi-mapping batch lands all
     /// its windows at once). Movers without an animation move each window at once anyway.
     func beginGroup()
+    /// §30.11 R3: `landingTogether` = the group's windows are set only once every one has arrived, all in one
+    /// main-thread turn, behind their plates, which then fade together (a hotswap). Movers without plates ignore it.
+    func beginGroup(landingTogether: Bool)
     func endGroup()
 }
 
 public extension WindowMover {
     func beginGroup() {}
+    func beginGroup(landingTogether: Bool) { beginGroup() }
     func endGroup() {}
 }
 
@@ -372,6 +384,15 @@ public protocol PlatePort: AnyObject {
     /// Ghost travel, ordered above the fading overlay: springs `from` → `to`; `completion` once at the
     /// spring's end (at once when `settling` is 0); dropped if the plate is hidden or taken over first.
     func travel(from: Rect, to: Rect, settling: TimeInterval, completion: @escaping () -> Void)
+    /// §30.11 R4: `cover` = over the travel's last `coverRamp` seconds the plate thickens (fill 22 % → 60 %) and
+    /// stays so until hidden, hiding the window's frame writes beneath it.
+    func travel(from: Rect, to: Rect, settling: TimeInterval, cover: Bool, completion: @escaping () -> Void)
     /// Fades out over `fade` seconds; 0 = hidden at once.
     func hidePlate(fade: TimeInterval)
+}
+
+public extension PlatePort {
+    func travel(from: Rect, to: Rect, settling: TimeInterval, cover: Bool, completion: @escaping () -> Void) {
+        travel(from: from, to: to, settling: settling, completion: completion)
+    }
 }

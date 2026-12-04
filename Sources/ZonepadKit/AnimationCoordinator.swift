@@ -16,7 +16,19 @@ public struct SystemMotionSettings: MotionSettings {
 /// at the natural end or inside `finishNow()`; the coordinator then sets the real frame.
 public protocol Animator: AnyObject {
     func animate(window: WindowPort, from: Rect, to: Rect, completion: @escaping () -> Void)
+    /// §30.11 R3 · R4: `holding` = at the end the plate stays on, covering the window's spot, until `reveal`
+    /// (`finishNow` still hides it at once). Animators without a plate ignore it.
+    func animate(window: WindowPort, from: Rect, to: Rect, holding: Bool, completion: @escaping () -> Void)
+    /// §30.11 R3: a held plate fades out over `fade` seconds; nothing when none is held.
+    func reveal(fade: TimeInterval)
     func finishNow()
+}
+
+public extension Animator {
+    func animate(window: WindowPort, from: Rect, to: Rect, holding: Bool, completion: @escaping () -> Void) {
+        animate(window: window, from: from, to: to, completion: completion)
+    }
+    func reveal(fade: TimeInterval) {}
 }
 
 /// `WindowMover` that picks `none` / `ghost` / `live` (§5.10). Main thread only.
@@ -43,7 +55,11 @@ public final class AnimationCoordinator: WindowMover {
     private var runs: [Run] = []
     /// §17.8: moves collected between `beginGroup` and `endGroup`; nil = no group open.
     private var pending: [Pending]?
+    /// §30.11 R3: the open group lands together (set by `beginGroup(landingTogether:)`, `ghost` only).
+    private var pendingTogether = false
     private var bouncing: Bounce?
+    /// §30.11 R3: how long the held plates of a group landing together take to fade once every window is set.
+    public static let revealFade: TimeInterval = 0.12
 
     private struct Pending {
         let window: WindowPort
@@ -54,9 +70,17 @@ public final class AnimationCoordinator: WindowMover {
         let animator: Animator
         let window: WindowPort
         var finish: (() -> Void)?
+        /// §30.11 R3: the group it lands with; nil = it lands on its own when its animation ends.
+        var group: LandingGroup?
+        var arrived = false
         init(animator: Animator, window: WindowPort, finish: @escaping () -> Void) {
             self.animator = animator; self.window = window; self.finish = finish
         }
+    }
+
+    /// §30.11 R3: the runs of one group landing together.
+    private final class LandingGroup {
+        var runs: [Run] = []
     }
 
     private final class Bounce {
@@ -76,9 +100,15 @@ public final class AnimationCoordinator: WindowMover {
     }
 
     /// §17.8 (2026-12-03): moves until `endGroup` start together there. Every running animation settles first.
-    public func beginGroup() {
+    public func beginGroup() { beginGroup(landingTogether: false) }
+
+    /// §30.11 R3 (a hotswap): with `ghost`, every window of the group is set only once all plates have arrived — in
+    /// one main-thread turn, each plate held over its window's spot — and then all plates fade together
+    /// (`revealFade`). `live` and `none` move as in a plain group.
+    public func beginGroup(landingTogether: Bool) {
         settleAll()
         pending = []
+        pendingTogether = landingTogether && mode == .ghost
     }
 
     /// Starts every move collected since `beginGroup` in this same main-thread turn, each window with its own
@@ -86,6 +116,8 @@ public final class AnimationCoordinator: WindowMover {
     public func endGroup() {
         guard let group = pending else { return }
         pending = nil
+        let landing = pendingTogether ? LandingGroup() : nil
+        pendingTogether = false
         let primary: Animator? = switch mode {
         case .none: nil
         case .ghost: ghost
@@ -96,7 +128,8 @@ public final class AnimationCoordinator: WindowMover {
                 immediate.move(p.window, to: p.target, from: p.from)
                 continue
             }
-            start(animator, window: p.window, from: p.start, visual: p.visual, target: p.target, realFrom: p.from)
+            start(animator, window: p.window, from: p.start, visual: p.visual, target: p.target, realFrom: p.from,
+                  group: landing)
         }
     }
 
@@ -130,14 +163,29 @@ public final class AnimationCoordinator: WindowMover {
         self.start(animator, window: window, from: start, visual: visual, target: target, realFrom: from)
     }
 
-    private func start(_ animator: Animator, window: WindowPort, from start: Rect, visual: Rect, target: Rect, realFrom: Rect) {
+    private func start(_ animator: Animator, window: WindowPort, from start: Rect, visual: Rect, target: Rect, realFrom: Rect,
+                       group: LandingGroup? = nil) {
         let immediate = self.immediate
         let run = Run(animator: animator, window: window) { immediate.move(window, to: target, from: realFrom) }
+        run.group = group
+        group?.runs.append(run)
         runs.append(run)
-        animator.animate(window: window, from: start, to: visual) { [weak self, weak run] in
+        animator.animate(window: window, from: start, to: visual, holding: group != nil) { [weak self, weak run] in
             guard let run else { return }
-            self?.complete(run)
+            self?.arrive(run)
         }
+    }
+
+    /// An animation ended. On its own a run lands now; in a group landing together it waits for the group's last
+    /// arrival, which sets every window of the group in this one turn and then fades every held plate at once.
+    private func arrive(_ run: Run) {
+        guard let group = run.group else { complete(run); return }
+        run.arrived = true
+        guard group.runs.allSatisfy({ $0.arrived || $0.finish == nil }) else { return }
+        let members = group.runs
+        group.runs = []
+        for r in members { r.group = nil; complete(r) }
+        for r in members { r.animator.reveal(fade: Self.revealFade) }
     }
 
     public var isMoving: Bool { !runs.isEmpty || !(pending ?? []).isEmpty || bouncing != nil }

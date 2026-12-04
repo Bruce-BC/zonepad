@@ -335,6 +335,7 @@ public final class SessionController {
                 monitorCursor = nil
                 hotswapPair = [a, b]
                 show(observationScene(service.orderedDisplays()))
+                service.prepareHotswap(a, b)  // §30.11 R2: the AX windows are found while the keys are held
             case .hotswap(let a, let b):  // §30: the session's own move — the windows may animate (§5.10)
                 hidePlate(configuration)
                 hotswapPair = []

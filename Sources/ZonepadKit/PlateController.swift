@@ -42,11 +42,15 @@ public final class PlateController: PlatePort {
 
     public func showPlate(_ frame: Rect, appearFrom: Rect?, settling: TimeInterval) {
         let start = plateFrame ?? appearFrom  // every change springs from where the plate is on screen
-        place(from: start, to: frame, level: Self.previewLevel, settling: settling, completion: nil)
+        place(from: start, to: frame, level: Self.previewLevel, settling: settling, cover: false, completion: nil)
     }
 
     public func travel(from: Rect, to: Rect, settling: TimeInterval, completion: @escaping () -> Void) {
-        place(from: from, to: to, level: Self.travelLevel, settling: settling, completion: completion)
+        travel(from: from, to: to, settling: settling, cover: false, completion: completion)
+    }
+
+    public func travel(from: Rect, to: Rect, settling: TimeInterval, cover: Bool, completion: @escaping () -> Void) {
+        place(from: from, to: to, level: Self.travelLevel, settling: settling, cover: cover, completion: completion)
     }
 
     public func hidePlate(fade: TimeInterval) {
@@ -74,7 +78,7 @@ public final class PlateController: PlatePort {
         }
     }
 
-    private func place(from: Rect?, to: Rect, level: NSWindow.Level, settling: TimeInterval,
+    private func place(from: Rect?, to: Rect, level: NSWindow.Level, settling: TimeInterval, cover: Bool,
                        completion: (() -> Void)?) {
         let screens = NSScreen.screens
         token += 1
@@ -102,7 +106,8 @@ public final class PlateController: PlatePort {
             panel.level = level
             panel.setFrame(screen.frame, display: false)
             panel.orderFrontRegardless()
-            panel.plate.move(from: fromC.map { local($0, in: screen) }, to: local(toC, in: screen), spring: spring)
+            panel.plate.move(from: fromC.map { local($0, in: screen) }, to: local(toC, in: screen), spring: spring,
+                             cover: cover ? settling : nil)
         }
         CATransaction.commit()
         if spring == nil { ended(token: current) }
@@ -165,8 +170,7 @@ final class PlateLayer: CALayer {
         super.init()
         cornerRadius = 10
         borderWidth = 1.5
-        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue
-        backgroundColor = accent.withAlphaComponent(0.22).cgColor
+        backgroundColor = Self.fill(Self.fillAlpha)
         borderColor = NSColor(white: 1, alpha: 0.7).cgColor
         shadowColor = NSColor.black.cgColor
         shadowOpacity = 0.25
@@ -177,13 +181,27 @@ final class PlateLayer: CALayer {
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// The plate's fill: the accent colour at `alpha`.
+    static func fill(_ alpha: CGFloat) -> CGColor {
+        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue
+        return accent.withAlphaComponent(alpha).cgColor
+    }
+
+    static let fillAlpha: CGFloat = 0.22
+    /// §30.11 R4: the fill of a plate covering its window's frame writes.
+    static let coverAlpha: CGFloat = 0.6
+    /// §30.11 R4: the cover thickens over the travel's last 80 ms.
+    static let coverRamp: TimeInterval = 0.08
+
     /// Sets `bounds` and `position` to `b` (layer coordinates, y up); with a spring and a start `a`, springs
-    /// both from `a`. Any running spring or fade is replaced.
-    func move(from a: CGRect?, to b: CGRect, spring template: CASpringAnimation?) {
+    /// both from `a`. Any running spring or fade is replaced. §30.11 R4: `cover` (the travel's seconds) = the fill
+    /// goes from 22 % to 60 % over the last `coverRamp` of the travel and stays there until the next move.
+    func move(from a: CGRect?, to b: CGRect, spring template: CASpringAnimation?, cover: TimeInterval? = nil) {
         removeAllAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         opacity = 1
+        backgroundColor = Self.fill(cover == nil ? Self.fillAlpha : Self.coverAlpha)
         bounds = CGRect(origin: .zero, size: b.size)
         position = CGPoint(x: b.midX, y: b.midY)
         CATransaction.commit()
@@ -198,6 +216,15 @@ final class PlateLayer: CALayer {
         pos.toValue = NSValue(point: CGPoint(x: b.midX, y: b.midY))
         add(size, forKey: "plate.bounds")
         add(pos, forKey: Self.positionKey)
+        if let cover, cover > 0 {
+            let ramp = CAKeyframeAnimation(keyPath: "backgroundColor")
+            let start = max(0, (cover - Self.coverRamp) / cover)
+            ramp.values = [Self.fill(Self.fillAlpha), Self.fill(Self.fillAlpha), Self.fill(Self.coverAlpha)]
+            ramp.keyTimes = [0, NSNumber(value: start), 1]
+            ramp.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
+            ramp.duration = cover
+            add(ramp, forKey: "plate.cover")
+        }
     }
 
     /// Model opacity 0 at once; the fade is only the presentation.

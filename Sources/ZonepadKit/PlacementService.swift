@@ -72,6 +72,9 @@ public final class PlacementService {
     private var grouping = false
     /// §30.10 ①: the hotswap waiting for its full-screen windows to leave full screen.
     private var hotswapWait: HotswapWait?
+    /// §30.11 R2: the AX windows of the chord's two monitors, found while the keys are held (by window id).
+    private var hotswapPrepared: (a: Int, b: Int, ports: [Int: WindowPort])?
+    private var hotswapPrepareToken = 0
     /// §17.8: the group's windows (their frames before and after the move) do not count as pinned windows while the
     /// group is placed — a batch never swaps with nor is blocked by its own windows.
     private var groupExcluded: [PinStore.Pin] = []
@@ -205,14 +208,17 @@ public final class PlacementService {
     /// (ZP-58 verify, §23.3 lock moving with the window), the mover, and the pin record. A window that cannot be
     /// resized keeps its size (position only). Returns the final frame asked for.
     private func send(_ window: WindowPort, to target: Rect, current: Rect, sameMonitor: Bool, visualFrom: Rect?,
-                      traceID: Int?, reenterFullScreen: Bool = false) -> (final: Rect, resizable: Bool) {
+                      traceID: Int?, reenterFullScreen: Bool = false, order: FrameOrder? = nil,
+                      group: HotswapGroup? = nil) -> (final: Rect, resizable: Bool) {
         let resizable = window.isResizable
         let activeMover: WindowMover = plateReservedBySession ? immediate : mover
         let final = resizable ? target : Rect(x: target.x, y: target.y, width: current.width, height: current.height)
         // §16.21 fix 2 (C3): to another monitor (or from none) the position goes first
         let landing = Landing(window: window, final: final, resizable: resizable,
-                              order: sameMonitor ? .sizeFirst : .positionFirst,
+                              order: order ?? (sameMonitor ? .sizeFirst : .positionFirst),
                               traceID: traceID, mover: activeMover)
+        landing.group = group
+        group?.open += 1
         if takeCarried(window) { landing.bypass = true }  // §16.23: a swap stopped this window's landing first
         landing.reenterFullScreen = reenterFullScreen
         landing.lockedFrom = modes.lockFrame(of: window, near: current)  // §23.3: its lock moves with it
@@ -255,6 +261,8 @@ public final class PlacementService {
     /// swapped, and each of them goes full screen again on the other monitor. Returns true while that wait runs.
     @discardableResult
     public func hotswap(_ a: Int, _ b: Int) -> Bool {
+        let released = now()
+        let prepared = takePrepared(a, b)
         endHotswapWait()  // a newer hotswap replaces one still waiting
         mover.settleAll()  // every frame is read after the animations ended (§7 ②)
         let ordered = orderedDisplays()
@@ -263,43 +271,175 @@ public final class PlacementService {
         let unclear = unclearMonitors(displays: ordered, windows: windows, excludingPid: nil, excludingFrame: nil)
         let unsure = [a, b].contains { if case .ambiguous? = unclear[$0] { return true } else { return false } }
         guard !unsure else { feedback.beep(); return false }
-        let full = fullScreenWindows(on: [a, b], windows: windows, displays: ordered)
+        var found = prepared  // §30.11 R2: each window is looked up once in this hotswap
+        let lookup: (WindowSnapshot) -> WindowPort? = { [accessibility] s in
+            if let port = found[s.id] { return port }
+            let port = accessibility.window(for: s)
+            found[s.id] = port
+            return port
+        }
+        let full = fullScreenWindows(on: [a, b], windows: windows, displays: ordered, lookup: lookup)
         guard full.isEmpty else {
-            for w in full { endWaits(for: w); w.exitFullScreen() }
+            for w in full {
+                endWaits(for: w)
+                traceWait(w, event: "hotswap-fullscreen-exit", detail: "monitors=\(a)<>\(b)")
+                w.exitFullScreen()
+            }
             let wait = HotswapWait(a: a, b: b, windows: full)
+            wait.released = released
+            wait.listed = Set(windows.map(\.id))
             hotswapWait = wait
             scheduleHotswapPoll(wait)
             return true
         }
-        return swapMonitors(a, b, displays: ordered, windows: windows, reenter: [])
+        return swapMonitors(a, b, displays: ordered, windows: windows, reenter: [], released: released, lookup: lookup)
     }
 
-    /// The move itself: plan from `windows` (read once, §7 ①), then every window in one mover group; windows in
-    /// `reenter` go full screen again when they land.
+    /// §30.11 R2: the chord is held on monitors `a` and `b` — their windows' AX windows are found now, in the next
+    /// main-thread turn (after the overlay is drawn), so letting go only lists the windows (cheap) and matches them
+    /// by id; a window found here that is gone by then is left out, one that appeared since is found then.
+    public func prepareHotswap(_ a: Int, _ b: Int) {
+        hotswapPrepareToken += 1
+        let token = hotswapPrepareToken
+        hotswapPrepared = nil
+        schedule(0) { [weak self] in
+            guard let self, self.hotswapPrepareToken == token else { return }
+            let ordered = self.orderedDisplays()
+            var ports: [Int: WindowPort] = [:]
+            for w in self.accessibility.visibleWindows() {
+                guard let i = MonitorOrdering.index(containing: (w.frame.midX, w.frame.midY), in: ordered),
+                      i == a || i == b, let port = self.accessibility.window(for: w) else { continue }
+                ports[w.id] = port
+            }
+            self.hotswapPrepared = (a, b, ports)
+        }
+    }
+
+    /// The windows `prepareHotswap` found for this pair (either order), once; [] when none (or another pair).
+    private func takePrepared(_ a: Int, _ b: Int) -> [Int: WindowPort] {
+        defer { hotswapPrepared = nil; hotswapPrepareToken += 1 }
+        guard let p = hotswapPrepared, Set([p.a, p.b]) == Set([a, b]) else { return [:] }
+        return p.ports
+    }
+
+    /// The move itself: plan from `windows` (read once, §7 ①), then every window in one mover group landing together
+    /// (§30.11 R3); windows in `reenter` go full screen again when they land.
     private func swapMonitors(_ a: Int, _ b: Int, displays ordered: [DisplayInfo], windows: [WindowSnapshot],
-                              reenter: [WindowPort]) -> Bool {
+                              reenter: [WindowPort], released: Double,
+                              lookup: ((WindowSnapshot) -> WindowPort?)? = nil) -> Bool {
         let moves = MonitorHotswap.plan(windows: windows, displays: ordered, a, b, presets: configuration.presets,
                                         gap: configuration.gap, tolerance: PinStore.tolerance)
-        let ports = moves.compactMap { move in accessibility.window(for: move.window).map { (move, $0) } }
+        let find = lookup ?? { [accessibility] in accessibility.window(for: $0) }
+        let ports = moves.compactMap { move in find(move.window).map { (move, $0) } }
         guard !ports.isEmpty else { feedback.beep(); return false }
+        let group = HotswapGroup(a: a, b: b, released: released, windows: ports.count, waited: !reenter.isEmpty)
         grouping = true
-        mover.beginGroup()
+        mover.beginGroup(landingTogether: true)
         for (move, window) in ports {
             endWaits(for: window)  // an older full-screen wait never moves it later
-            send(window, to: move.frame, current: window.frame ?? move.window.frame, sameMonitor: false,
-                 visualFrom: nil, traceID: nil, reenterFullScreen: reenter.contains { $0.isSameWindow(as: window) })
+            let current = window.frame ?? move.window.frame
+            let order = Self.hotswapOrder(from: current, to: move.frame, resizable: window.isResizable)
+            let id = traceHotswap(window, current: current, target: move.frame, a: a, b: b)
+            send(window, to: move.frame, current: current, sameMonitor: false, visualFrom: nil, traceID: id,
+                 reenterFullScreen: reenter.contains { $0.isSameWindow(as: window) }, order: order, group: group)
         }
         grouping = false
+        group.started = now()
         mover.endGroup()
         return true
     }
 
+    /// §30.11 R5: a window keeping its size (within the verify tolerance) gets one position request; one that
+    /// shrinks on both sides is sized first (its in-between frame never spills off the monitor it leaves), any
+    /// other goes position first (§16.21 fix 2).
+    static func hotswapOrder(from current: Rect, to target: Rect, resizable: Bool) -> FrameOrder {
+        let t = verifyTolerance
+        if !resizable || (abs(current.width - target.width) <= t && abs(current.height - target.height) <= t) {
+            return .positionOnly
+        }
+        return target.width <= current.width + t && target.height <= current.height + t ? .sizeFirst : .positionFirst
+    }
+
+    /// §30.11 R1: a hotswap's moves, for its `hotswap-group` trace line once every landing of it has ended.
+    final class HotswapGroup {
+        let a: Int, b: Int
+        let released: Double
+        let windows: Int
+        /// It waited for full-screen windows to leave full screen first (§30.10 ①).
+        let waited: Bool
+        /// When the plates set off (`endGroup`).
+        var started: Double?
+        var firstLand: Double?
+        var lastLand: Double?
+        var corrections = 0
+        var open = 0
+        /// §30.10 ① fix: windows to go full screen again once the last landing ended.
+        var reenter: [(window: WindowPort, traceID: Int?, event: String)] = []
+        init(a: Int, b: Int, released: Double, windows: Int, waited: Bool) {
+            self.a = a; self.b = b; self.released = released; self.windows = windows; self.waited = waited
+        }
+    }
+
+    /// §30.11 R1: one placement trace per hotswapped window (`start` with `hotswap=a<>b`); nil when the trace is off.
+    private func traceHotswap(_ window: WindowPort, current: Rect, target: Rect, a: Int, b: Int) -> Int? {
+        guard configuration.placementTrace else { return nil }
+        traceSerial += 1
+        let id = traceSerial
+        tracedInFlight[id] = window
+        trace.record(pid: window.pid, placement: id, event: "start", frame: current,
+                     detail: "hotswap=\(a)<>\(b) targetFrame=\(PlacementTrace.text(target)) "
+                         + "fullscreen=\(window.isFullScreen ? "yes" : "no") resizable=\(Self.yesNo(window.isResizable))")
+        return id
+    }
+
+    /// §30.11 R1: `hotswap-group` — ms from letting go to the plates setting off, ms from the first window set to the
+    /// last one done, the verify corrections after that, and the window count (the trace's own `pid`).
+    private func traceHotswapGroup(_ g: HotswapGroup) {
+        guard configuration.placementTrace else { return }
+        let ms = Self.ms
+        trace.record(pid: ProcessInfo.processInfo.processIdentifier, placement: nil, event: "hotswap-group", frame: nil,
+                     detail: "monitors=\(g.a)<>\(g.b) windows=\(g.windows) start_ms=\(ms(g.released, g.started)) "
+                         + "land_span_ms=\(ms(g.firstLand, g.lastLand)) corrections=\(g.corrections) "
+                         + "fullscreen_wait=\(g.waited ? "yes" : "no")")
+    }
+
+    /// §30.10 ① fix: checks (0.35 s + 0.1 s each, about 1.2 s) after which a wait with no Space change seen goes on.
+    static let hotswapNoSpaceChangePolls = 10
+
+    static func ms(_ from: Double?, _ to: Double?) -> String {
+        guard let from, let to else { return "-" }
+        return String(Int(((to - from) * 1000).rounded()))
+    }
+
+    private func reenterFullScreen(_ window: WindowPort, traceID: Int?, after event: String) {
+        if let id = traceID {
+            trace.record(pid: window.pid, placement: id, event: "reenter-fullscreen", frame: window.frame,
+                         detail: "after=\(event) open_landings=\(landings.count)")
+        }
+        window.enterFullScreen()
+    }
+
+    /// §30.11 R1: how the windows that left full screen were found for the swap (`added` = not in the window list).
+    private func traceWaitWindows(_ w: HotswapWait, listed: Int, added: Int, revealed: Int) {
+        for window in w.windows {
+            traceWait(window, event: "hotswap-fullscreen-plan",
+                      detail: "listed=\(listed) added_from_ax=\(added) left_out_revealed=\(revealed)")
+        }
+    }
+
+    /// §30.11 R1: a line of the full-screen wait of a hotswap (§30.10 ①), not part of a placement.
+    private func traceWait(_ window: WindowPort, event: String, detail: String) {
+        guard configuration.placementTrace else { return }
+        trace.record(pid: window.pid, placement: nil, event: event, frame: window.frame, detail: detail)
+    }
+
     /// §30.10 ①: the windows on monitors `monitors` (by frame centre) whose `AXFullScreen` reads true.
-    private func fullScreenWindows(on monitors: [Int], windows: [WindowSnapshot], displays: [DisplayInfo]) -> [WindowPort] {
+    private func fullScreenWindows(on monitors: [Int], windows: [WindowSnapshot], displays: [DisplayInfo],
+                                   lookup: (WindowSnapshot) -> WindowPort?) -> [WindowPort] {
         var found: [WindowPort] = []
         for w in windows {
             guard let i = MonitorOrdering.index(containing: (w.frame.midX, w.frame.midY), in: displays),
-                  monitors.contains(i), let port = accessibility.window(for: w), port.fullScreenAttribute == true,
+                  monitors.contains(i), let port = lookup(w), port.fullScreenAttribute == true,
                   !found.contains(where: { $0.isSameWindow(as: port) }) else { continue }
             found.append(port)
         }
@@ -329,14 +469,45 @@ public final class PlacementService {
             w.lastFrames[i] = frame
         }
         w.polls += 1
-        if w.stable.allSatisfy({ $0 + 1 >= Self.fullScreenStableReads }) {
+        // §30.10 ① fix (2026-12-04, intermittent): leaving full screen is a Space transition on that monitor — the
+        // frames must be steady after that Space change (`spaceDidChange` restarts the count); with no Space change
+        // seen (no notification), after `hotswapNoSpaceChangePolls` checks
+        let spaceSeen = w.spaceChanges > 0 || w.polls >= Self.hotswapNoSpaceChangePolls
+        if spaceSeen, w.stable.allSatisfy({ $0 + 1 >= Self.fullScreenStableReads }) {
             endHotswapWait()
+            for window in w.windows {
+                traceWait(window, event: "hotswap-fullscreen-left",
+                          detail: "polls=\(w.polls) spaces=\(w.spaceChanges) wait_ms=\(Self.ms(w.released, now()))")
+            }
             mover.settleAll()
             let ordered = orderedDisplays()
             guard ordered.indices.contains(w.a - 1), ordered.indices.contains(w.b - 1) else { feedback.beep(); return }
-            _ = swapMonitors(w.a, w.b, displays: ordered, windows: accessibility.visibleWindows(), reenter: w.windows)
+            // §30.10 ① fix (2026-12-04 user report: A's window left full screen, B's went to A, B stayed empty): the
+            // windows that left full screen are the ports already held — each is matched to its listed window, or
+            // added from its AX frame when the list (or the pid + frame match) misses it right after the transition
+            let all = accessibility.visibleWindows()
+            var windows = all.filter { w.listed.contains($0.id) }  // what was on screen when the chord was let go
+            var held: [Int: WindowPort] = [:]
+            var spare = -1
+            for port in w.windows {
+                guard let f = port.frame else { continue }
+                if let s = windows.first(where: { $0.pid == port.pid && PinStore.near($0.frame, f) }) {
+                    held[s.id] = port
+                } else {
+                    windows.append(WindowSnapshot(id: spare, pid: port.pid, app: "", title: "", frame: f))
+                    held[spare] = port
+                    spare -= 1
+                }
+            }
+            traceWaitWindows(w, listed: windows.count - (-1 - spare), added: -1 - spare, revealed: all.count - windows.count + (-1 - spare))
+            _ = swapMonitors(w.a, w.b, displays: ordered, windows: windows, reenter: w.windows,
+                             released: w.released ?? now(), lookup: { [accessibility] in held[$0.id] ?? accessibility.window(for: $0) })
         } else if w.polls >= Self.fullScreenMaxPolls {
             endHotswapWait()
+            for window in w.windows {
+                traceWait(window, event: "hotswap-fullscreen-timeout",
+                          detail: "polls=\(w.polls) spaces=\(w.spaceChanges) fullscreen=\(window.isFullScreen ? "yes" : "no")")
+            }
             feedback.beep()  // still full screen: nothing moves (the windows that left stay windowed where they are)
         } else {
             scheduleHotswapPoll(w)
@@ -631,6 +802,8 @@ public final class PlacementService {
         var bypass = false
         /// §30.10 ①: a hotswapped window that was full screen goes full screen again once it is in place.
         var reenterFullScreen = false
+        /// §30.11 R1: the hotswap it is part of (its `hotswap-group` line).
+        var group: HotswapGroup?
         var active = true
         init(window: WindowPort, final: Rect, resizable: Bool, order: FrameOrder, traceID: Int?, mover: WindowMover) {
             self.window = window; self.final = final; self.resizable = resizable; self.order = order
@@ -643,8 +816,10 @@ public final class PlacementService {
     /// superseded before its final frame arrived applies nothing: the newer placement wins.
     private func land(_ l: Landing) {
         guard l.active else { return }
+        if let g = l.group, g.firstLand == nil { g.firstLand = now() }
         if !l.bypass { acquireBypass(l) }
         apply(l)
+        l.group?.lastLand = now()
         scheduleVerify(l, index: 0)
     }
 
@@ -668,7 +843,9 @@ public final class PlacementService {
                                    detail: "n=\(l.corrections) request=\(n):\(step.rawValue)")
             }
         }
-        l.window.setFrame(l.final, order: l.order, afterStep: observe)
+        // §30.11 R5: a position-only first write; a correction (the size moved after all) uses the full order
+        let order: FrameOrder = l.corrections > 0 && l.order == .positionOnly ? .positionFirst : l.order
+        l.window.setFrame(l.final, order: order, afterStep: observe)
     }
 
     /// Seconds from the landing of verify read `index` (0.15, 0.4, 0.8, then every 0.4 s after a correction).
@@ -697,8 +874,6 @@ public final class PlacementService {
         if reached {
             l.wasReached = true
             l.lastOffRead = nil
-            // §30.10 ①: in place on the other monitor — full screen again now (its frame is the system's after this)
-            if l.reenterFullScreen { end(l, event: "settled", frame: frame, updatePin: true); return }
             if index + 1 < Self.verifyReads.count { scheduleVerify(l, index: index + 1) }
             else { end(l, event: "settled", frame: frame, updatePin: true) }
         } else if let previous = l.lastOffRead, Self.reached(frame, previous, resizable: true) {
@@ -740,7 +915,21 @@ public final class PlacementService {
                      detail: "corrections=\(l.corrections)" + (reason.map { " reason=\($0)" } ?? ""))
         }
         if event == "gave-up" { logGaveUp(l, frame: frame, reason: reason) }
-        if l.reenterFullScreen, event == "settled" || event == "gave-up" { l.window.enterFullScreen() }
+        // §30.10 ① fix (2026-12-04, intermittent): full screen again only once the window went through every verify
+        // read, and — in a hotswap — once every landing of it ended (the Space transition never runs under another
+        // window's landing, ZE304)
+        let reenter = l.reenterFullScreen && (event == "settled" || event == "gave-up")
+        if reenter, l.group == nil { reenterFullScreen(l.window, traceID: l.traceID, after: event) }
+        if reenter, let g = l.group { g.reenter.append((l.window, l.traceID, event)) }
+        if let g = l.group {
+            l.group = nil
+            g.corrections += l.corrections
+            g.open -= 1
+            if g.open == 0 {
+                traceHotswapGroup(g)
+                for r in g.reenter { reenterFullScreen(r.window, traceID: r.traceID, after: r.event) }
+            }
+        }
     }
 
     /// §21.1: the verify loop gave up (§16.21) — ZE302 when the position was reached but not the size (the window
@@ -904,6 +1093,13 @@ public final class PlacementService {
         // §21.1 ZE304: a Space change with a placement still landing or waiting (it may land on the wrong Space)
         if let log, !landings.isEmpty || !waits.isEmpty {
             log.warn(.ze304, [("landings", String(landings.count)), ("waits", String(waits.count))])
+        }
+        if let w = hotswapWait, w.active {  // §30.11 R1: a Space change while full screen is being left
+            w.spaceChanges += 1
+            w.stable = Array(repeating: 0, count: w.windows.count)  // steady reads count from this change on
+            for window in w.windows {
+                traceWait(window, event: "hotswap-space-change", detail: "polls=\(w.polls) fullscreen=\(window.isFullScreen ? "yes" : "no")")
+            }
         }
         for (id, window) in tracedInFlight.sorted(by: { $0.key < $1.key }) {
             trace.record(pid: window.pid, placement: id, event: "space-change", frame: window.frame,

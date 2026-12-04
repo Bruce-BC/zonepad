@@ -13,9 +13,23 @@ final class FakeAnimator: Animator {
     private var completion: (() -> Void)?
     var isRunning: Bool { completion != nil }
 
+    /// §30.11 R3: `holding` of each animation, and every `reveal` fade asked.
+    var holds: [Bool] = []
+    var reveals: [TimeInterval] = []
+
     func animate(window: WindowPort, from: Rect, to: Rect, completion: @escaping () -> Void) {
+        animate(window: window, from: from, to: to, holding: false, completion: completion)
+    }
+
+    func animate(window: WindowPort, from: Rect, to: Rect, holding: Bool, completion: @escaping () -> Void) {
         animations.append((from, to))
+        holds.append(holding)
         self.completion = completion
+    }
+
+    func reveal(fade: TimeInterval) {
+        reveals.append(fade)
+        log?("reveal")
     }
 
     func finishNow() {

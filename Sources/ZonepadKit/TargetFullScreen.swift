@@ -64,6 +64,13 @@ final class HotswapWait {
     var stable: [Int]
     var polls = 0
     var active = true
+    /// §30.11 R1: when the chord was let go (the `hotswap-group` line's start).
+    var released: Double?
+    /// §30.11 R1: Space changes seen while waiting (leaving a full-screen Space is one).
+    var spaceChanges = 0
+    /// §30.10 ① fix (2026-12-04 user report): the window ids listed (on screen) when the chord was let go — only these
+    /// swap; windows that leaving full screen brings into view (A's desktop behind its full-screen Space) stay.
+    var listed: Set<Int> = []
     init(a: Int, b: Int, windows: [WindowPort]) {
         self.a = a; self.b = b; self.windows = windows
         lastFrames = Array(repeating: nil, count: windows.count)
