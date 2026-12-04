@@ -710,7 +710,7 @@ mode_cycle = "ctrl+alt+m"   # 모드 순환 (기본 없음 · ctrl · alt · cmd
 - `FAIL … not exercised (AX bypassed the override)` = `min` · `cells` · `async` 시험 창이 흉내 내는 동작을 그 배치에서 한 번도 거치지 않음 (macOS 가 다른 경로로 창을 옮김) → 그 줄은 판정 없음 · issue 에 그 줄 그대로
 - 시험 창의 배치는 최근 분할 (`tab`) · 마그넷 기준 분할에 기록되지 않음 (시험 중 직접 한 배치는 기록됨) · 시험 창의 구역 고정 · 고정 모드 기억은 시험 창과 함께 사라짐
 
-## 25. 모니터 hotswap (§30 ZP-108 · v1.1 Task 15 — 설치본 `zonepad doctor` 의 `build:` 가 이 기능 commit 이후일 때)
+## 25. 모니터 hotswap (§30 ZP-108 · v1.1 Task 15 — 설치본 `058370d` 에 있음)
 
 - 두 모니터의 창 묶음을 한 번에 맞바꿈 — 창마다 prefix → 모니터 → 분할 → 구역을 반복하지 않음
 - 입력: prefix → 모니터 번호 화면에서 모니터 키 A 를 누른 채 50 ms 안에 다른 모니터 키 B → 두 번호 아래 `⇄` → 두 키를 모두 떼면 실행 · 세션 끝
