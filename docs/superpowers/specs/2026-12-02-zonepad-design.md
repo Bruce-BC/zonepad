@@ -2565,6 +2565,11 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 지키는 것: 앱 안 후원 팝업 없음 (ZP-68 그대로 — 무작위 알림은 star 요청 §27 만, 후원 링크를 그 알림에 넣지 않음) · 후원이 기능에 영향 없음
 - 사용자 일: GitHub Sponsors 프로필 · Ko-fi 계정 주소 전달 · 공개 저장소 생성 결정 (§21.6)
 
+### 26.7 메뉴 막대 메뉴에서 후원 항목 제거 (2026-12-04 사용자 지시)
+
+- 사용자 지시 [사용자]: 「zonepad 아이콘 클릭했을 때, sponsor / buy me coffee가 바로 보임. 설정에도 있어서 중복. 이건 제거」
+- 메뉴 막대 메뉴: 「Sponsor… / 후원…」 · 「Buy Me a Coffee… / 커피 한 잔 사기…」 없음 (§26.6 의 메뉴 두 줄 철회) · 남는 길 = 설정 창 Support 탭 버튼 2개 (메뉴 「zonepad 정보」 로 엶) · CLI `zonepad support` · README · 사이트
+
 ### 26.5 사용권 · 문구
 
 - 판매가 없어 §18.9 (판매 뒤 업데이트 중단 위험) 는 대상 없음 · 무료 배포 문구: *Free. If it saves you a reach for the mouse, you can buy me a coffee.* [초안 — 사이트 lane 확정]

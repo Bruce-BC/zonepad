@@ -20,12 +20,12 @@ final class LanguageTests: XCTestCase {
         let en = titles()
         XCTAssertEqual(en, ["No Accessibility permission", "Open Accessibility Settings…", "Settings…",
                             "Reload Config", "Open Config", "Start at Login", "Pin Placed Zones", "Window Mode",
-                            "Unlock This Window", "Edit Splits…", "Monitor Order…", "Report a Bug…", "Sponsor…", "Quit zonepad"])
+                            "Unlock This Window", "Edit Splits…", "Monitor Order…", "Report a Bug…", "Quit zonepad"])
         L10n.language = .ko
         let ko = titles()  // the menu is built each time it opens: no restart
         XCTAssertEqual(ko, ["손쉬운 사용 권한 없음", "손쉬운 사용 설정 열기…", "설정…", "config 다시 읽기",
                             "config 열기", "로그인 시 실행", "배치 구역 고정", "창 모드", "이 창 고정 풀기", "분할 편집…",
-                            "모니터 순서…", "버그 보고…", "후원…", "zonepad 종료"])
+                            "모니터 순서…", "버그 보고…", "zonepad 종료"])
         let sub = MenuBarController.modeMenu(.locked, target: nil).submenu!.items.map(\.title)
         XCTAssertEqual(sub, ["일반", "마그넷", "고정"])
         XCTAssertEqual(MenuBarIcon.for(status: nil, mode: .magnet).description, "zonepad — 마그넷 모드")

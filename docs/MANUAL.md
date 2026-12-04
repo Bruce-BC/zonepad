@@ -582,8 +582,8 @@ grid = ["123",
 - 후원은 선택 — 마우스로 손을 뻗을 일을 덜어 줬다면 커피 한 잔 정도
 - 후원 여부는 앱 동작과 무관 · 후원 확인 · 후원자 전용 기능 · 후원 독촉 알림 없음
 - 후원은 대가 없는 선물 — 기능 · 지원 · 업데이트 약속 없음
-- 여는 길: menu 「Sponsor… / 후원…」 · CLI `zonepad support` → 후원 page 를 기본 브라우저로 엶
-- 후원 서비스: GitHub Sponsors (menu 「Sponsor… / 후원…」 · `zonepad support`) + Ko-fi (README · 사이트) — spec §26.4
+- 여는 길: 설정 창 Support 탭 버튼 (menu 「zonepad 정보」) · CLI `zonepad support` → 후원 page 를 기본 브라우저로 엶 — menu 막대 메뉴에는 후원 항목 없음 (spec §26.7, 설치본 다음 build 부터)
+- 후원 서비스: GitHub Sponsors (설정 Support 탭 · `zonepad support`) + Ko-fi (README · 사이트) — spec §26.4
 - 현재 후원 주소: GitHub Sponsors `https://github.com/sponsors/Bruce-BC` · Ko-fi `https://ko-fi.com/sentim2`
 - 앱 안 팝업 · 실행 횟수 기반 안내 없음
 - 후원 interface (spec §26.6 · 설치본 `e806bad`)

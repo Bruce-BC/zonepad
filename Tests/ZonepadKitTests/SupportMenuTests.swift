@@ -18,15 +18,11 @@ final class SupportMenuTests: XCTestCase {
         XCTAssertEqual(t.last, "Quit zonepad")
     }
 
-    func testDonationItemShownWithLink() {
-        let t = titles(donationURL: URL(string: "https://example.org/donate")!)
-        XCTAssertEqual(MenuBarController.supportMenuTitle, "Sponsor…")
-        XCTAssertEqual(t.filter { $0 == "Sponsor…" }.count, 1, "\(t)")
-        XCTAssertEqual(t.suffix(2), ["Sponsor…", "Quit zonepad"])
-        let item = MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
-                                           monitorOrder: false, donationURL: URL(string: "https://example.org/donate")!,
-                                           target: nil).first { $0.title == "Sponsor…" }
-        XCTAssertEqual(item?.keyEquivalent, "", "no shortcut; reached through the menu")
+    func testDonationItemsNeverInTheMenu() {
+        // §26.7 (2026-12-04 사용자 지시): the links live in the settings window's Support tab only
+        let t = titles(sponsors: URL(string: "https://github.com/sponsors/a")!, koFi: URL(string: "https://ko-fi.com/a")!)
+        XCTAssertFalse(t.contains("Sponsor…") || t.contains("Buy Me a Coffee…"), "\(t)")
+        XCTAssertEqual(t.suffix(2), ["Report a Bug…", "Quit zonepad"])
     }
 
     func testLicenseItemsOnlyWithALicenseMenu() {
@@ -70,33 +66,6 @@ final class SupportMenuTests: XCTestCase {
             .filter { !$0.isSeparatorItem }.map(\.title)
     }
 
-    func testBothLinksSetShowTwoItemsAboveQuitInOrder() {
-        let t = titles(sponsors: URL(string: "https://github.com/sponsors/a")!, koFi: URL(string: "https://ko-fi.com/a")!)
-        XCTAssertEqual(t.suffix(3), ["Sponsor…", "Buy Me a Coffee…", "Quit zonepad"])
-    }
-
-    func testEmptyLinksShowNeither() {
-        let t = titles(sponsors: nil, koFi: nil)
-        XCTAssertFalse(t.contains("Sponsor…") || t.contains("Buy Me a Coffee…"), "\(t)")
-        XCTAssertEqual(t.suffix(2), ["Report a Bug…", "Quit zonepad"])
-        let onlyKoFi = titles(sponsors: nil, koFi: URL(string: "https://ko-fi.com/a")!)
-        XCTAssertEqual(onlyKoFi.suffix(2), ["Buy Me a Coffee…", "Quit zonepad"])
-        XCTAssertFalse(onlyKoFi.contains("Sponsor…"))
-    }
-
-    func testKoFiItemOpensKoFiOnce() {
-        let c = MenuBarController(onReload: {}, onOpenConfig: {}, onQuit: {})
-        var opened: [URL] = []
-        c.onOpenURL = { opened.append($0) }
-        c.donationURL = URL(string: "https://github.com/sponsors/a")
-        c.koFiURL = URL(string: "https://ko-fi.com/b")
-        let items = MenuBarController.items(status: nil, license: nil, pinsOn: false, loginOn: false, editSplit: false,
-                                            monitorOrder: false, donationURL: c.donationURL, koFiURL: c.koFiURL, target: c)
-        let kofi = items.first { $0.title == "Buy Me a Coffee…" }
-        _ = kofi.flatMap { $0.target?.perform($0.action, with: $0) }
-        XCTAssertEqual(opened, [URL(string: "https://ko-fi.com/b")!])
-    }
-
     /// About = the settings window's Support tab (version, build, the two link buttons; keyboard tab · return).
     func testAboutItemOpensTheSupportTab() {
         XCTAssertTrue(titles(sponsors: nil, koFi: nil, about: true).contains("About zonepad"))
@@ -116,7 +85,7 @@ final class SupportMenuTests: XCTestCase {
         L10n.language = .ko
         let t = titles(sponsors: URL(string: "https://github.com/sponsors/a")!, koFi: URL(string: "https://ko-fi.com/a")!,
                        about: true)
-        XCTAssertEqual(t.suffix(3), ["후원…", "커피 한 잔 사기…", "zonepad 종료"])
+        XCTAssertEqual(t.suffix(3), ["zonepad 정보", "버그 보고…", "zonepad 종료"], "§26.7: no donation entries")
         XCTAssertTrue(t.contains("zonepad 정보"))
     }
 

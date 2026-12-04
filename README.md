@@ -14,7 +14,7 @@
 - 설계 정본: `docs/superpowers/specs/2026-12-02-zonepad-design.md`
 - 로컬 설치본 build `05e5e53` — 아래 설명은 그 판 기준 현재형 · 아직 설치본에 없는 동작만 「예정」
 - 구현 상태: `docs/implementation-status.md` (사람 인수 전 항목은 모두 `미인수`)
-- 무료 · 후원은 선택 (spec §26) — menu 「Sponsor… / 후원…」 · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors (`Bruce-BC`) + Ko-fi (`sentim2`) · 주소 정본 = `support.json` 1곳 (README 위 badge · 앱 menu · 설정 창 · `FUNDING.yml` 이 따라감) (`docs/MANUAL.md` 21절)
+- 무료 · 후원은 선택 (spec §26) — settings Support tab · `zonepad support` · 후원은 기능 · 지원 · 업데이트 약속 없는 선물 · GitHub Sponsors (`Bruce-BC`) + Ko-fi (`sentim2`) · 주소 정본 = `support.json` 1곳 (README 위 badge · 설정 창 · `FUNDING.yml` 이 따라감) (`docs/MANUAL.md` 21절)
 
 ## How it works
 

@@ -169,7 +169,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     /// §16.17 「분할 편집…」 / §16.18 「모니터 순서…」: open the editors (keyboard from there on); nil = items not shown.
     public var onEditSplit: (() -> Void)?
     public var onMonitorOrder: (() -> Void)?
-    /// §26.1 ZP-67 「후원…」: the donation page; nil = item hidden. Opened with `onOpenURL` (the default browser).
+    /// §26.1 ZP-67: the donation page — kept for callers; not shown in the menu since §26.7 (settings Support tab only).
     public var donationURL: URL?
     /// §26.6 「Buy Me a Coffee…」 (Ko-fi); nil = hidden.
     public var koFiURL: URL?
@@ -340,9 +340,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         items.append(.separator())
         if about { items.append(action(Self.aboutMenuTitle, #selector(MenuBarController.aboutItem))) }
         if bugReport { items.append(action(Self.bugReportMenuTitle, #selector(MenuBarController.bugReportItem))) }
-        // §26.6: the donation entries sit right above Quit, each only while its support.json value is set
-        if donationURL != nil { items.append(action(Self.supportMenuTitle, #selector(MenuBarController.openSupport))) }
-        if koFiURL != nil { items.append(action(Self.koFiMenuTitle, #selector(MenuBarController.openKoFi))) }
+        // §26.7 (2026-12-04 사용자 지시): no donation entries here — the settings window's Support tab has both links
         items.append(action(L10n.t("menu.quit"), #selector(MenuBarController.quit)))
         return items
     }
@@ -359,8 +357,6 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func manageDevices() { license?.onManageDevices?() }
     @objc private func bugReportItem() { onBugReport?() }
     @objc private func abnormalExitItem() { onAbnormalExitReport?() }
-    @objc private func openSupport() { if let url = donationURL { onOpenURL(url) } }
-    @objc private func openKoFi() { if let url = koFiURL { onOpenURL(url) } }
     @objc private func aboutItem() { onAbout?() }
     @objc private func unlockItem() { onUnlockWindow?() }
     @objc fileprivate func modeItem(_ sender: NSMenuItem) {
