@@ -60,6 +60,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/zonepad "$APP/Contents/MacOS/zonepad"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# spec §19.4 ZP-61: the app icon (Info.plist CFBundleIconFile = AppIcon) — without it Finder, Dock and Spotlight show
+# the blank placeholder icon, so a missing file stops the build (make it with scripts/gen-icon.sh)
+[ -s Resources/AppIcon.icns ] || { echo "FAIL: Resources/AppIcon.icns missing — run scripts/gen-icon.sh and commit it" >&2; exit 1; }
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # spec §21.5: 「버그 보고…」 opens this guideline while no issue repository is set ([report] issues_repo)
 cp docs/BUG_REPORTING.md "$APP/Contents/Resources/BUG_REPORTING.md"
 # §26.6: menu · Support tab · `zonepad support` read this copy (always included; the app hides a wrong value)

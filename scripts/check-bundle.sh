@@ -31,6 +31,14 @@ else bad "NSHumanReadableCopyright missing or not the Bruce Kang line"; fi
 NT="$APP/Contents/Resources/ThirdPartyNotices.txt"
 if [ -s "$NT" ] && grep -q '^== TOMLDecoder ' "$NT"; then ok "ThirdPartyNotices.txt present"; else bad "Contents/Resources/ThirdPartyNotices.txt missing or without TOMLDecoder"; fi
 
+# spec §19.4 ZP-61: the app icon (Finder, Dock, Spotlight) — without it macOS shows the blank placeholder icon
+expect CFBundleIconFile AppIcon
+ICNS="$APP/Contents/Resources/AppIcon.icns"
+if [ -s "$ICNS" ] && W=$(sips -g pixelWidth "$ICNS" 2>/dev/null | awk '/pixelWidth/ {print $2}') && [ "${W:-0}" -ge 512 ]; then
+  ok "AppIcon.icns present (${W} px)"
+else bad "Contents/Resources/AppIcon.icns missing or not an icon of at least 512 px"; fi
+if [ -f Resources/AppIcon.icns ] && [ -f "$ICNS" ] && ! cmp -s Resources/AppIcon.icns "$ICNS"; then bad "bundled AppIcon.icns differs from Resources/AppIcon.icns (rebuild)"; fi
+
 # spec §26.6: the donation links travel in the bundle's copy of support.json
 SJ="$APP/Contents/Resources/support.json"
 if [ -f "$SJ" ] && plutil -convert json -o /dev/null "$SJ" 2>/dev/null; then ok "support.json present"; else bad "Contents/Resources/support.json missing or not JSON"; fi

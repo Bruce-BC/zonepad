@@ -1440,6 +1440,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 - 제작 절차: Claude 가 SVG 시안 3종 작성 → 사용자 선택 → 다듬기 2회 이내 → 1024 px 원본 → `iconutil` 로 `.icns` · 필요하면 디자이너 의뢰로 대체 (결정 필요)
 - 규격: macOS 둥근 사각형 틀 · 16 px 에서도 알아볼 것 · 밝은 · 어두운 Dock 확인
 - menu bar 아이콘: 같은 모양을 단색 template 이미지로 (18 pt) · 상태 (정상 · 권한 없음 · 체험 종료) 는 모양 변화로
+- 앱 아이콘 잠정 적용 (2026-12-06, 사용자 버그 「Spotlight 에서 Zonepad 검색 시 아이콘이 안 나옴」): 원인 = 묶음에 아이콘 자원 없음 (`.icns` · `CFBundleIconFile` 둘 다 없음) → macOS 기본 빈 격자 아이콘 · 수정 = 시안 A (`a-tile-face.svg`, macOS 격자 824/1024) 를 `scripts/gen-icon.sh` 로 `Resources/AppIcon.icns` (16–512 pt @1x · @2x) · Info.plist `CFBundleIconFile = AppIcon` · `build-app.sh` 는 파일이 없으면 빌드 중단 · `check-bundle.sh` (CI) 가 키 · 파일 · 원본 일치 검사 · 시안 최종 선택은 사용자 몫 — 바꾸면 `gen-icon.sh` 의 `ICON_SVG` 한 줄 + 재생성
 - 확인: 시안은 실제 Dock · Finder · menu bar 크기로 렌더해 화면에서 보고 판단 · 글꼴 · 그림 소재는 사용권 확인된 것만
 
 ### 19.5 판매 절차 — 순서와 담당
@@ -1482,7 +1483,7 @@ visible_cards = 5      # 오른쪽 묶음에 보이는 카드 수 (1–8)
 | 기기 수 | 2대 | 확정 |
 | 이름 | subagent 조사 | 아래 「이름」 — 상표 DB 직접 검색 남음 |
 | 사이트 | GitHub Pages · Cloudflare Pages 중 관리 쉽고 무료 | GitHub Pages 선택 — 이미 쓰는 GitHub 계정 · `gh` 로 관리 · 공개 저장소 무료 · 사용자 도메인 + HTTPS 무료 · 새 계정 불필요 |
-| 아이콘 | Claude SVG 시안 | 시안 3종 `design/icon/drafts/` (`e4a73a3`) — 사용자 선택 대기 |
+| 아이콘 | Claude SVG 시안 | 시안 3종 `design/icon/drafts/` (`e4a73a3`) — 시안 A 잠정 적용 (2026-12-06, §19.4 · Spotlight 아이콘 버그) · 최종 선택은 사용자 |
 | 방문 통계 | 없음 | 확정 |
 | 자동 업데이트 | v1 없음 | 확정 |
 | Apple Developer Program | 가입 안 함 · 경고 없는 설치 방법 조사 | §19.8 |
